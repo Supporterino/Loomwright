@@ -101,10 +101,14 @@ the driver applies it at its next safe point and no architect session starts her
           `run \`loomwright run "..."\` or \`loomwright adopt ${id}\` first`,
         ]);
       const indexes = selectedFindingIndexes("reword", run.specFindings, values.finding);
-      const queued = await queueReword(p, id, {
-        ...(values.prompt ? { prompt: values.prompt } : {}),
-        ...(indexes === undefined ? {} : { finding: indexes }),
-      });
+      // A dry run is a preview; queueing it would let the driver commit and re-stamp for real.
+      const queued =
+        values["dry-run"] === true
+          ? undefined
+          : await queueReword(p, id, {
+              ...(values.prompt ? { prompt: values.prompt } : {}),
+              ...(indexes === undefined ? {} : { finding: indexes }),
+            });
       if (queued !== undefined) {
         io.out(
           `${id}: reword queued for pid ${queued.pid}; the driver applies it at its next safe point`,

@@ -561,6 +561,28 @@ describe("queued rewords while a driver is alive", () => {
     }
   });
 
+  test("--dry-run with a live driver queues nothing and asks to stop it first", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const beforeSpec = specText();
+    const beforeHash = approvalHash();
+    const driver = liveDriver();
+    try {
+      const preview = await cliWith(closedRuntime(), fx.root, "reword", ID, "--dry-run");
+      expect(preview.code).toBe(ExitCode.Precondition);
+      expect(preview.err).toContain(`is being driven by pid ${driver.pid}`);
+      expect(preview.err).toContain("stop it first");
+      expect(readCommands(fx.root, ID)).toHaveLength(0);
+      expect(specText()).toBe(beforeSpec);
+      expect(approvalHash()).toBe(beforeHash);
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
+  });
+
   test("finding selection is carried with the queued request from the CLI", async () => {
     await pausedWithFindings();
     await updateRun(fx.root, ID, (d) => {
