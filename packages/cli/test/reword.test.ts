@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { isChangeSpecPath, isSpecPath } from "@loomwright/core/approval/approval";
+import { loadConfig } from "@loomwright/core/config/load";
+import { readCommands } from "@loomwright/core/events/inbox";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { open } from "@loomwright/core/factory";
 import type { Finding } from "@loomwright/core/handoff/schema";
-import { loadRun } from "@loomwright/core/state/run";
+import { Pipeline } from "@loomwright/core/pipeline/context";
+import { queueReword } from "@loomwright/core/pipeline/reword";
+import { loadRun, updateRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
@@ -354,6 +359,162 @@ describe("spec findings, reword and reapprove", () => {
     const closed = await cliWith(runtime, fx.root, "reapprove", ID);
     expect(closed.code).toBe(ExitCode.Precondition);
     expect(closed.err).toContain("is closed");
+  });
+});
+
+describe("queued rewords while a driver is alive", () => {
+  let fx: Fixture;
+  beforeEach(async () => {
+    fx = await createSingleRepoFixture();
+    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    await configureGates(fx.root);
+  });
+  afterEach(() => fx.cleanup());
+
+  const findings: Finding[] = [
+    specFinding,
+    { ...specFinding, problem: "A second spec issue." },
+    { ...specFinding, problem: "A third spec issue." },
+  ];
+
+  /** An approved run paused on three spec findings, as a real driver would leave it. */
+  const pausedWithFindings = async (): Promise<void> => {
+    const runtime = new ScriptedRuntime(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        findings: { app: findings },
+      }),
+    );
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+    expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(3);
+  };
+
+  /** A runtime whose every session would fail: a queued reword must not open one. */
+  const closedRuntime = (): ScriptedRuntime =>
+    new ScriptedRuntime(() => {
+      throw new Error("queueReword must not open an architect session");
+    });
+
+  const pipeline = (runtime: ScriptedRuntime): Pipeline =>
+    new Pipeline(fx.root, loadConfig(fx.root).config, {
+      runtime,
+      out: () => {},
+      signal: new AbortController().signal,
+    });
+
+  /** Another live process owns `.factory/active.lock`, as a running driver would. */
+  const liveDriver = (changeId = ID) => {
+    const driver = Bun.spawn(["sleep", "60"]);
+    writeFileSync(
+      join(fx.root, ".factory/active.lock"),
+      JSON.stringify({ changeId, pid: driver.pid, host: hostname(), since: "now" }),
+    );
+    return driver;
+  };
+
+  const specText = (): string => readFileSync(join(fx.root, SPEC), "utf8");
+  const approvalHash = (): string =>
+    (
+      JSON.parse(readFileSync(join(fx.root, `.factory/approvals/${ID}.json`), "utf8")) as {
+        hash: string;
+      }
+    ).hash;
+
+  test("a live driver accepts a queued reword", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const beforeSpec = specText();
+    const beforeHash = approvalHash();
+    const runtime = closedRuntime();
+    const driver = liveDriver();
+    try {
+      const queued = await queueReword(pipeline(runtime), ID, {
+        prompt: "tighten the impact wording",
+      });
+      expect(queued).toEqual({ pid: driver.pid });
+
+      const commands = readCommands(fx.root, ID);
+      expect(commands).toHaveLength(1);
+      expect(commands[0]?.command).toEqual({
+        command: "reword",
+        runId: ID,
+        prompt: "tighten the impact wording",
+      });
+      expect(runtime.calls).toHaveLength(0);
+      expect(specText()).toBe(beforeSpec);
+      expect(approvalHash()).toBe(beforeHash);
+    } finally {
+      driver.kill();
+    }
+  });
+
+  test("finding selection is carried with the queued request", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const driver = liveDriver();
+    try {
+      await queueReword(pipeline(closedRuntime()), ID, { finding: [1, 3] });
+      const commands = readCommands(fx.root, ID);
+      expect(commands).toHaveLength(1);
+      expect(commands[0]?.command).toEqual({
+        command: "reword",
+        runId: ID,
+        finding: [1, 3],
+      });
+    } finally {
+      driver.kill();
+    }
+  });
+
+  test("another change still blocks the reword", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const driver = liveDriver("other-change");
+    try {
+      await expect(
+        queueReword(pipeline(closedRuntime()), ID, { prompt: "tighten the impact wording" }),
+      ).rejects.toThrow(
+        `other-change is the active change; finish or abort it before rewording ${ID}`,
+      );
+      expect(readCommands(fx.root, ID)).toHaveLength(0);
+    } finally {
+      driver.kill();
+    }
+  });
+
+  test("without the mode the live driver still blocks", async () => {
+    await pausedWithFindings();
+    const driver = liveDriver();
+    try {
+      await expect(
+        queueReword(pipeline(closedRuntime()), ID, { prompt: "tighten the impact wording" }),
+      ).rejects.toThrow(`is being driven by pid ${driver.pid}; stop it first`);
+      expect(readCommands(fx.root, ID)).toHaveLength(0);
+    } finally {
+      driver.kill();
+    }
+  });
+
+  test("queueReword returns undefined when no driver is alive", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const queued = await queueReword(pipeline(closedRuntime()), ID, {
+      prompt: "tighten the impact wording",
+    });
+    expect(queued).toBeUndefined();
+    expect(readCommands(fx.root, ID)).toHaveLength(0);
   });
 });
 
