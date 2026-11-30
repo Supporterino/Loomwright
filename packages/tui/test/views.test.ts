@@ -2246,6 +2246,161 @@ describe("the interactive entry", () => {
     expect(result.writes.join("")).toContain("M rewords on");
   });
 
+  test("after M a live driver of this run stops blocking w", async () => {
+    const lock: ActiveLock = { changeId: RUN, pid: 4242, host: "host", since: ISO };
+    const base = runState({ phase: "implementing", rewords: false });
+    const calls: { id: string; enabled: boolean }[] = [];
+    let rewords = false;
+    const current = (): RunState => runState({ phase: "implementing", rewords });
+    const factory: Factory = {
+      ...listFactory(statusDoc([{ run: base, tokens: 0, cost: 0 }], { active: lock }), [base]),
+      status: async () => statusDoc([{ run: current(), tokens: 0, cost: 0 }], { active: lock }),
+      listRuns: async () => [current()],
+      setRewords: async (id, enabled) => {
+        calls.push({ id, enabled });
+        rewords = enabled;
+      },
+    };
+
+    const result = await driveTui(
+      factory,
+      async (input, output) => {
+        await until(() => output.text().includes(base.id), "the run row");
+        await pressUntil(input, "\r", "the driven run view", () =>
+          output.text().includes(`${RUN} implementing`),
+        );
+        input.press("M");
+        await until(
+          () => (output.writes.at(-1) ?? "").includes("M rewords on"),
+          "the refreshed footer",
+        );
+        // The same live driver no longer blocks w because the run now carries the mode.
+        await pressUntil(input, "w", "the reword panel", () =>
+          output.text().includes(`Reword - ${RUN}`),
+        );
+        input.press("\u0003");
+      },
+      undefined,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([{ id: RUN, enabled: true }]);
+    expect(result.writes.join("")).toContain(`Reword - ${RUN}`);
+  });
+
+  test("M turns the mode off again: the write lands, the footer reads M rewords off, and w turns inert", async () => {
+    const lock: ActiveLock = { changeId: RUN, pid: 4242, host: "host", since: ISO };
+    const reason = `${RUN} is being driven by pid 4242; stop it first`;
+    const base = runState({ phase: "implementing", rewords: true });
+    const calls: { id: string; enabled: boolean }[] = [];
+    let rewords = true;
+    const current = (): RunState => runState({ phase: "implementing", rewords });
+    const factory: Factory = {
+      ...listFactory(statusDoc([{ run: base, tokens: 0, cost: 0 }], { active: lock }), [base]),
+      status: async () => statusDoc([{ run: current(), tokens: 0, cost: 0 }], { active: lock }),
+      listRuns: async () => [current()],
+      setRewords: async (id, enabled) => {
+        calls.push({ id, enabled });
+        rewords = enabled;
+      },
+    };
+
+    const result = await driveTui(
+      factory,
+      async (input, output) => {
+        await until(() => output.text().includes(base.id), "the run row");
+        await pressUntil(input, "\r", "the driven run view", () =>
+          output.text().includes(`${RUN} implementing`),
+        );
+        input.press("M");
+        await until(
+          () => (output.writes.at(-1) ?? "").includes("M rewords off"),
+          "the refreshed footer",
+        );
+        // The live driver blocks w again now that the run carries rewords: false.
+        await pressUntil(input, "w", "the inert notice", () => output.text().includes(reason));
+        input.press("q");
+      },
+      undefined,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([{ id: RUN, enabled: false }]);
+    expect(result.writes.join("")).toContain("M rewords off");
+  });
+
+  test("a done run has no toggle: the footer shows no M and pressing M writes nothing", async () => {
+    const run = runState({ phase: "done", rewords: true });
+    const calls: string[] = [];
+    const factory: Factory = {
+      ...listFactory(statusDoc([{ run, tokens: 0, cost: 0 }]), [run]),
+      setRewords: async (id) => {
+        calls.push(id);
+      },
+    };
+    let after = "";
+
+    const result = await driveTui(
+      factory,
+      async (input, output) => {
+        await until(() => output.text().includes(run.id), "the run row");
+        await pressUntil(input, "\r", "the done run view", () =>
+          output.text().includes(`${RUN} done`),
+        );
+        expect(output.text()).not.toContain("M rewords");
+        const mark = output.writes.length;
+        input.press("M");
+        await pause();
+        after = output.writes.slice(mark).join("");
+        input.press("q");
+        await pause();
+      },
+      undefined,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([]);
+    expect(after).not.toContain("M rewords on");
+  });
+
+  test("another active change keeps w inert in the mode: no panel opens and nothing launches", async () => {
+    const lock: ActiveLock = { changeId: "faster-imports", pid: 99, host: "host", since: ISO };
+    const run = runState({ phase: "implementing", rewords: true });
+    let launches = 0;
+    const launcher: Launcher = {
+      launch: async () => {
+        launches += 1;
+        throw new Error("an inert w must not launch");
+      },
+    };
+
+    const result = await driveTui(
+      listFactory(statusDoc([{ run, tokens: 0, cost: 0 }], { active: lock }), [run]),
+      async (input, output) => {
+        await until(() => output.text().includes(run.id), "the run row");
+        await pressUntil(input, "\r", "the driven run view", () =>
+          output.text().includes(`${RUN} implementing`),
+        );
+        // The notice row clips at 80 columns, so wait for the change name it starts with.
+        await pressUntil(input, "w", "the other-change notice", () =>
+          output.text().includes("faster-imports is the active change"),
+        );
+        expect(output.text()).not.toContain(`Reword - ${RUN}`);
+        input.press("q");
+      },
+      launcher,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+    expect(launches).toBe(0);
+    expect(result.writes.join("")).not.toContain(`Reword - ${RUN}`);
+    expect(result.writes.join("")).toContain("faster-imports is the active change");
+  });
+
   test("a failed toggle write is reported and the footer keeps the previous state", async () => {
     const run = runState({ phase: "paused", rewords: false });
     const failure = new Error("run state is unwritable");
