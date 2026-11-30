@@ -2,6 +2,7 @@ import { PreconditionError, TransientError } from "../errors.ts";
 import { readCommands, removeCommand, reportCommandProblem } from "../events/inbox.ts";
 import type { Finding } from "../handoff/schema.ts";
 import { checkDesign } from "../openspec/cli.ts";
+import type { RunSummary } from "../scheduler/scheduler.ts";
 import { claimActive, dequeue, readActive, releaseActive, releaseDriver } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
 import { loadRun, type Phase } from "../state/run.ts";
@@ -80,6 +81,28 @@ async function nextQueued(p: Pipeline): Promise<string | undefined> {
 const WAITING: ReadonlySet<Phase> = new Set(["queued", "awaiting-approval", "paused"]);
 
 const PAUSE_REASON = "pause requested";
+
+/**
+ * A queued reword can remove some but not all spec findings after the step computed its pause.
+ * Rewrite the reason, detail and report from the fresh count, keeping any `failed: ...; ` prefix.
+ */
+async function refreshSpecPause(
+  p: Pipeline,
+  id: string,
+  before: number,
+  outcome: DriveOutcome,
+  summary?: RunSummary,
+): Promise<DriveOutcome> {
+  const after = p.run(id).specFindings.length;
+  const oldReason = specPauseReason(id, before);
+  const newReason = specPauseReason(id, after);
+  const current = p.run(id).pausedReason ?? "";
+  const prefix = current.endsWith(oldReason) ? current.slice(0, -oldReason.length) : "";
+  await setPhase(p, id, "paused", `${prefix}${newReason}`);
+  if (outcome.detail?.includes("report: ") === true) writePauseReport(p, id, summary);
+  const detail = outcome.detail?.replace(oldReason, newReason);
+  return detail === undefined ? outcome : { ...outcome, detail };
+}
 
 /**
  * Resolves the 1-based finding indexes a queued reword selected. Undefined means every recorded
@@ -227,6 +250,7 @@ export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome>
     try {
       const stepped = id;
       const next = await step(p, stepped);
+      const findingsBefore = p.run(stepped).specFindings.length;
       // Apply what was queued while the phase ran before its stop or handover can lose it.
       if (
         !p.deps.signal.aborted &&
@@ -235,8 +259,12 @@ export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome>
       )
         return { id: stepped, phase: "paused", detail: PAUSE_REASON };
       if (next.kind === "stop") {
+        const findings = p.run(stepped).specFindings.length;
         // A reword clears the spec findings, so the pause it just caused no longer applies.
-        if (next.retryAfterReword && p.run(stepped).specFindings.length === 0) continue;
+        if (next.retryAfterReword && findings === 0) continue;
+        // A partial reword leaves findings: the stop still names the pre-reword count.
+        if (next.retryAfterReword && findings < findingsBefore)
+          return await refreshSpecPause(p, stepped, findingsBefore, next.outcome, next.summary);
         return next.outcome;
       }
       id = next.id;
@@ -257,12 +285,18 @@ export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome>
 
 type Step =
   | { kind: "continue"; id: string }
-  | { kind: "stop"; outcome: DriveOutcome; retryAfterReword: boolean };
+  | {
+      kind: "stop";
+      outcome: DriveOutcome;
+      retryAfterReword: boolean;
+      summary?: RunSummary;
+    };
 const go = (id: string): Step => ({ kind: "continue", id });
-const stop = (outcome: DriveOutcome, retryAfterReword = false): Step => ({
+const stop = (outcome: DriveOutcome, retryAfterReword = false, summary?: RunSummary): Step => ({
   kind: "stop",
   outcome,
   retryAfterReword,
+  ...(summary === undefined ? {} : { summary }),
 });
 
 /**
@@ -360,6 +394,7 @@ async function step(p: Pipeline, id: string): Promise<Step> {
             detail: report === undefined ? reason : `${reason}; report: ${report}`,
           },
           true,
+          summary.status === "paused" ? summary : undefined,
         );
       }
       if (summary.status === "paused") {
