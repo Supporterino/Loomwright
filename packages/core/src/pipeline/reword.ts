@@ -413,6 +413,16 @@ export async function queueReword(
   // `running` implies a live pid (`driverAlive` rejects a null one); keep the types honest.
   if (pid === null) return undefined;
   await assertSpecCheckout(p, run, id);
+  // Mirror `reword`: a queued request with nothing to apply can never succeed.
+  const selected =
+    options.finding === undefined || options.finding.length === 0
+      ? run.specFindings.length
+      : options.finding.length;
+  if (selected === 0 && (options.prompt ?? "").trim() === "") {
+    throw new PreconditionError(`${id} has no spec findings to reword`, [
+      `pass an instruction: \`loomwright reword ${id} --prompt "..."\``,
+    ]);
+  }
   writeCommand(p.root, {
     command: "reword",
     runId: id,
