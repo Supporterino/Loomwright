@@ -112,6 +112,7 @@ function runFrom(snapshot: RunSnapshot): RunState {
     updatedAt: "",
     phase: snapshot.phase ?? "intake",
     abortRequested: false,
+    rewords: false,
     branches: {},
     tasks: tasksFrom(snapshot),
     mergeSeq: 0,

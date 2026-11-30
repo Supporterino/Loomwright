@@ -122,6 +122,7 @@ describe("replay shows the recorded screens", () => {
 
     const model = replayModel(load, NOW);
     expect(model.snapshot.runId).toBe("add-health");
+    expect(model.run.rewords).toBe(false);
     expect(model.snapshot.phase).toBe("awaiting-approval");
     expect(model.snapshot.pendingApproval?.specHash).not.toBeNull();
 
