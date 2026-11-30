@@ -642,6 +642,25 @@ describe("queued rewords while a driver is alive", () => {
     }
   });
 
+  test("reapprove is not covered by the mode: a live driver still blocks it", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const beforeHash = approvalHash();
+    const driver = liveDriver();
+    try {
+      const blocked = await cliWith(closedRuntime(), fx.root, "reapprove", ID);
+      expect(blocked.code).toBe(ExitCode.Precondition);
+      expect(blocked.err).toContain(`is being driven by pid ${driver.pid}`);
+      expect(blocked.err).toContain("stop it first");
+      expect(approvalHash()).toBe(beforeHash);
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
+  });
+
   test("finding selection is carried with the queued request from the CLI", async () => {
     await pausedWithFindings();
     await updateRun(fx.root, ID, (d) => {
