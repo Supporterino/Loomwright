@@ -328,6 +328,9 @@ describe("documentation", () => {
     expect(events).toContain("live driver");
     expect(events).toContain("persisted immediately");
     expect(events).toContain("drops the late duplicate");
+    // `reword` is an applied inbox command, and the driver drains the inbox after a phase step.
+    expect(events).toContain("Only `answer`, `pause` and `reword`");
+    expect(events).toContain("again after a phase step");
     // `answer` uses the inbox only for a live driver and is persisted immediately otherwise.
     expect(events).toContain("uses the inbox only while a live driver");
     // The missing-run exception: an answer for a run id with no run file keeps the inbox write.
