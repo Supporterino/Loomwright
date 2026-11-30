@@ -397,6 +397,15 @@ describe("queued rewords while a driver is alive", () => {
     expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(3);
   };
 
+  /** An approved run paused with the mode on and nothing left to reword. */
+  const pausedWithoutFindings = async (): Promise<void> => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.specFindings = [];
+      d.rewords = true;
+    });
+  };
+
   /** A runtime whose every session would fail: a queued reword must not open one. */
   const closedRuntime = (): ScriptedRuntime =>
     new ScriptedRuntime(() => {
@@ -523,6 +532,56 @@ describe("queued rewords while a driver is alive", () => {
     });
     expect(queued).toBeUndefined();
     expect(readCommands(fx.root, ID)).toHaveLength(0);
+  });
+
+  test("queueReword refuses an empty request when no findings are recorded", async () => {
+    await pausedWithoutFindings();
+    const driver = liveDriver();
+    try {
+      await expect(queueReword(pipeline(closedRuntime()), ID, {})).rejects.toThrow(
+        `${ID} has no spec findings to reword`,
+      );
+      expect(readCommands(fx.root, ID)).toHaveLength(0);
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
+  });
+
+  test("the CLI fails instead of printing queued with no findings and no prompt", async () => {
+    await pausedWithoutFindings();
+    const driver = liveDriver();
+    try {
+      const refused = await cliWith(closedRuntime(), fx.root, "reword", ID);
+      expect(refused.code).toBe(ExitCode.Precondition);
+      expect(refused.err).toContain(`${ID} has no spec findings to reword`);
+      expect(refused.out).not.toContain("queued");
+      expect(readCommands(fx.root, ID)).toHaveLength(0);
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
+  });
+
+  test("a prompt alone still queues when no findings are recorded", async () => {
+    await pausedWithoutFindings();
+    const driver = liveDriver();
+    try {
+      const queued = await queueReword(pipeline(closedRuntime()), ID, {
+        prompt: "tighten the proposal wording",
+      });
+      expect(queued).toEqual({ pid: driver.pid });
+      const commands = readCommands(fx.root, ID);
+      expect(commands).toHaveLength(1);
+      expect(commands[0]?.command).toEqual({
+        command: "reword",
+        runId: ID,
+        prompt: "tighten the proposal wording",
+      });
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
   });
 
   test("a live driver accepts a queued reword through the CLI", async () => {
