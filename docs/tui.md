@@ -5,10 +5,10 @@
 what they say; it never reimplements pipeline rules. The long actions — intake, approve, approve
 only, reword, reapprove, resume and land — are launched as detached CLI children with their output
 in a log under `.factory/logs/`. Reword is started from the run view, not the approval overlay, and
-its prompt travels as one argv element. The short writes are made in-process: answer, abort and retry
-return after recording into the run's state; an answer is persisted immediately when no driver owns
-the run, and otherwise goes into the run's command inbox and applies at the driver's next safe
-point. Abort and retry never wait for a pipeline phase. Quitting
+its prompt travels as one argv element. The short writes are made in-process: answer, abort, retry
+and the rewords toggle return after recording into the run's state; an answer is persisted
+immediately when no driver owns the run, and otherwise goes into the run's command inbox and
+applies at the driver's next safe point. Abort and retry never wait for a pipeline phase. Quitting
 the UI, closing the terminal or crashing it leaves the run exactly as it would be without the UI,
 and reopening finds it again.
 
@@ -61,9 +61,10 @@ the overlay opens over the run (see [Approving](#approving)).
 
 ## Findings and reword
 
-`w` is offered from the run view when the CLI accepts a reword: an approved, non-done, idle run in
-`queued`, `implementing`, `reviewing`, `contracts`, `full-suite`, `closing`, `paused` or `aborted`.
-`design`, `awaiting-approval` and `done` offer no `w`.
+`w` is offered from the run view when the CLI accepts a reword: an approved, non-done run in
+`queued`, `implementing`, `reviewing`, `contracts`, `full-suite`, `closing`, `paused` or `aborted`,
+when either no driver is alive or the run's `rewords` is true. `design`, `awaiting-approval` and
+`done` offer no `w`, and another change holding the lock stays inert in every mode.
 
 The panel lists every spec finding 1-based, in the same order `reword --finding <n>` uses, with its
 severity, `file:line` when known, problem and fix. The findings are read-only. The prompt is optional
@@ -74,7 +75,9 @@ an empty prompt launches `reword <id>`, and the prompt travels as one argv eleme
 
 Confirming launches the reword child detached through the same launcher and logs it under
 `.factory/logs/`; a non-zero exit shows the exit code and the log tail in the panel and leaves it
-actionable again. A run whose driver is alive shows `w` inert with the CLI's reason naming the pid
+actionable again. With the run's mode on, the launched reword queues itself and the live driver
+applies it at the next phase boundary, so the panel's success means "queued", not "applied". A run
+whose driver is alive with the mode off shows `w` inert with the CLI's reason naming the pid
 (`<id> is being driven by pid <n>; stop it first`), and another change holding the lock is named
 instead (`<other> is the active change; finish or abort it before rewording <id>`). A footer too
 narrow for the reason clips it to the room the enabled keys leave, so `q` and `?` stay visible;
@@ -119,6 +122,7 @@ detail; `Esc` backs out of the detail to the graph, then out of the run to the l
 | `a`             | Approve and run: record the approval and start implementation                           | Gate overlay or its banner, with `git user.email`      |
 | `A`             | Approve only: record the approval, implement nothing                                    | Gate overlay or its banner, with `git user.email`      |
 | `w`             | Reword: let the architect apply the spec findings, or use a prompt                      | Run view, when the CLI accepts a reword                |
+| `M`             | Toggle the rewords mode for the selected run                                            | Run view, when the phase is not done                   |
 | `R`             | Reapprove: accept a hand-edited spec                                                    | Gate overlay or its banner, after an approval recorded |
 | `r`             | Resume a paused, aborted or queued run                                                  | Paused/aborted/queued run, and the approve-only wait   |
 | `x`             | Abort, after a confirmation                                                             | Any run not done or aborted                            |
@@ -132,10 +136,10 @@ detail; `Esc` backs out of the detail to the graph, then out of the run to the l
 | `q`             | Quit                                                                                    | Run list, run view, help and the approval overlay      |
 
 The approval keys are conditional: `a`, `A` and `R` act on the overlay or its collapsed banner, and
-`R` only appears after an approval was recorded. `w` appears only when the CLI accepts a reword, `t`
-only for a failed task, `Q` only when questions exist, and `d` and `l` only for a `done` run. The
-footer lists the keys valid in the current state with the same labels; both the footer and this
-table name the keys above.
+`R` only appears after an approval was recorded. `w` appears only when the CLI accepts a reword, `M`
+only when the phase is not `done`, `t` only for a failed task, `Q` only when questions exist, and `d`
+and `l` only for a `done` run. The footer lists the keys valid in the current state with the same
+labels; both the footer and this table name the keys above.
 
 ## Starting a change
 
