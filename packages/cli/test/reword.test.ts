@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { isChangeSpecPath, isSpecPath } from "@loomwright/core/approval/approval";
 import { loadConfig } from "@loomwright/core/config/load";
-import { readCommands } from "@loomwright/core/events/inbox";
+import { readCommands, writeCommand } from "@loomwright/core/events/inbox";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { open } from "@loomwright/core/factory";
 import type { Finding } from "@loomwright/core/handoff/schema";
@@ -466,6 +466,65 @@ describe("queued rewords while a driver is alive", () => {
       driver.kill();
       await driver.exited;
     }
+  });
+
+  test("a reword queued while implementing is applied before the pause on findings", async () => {
+    // A code finding whose fix belongs to the spec: the fix task blocks and implementing pauses.
+    const codeFinding: Finding = {
+      ...specFinding,
+      file: "app/src/health.ts",
+      problem: "The handler cannot follow the spec's response body.",
+    };
+    const specFixed = (directory: string): Record<string, string> => ({
+      [SPEC]: readFileSync(join(directory, SPEC), "utf8").replace(
+        "returning 200 with status ok.",
+        "returning 200 with a body that carries `status`.",
+      ),
+    });
+    let queued = false;
+    const team = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: TASKS,
+      findings: { app: [codeFinding] },
+      reword: (call) => ({ edits: specFixed(call.directory), handoff: { task: "reword" } }),
+    });
+    // The fix task blocks because the real fix is in the spec: implementing then pauses on it.
+    const runtime = new ScriptedRuntime(async (call) => {
+      const fix = /^Task (fix-[^:]+):/.exec(call.prompt);
+      if (fix === null) return team(call);
+      if (!queued) {
+        queued = true;
+        writeCommand(fx.root, {
+          command: "reword",
+          runId: ID,
+          prompt: "tighten the impact wording",
+        });
+      }
+      return {
+        handoff: {
+          status: "blocked",
+          task: fix[1] ?? "",
+          openQuestions: [],
+          risks: ["the openspec change must be reworded first"],
+        },
+      };
+    });
+    await cliWith(runtime, fx.root, "run", "Add math helpers", "--rewords");
+    expect((await cliWith(runtime, fx.root, "approve", ID, "--no-continue")).code).toBe(
+      ExitCode.Ok,
+    );
+    const beforeHash = approvalHash();
+
+    const resumed = await cliWith(runtime, fx.root, "resume", ID);
+
+    // Without consuming the queued reword after the step, the run would stop paused on the finding.
+    expect(resumed.code).not.toBe(ExitCode.Paused);
+    expect(queued).toBe(true);
+    expect(readCommands(fx.root, ID)).toHaveLength(0);
+    expect(loadRun(fx.root, ID)?.phase).not.toBe("paused");
+    expect(approvalHash()).not.toBe(beforeHash);
   });
 
   test("finding selection is carried with the queued request", async () => {

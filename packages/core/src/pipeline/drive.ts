@@ -225,10 +225,23 @@ export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome>
     if (p.abortRequested(id)) return stopAborted(p, id);
     if (await consumeCommands(p, id)) return { id, phase: "paused", detail: PAUSE_REASON };
     try {
-      const next = await step(p, id);
-      if (next.kind === "stop") return next.outcome;
+      const stepped = id;
+      const next = await step(p, stepped);
+      // Apply what was queued while the phase ran before its stop or handover can lose it.
+      if (
+        !p.deps.signal.aborted &&
+        !p.abortRequested(stepped) &&
+        (await consumeCommands(p, stepped))
+      )
+        return { id: stepped, phase: "paused", detail: PAUSE_REASON };
+      if (next.kind === "stop") {
+        // A reword clears the spec findings, so the pause it just caused no longer applies.
+        if (next.retryAfterReword && p.run(stepped).specFindings.length === 0) continue;
+        return next.outcome;
+      }
       id = next.id;
-      if (await consumeCommands(p, id)) return { id, phase: "paused", detail: PAUSE_REASON };
+      if (id !== stepped && (await consumeCommands(p, id)))
+        return { id, phase: "paused", detail: PAUSE_REASON };
     } catch (err) {
       if (err instanceof ChangeAborted) return stopAborted(p, err.changeId);
       if (err instanceof TransientError) {
@@ -242,9 +255,15 @@ export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome>
   }
 }
 
-type Step = { kind: "continue"; id: string } | { kind: "stop"; outcome: DriveOutcome };
+type Step =
+  | { kind: "continue"; id: string }
+  | { kind: "stop"; outcome: DriveOutcome; retryAfterReword: boolean };
 const go = (id: string): Step => ({ kind: "continue", id });
-const stop = (outcome: DriveOutcome): Step => ({ kind: "stop", outcome });
+const stop = (outcome: DriveOutcome, retryAfterReword = false): Step => ({
+  kind: "stop",
+  outcome,
+  retryAfterReword,
+});
 
 /**
  * Phases that act on the approved spec: each entry takes the driver lock, so a second
@@ -266,7 +285,7 @@ async function step(p: Pipeline, id: string): Promise<Step> {
   if (run.phase !== "paused" && run.specFindings.length > 0) {
     const reason = specPauseReason(id, run.specFindings.length);
     await setPhase(p, id, "paused", reason);
-    return stop({ id, phase: "paused", detail: reason });
+    return stop({ id, phase: "paused", detail: reason }, true);
   }
   // Once archived the spec has moved (a close resumed after a crash): nothing left to check.
   if (APPROVED_PHASES.has(run.phase)) {
@@ -293,7 +312,10 @@ async function step(p: Pipeline, id: string): Promise<Step> {
       return go(id);
     case "paused": {
       if (run.specFindings.length > 0) {
-        return stop({ id, phase: "paused", detail: specPauseReason(id, run.specFindings.length) });
+        return stop(
+          { id, phase: "paused", detail: specPauseReason(id, run.specFindings.length) },
+          true,
+        );
       }
       if (run.tasks.length === 0) {
         // Paused in design: a hand-fixed spec goes to approval, otherwise the architect repairs it.
@@ -331,11 +353,14 @@ async function step(p: Pipeline, id: string): Promise<Step> {
         const reason = `${failed}${specPauseReason(id, specs.length)}`;
         await setPhase(p, id, "paused", reason);
         const report = summary.status === "paused" ? writePauseReport(p, id, summary) : undefined;
-        return stop({
-          id,
-          phase: "paused",
-          detail: report === undefined ? reason : `${reason}; report: ${report}`,
-        });
+        return stop(
+          {
+            id,
+            phase: "paused",
+            detail: report === undefined ? reason : `${reason}; report: ${report}`,
+          },
+          true,
+        );
       }
       if (summary.status === "paused") {
         const report = writePauseReport(p, id, summary);
@@ -359,7 +384,7 @@ async function step(p: Pipeline, id: string): Promise<Step> {
       if (specs.length > 0) {
         const reason = specPauseReason(id, specs.length);
         await setPhase(p, id, "paused", reason);
-        return stop({ id, phase: "paused", detail: reason });
+        return stop({ id, phase: "paused", detail: reason }, true);
       }
       // Pending fix tasks still have to run, even when this pass added none (a resumed round).
       const pending = p.run(id).tasks.some((t) => t.status === "pending");
@@ -381,7 +406,7 @@ async function step(p: Pipeline, id: string): Promise<Step> {
       if (specs.length > 0) {
         const reason = specPauseReason(id, specs.length);
         await setPhase(p, id, "paused", reason);
-        return stop({ id, phase: "paused", detail: reason });
+        return stop({ id, phase: "paused", detail: reason }, true);
       }
       await setPhase(p, id, result.added > 0 ? "implementing" : "full-suite");
       return go(id);
