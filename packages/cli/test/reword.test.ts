@@ -524,6 +524,113 @@ describe("queued rewords while a driver is alive", () => {
     expect(queued).toBeUndefined();
     expect(readCommands(fx.root, ID)).toHaveLength(0);
   });
+
+  test("a live driver accepts a queued reword through the CLI", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const beforeSpec = specText();
+    const runtime = closedRuntime();
+    const driver = liveDriver();
+    try {
+      const queued = await cliWith(
+        runtime,
+        fx.root,
+        "reword",
+        ID,
+        "--prompt",
+        "tighten the impact wording",
+      );
+      expect(queued.code).toBe(ExitCode.Ok);
+      expect(queued.out).toContain("queued");
+      expect(queued.out).toContain(`pid ${driver.pid}`);
+
+      const commands = readCommands(fx.root, ID);
+      expect(commands).toHaveLength(1);
+      expect(commands[0]?.command).toEqual({
+        command: "reword",
+        runId: ID,
+        prompt: "tighten the impact wording",
+      });
+      expect(runtime.calls).toHaveLength(0);
+      expect(specText()).toBe(beforeSpec);
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
+  });
+
+  test("finding selection is carried with the queued request from the CLI", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const driver = liveDriver();
+    try {
+      const queued = await cliWith(closedRuntime(), fx.root, "reword", ID, "--finding", "1,3");
+      expect(queued.code).toBe(ExitCode.Ok);
+      expect(queued.out).toContain(`pid ${driver.pid}`);
+      const commands = readCommands(fx.root, ID);
+      expect(commands).toHaveLength(1);
+      expect(commands[0]?.command).toEqual({
+        command: "reword",
+        runId: ID,
+        finding: [1, 3],
+      });
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
+  });
+
+  test("another change still blocks the reword through the CLI", async () => {
+    await pausedWithFindings();
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+    const driver = liveDriver("other-change");
+    try {
+      const blocked = await cliWith(
+        closedRuntime(),
+        fx.root,
+        "reword",
+        ID,
+        "--prompt",
+        "tighten the impact wording",
+      );
+      expect(blocked.code).toBe(ExitCode.Precondition);
+      expect(blocked.err).toContain(
+        `other-change is the active change; finish or abort it before rewording ${ID}`,
+      );
+      expect(readCommands(fx.root, ID)).toHaveLength(0);
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
+  });
+
+  test("without the mode the live driver still blocks through the CLI", async () => {
+    await pausedWithFindings();
+    const driver = liveDriver();
+    try {
+      const blocked = await cliWith(
+        closedRuntime(),
+        fx.root,
+        "reword",
+        ID,
+        "--prompt",
+        "tighten the impact wording",
+      );
+      expect(blocked.code).toBe(ExitCode.Precondition);
+      expect(blocked.err).toContain(`is being driven by pid ${driver.pid}`);
+      expect(blocked.err).toContain("stop it first");
+      expect(readCommands(fx.root, ID)).toHaveLength(0);
+    } finally {
+      driver.kill();
+      await driver.exited;
+    }
+  });
 });
 
 describe("contract-review spec findings", () => {
