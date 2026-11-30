@@ -37,4 +37,4 @@
 
 
 
-x abort - L log - ? help - q quit
+M rewords off - x abort - L log - ? help - q quit

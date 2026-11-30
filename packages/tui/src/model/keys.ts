@@ -52,7 +52,8 @@ export type Intent =
   | { kind: "land" }
   | { kind: "open-diff" }
   | { kind: "open-questions" }
-  | { kind: "open-activity" };
+  | { kind: "open-activity" }
+  | { kind: "toggle-rewords" };
 
 function listIntent(viewModel: ViewModel, key: string): Intent {
   switch (key) {
@@ -114,6 +115,8 @@ function runIntent(viewModel: ViewModel, key: string): Intent {
       return { kind: "open-questions" };
     case "L":
       return { kind: "open-activity" };
+    case "M":
+      return { kind: "toggle-rewords" };
     default:
       return { kind: "none" };
   }

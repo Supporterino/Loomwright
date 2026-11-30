@@ -1192,7 +1192,7 @@ describe("footer", () => {
     const view = buildViewModel(runInput(run, [], { selectedTaskId: "first" }));
     const footer = (await frame(view, 80, 24, true)).split("\n").at(-1) ?? "";
     expect(footer).toBe(
-      "r resume - w reword - x abort - t retry task - Q questions - ? help - q quit",
+      "r resume - w reword - M rewords off - x abort - t retry task - ? help - q quit",
     );
   });
 });

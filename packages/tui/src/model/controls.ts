@@ -461,6 +461,15 @@ export function landConfirmation(viewModel: ViewModel, guard: LandGuard): Contro
   return action;
 }
 
+/** `Factory.setRewords` writes run state and returns; the next poll reads the new value. */
+export async function setRewords(
+  factory: Pick<Factory, "setRewords">,
+  changeId: string,
+  enabled: boolean,
+): Promise<void> {
+  await factory.setRewords(changeId, enabled);
+}
+
 /** `Factory.answer` writes the command inbox and returns; the run is not waited for. */
 export async function recordAnswer(
   factory: Pick<Factory, "answer">,

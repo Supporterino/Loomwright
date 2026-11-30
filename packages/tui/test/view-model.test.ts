@@ -878,6 +878,26 @@ describe("reword availability", () => {
     expect(buildViewModel(runInput(runState({ rewords: false }))).run?.rewords).toBe(false);
     expect(buildViewModel(runInput(runState())).run?.rewords).toBe(false);
   });
+
+  test("M turns the mode on: the footer reads M rewords on", () => {
+    const view = buildViewModel(runInput(runState({ rewords: true })));
+    expect(view.footer).toContainEqual({ key: "M", label: "rewords on", enabled: true });
+  });
+
+  test("M turns the mode off again: the footer reads M rewords off", () => {
+    const view = buildViewModel(runInput(runState({ rewords: false })));
+    expect(view.footer).toContainEqual({ key: "M", label: "rewords off", enabled: true });
+  });
+
+  test("a done run has no toggle", () => {
+    const view = buildViewModel(runInput(runState({ phase: "done", rewords: true })));
+    expect(view.footer.some((hint) => hint.key === "M")).toBe(false);
+  });
+
+  test("replay refuses the toggle: the footer advertises no M", () => {
+    const view = buildViewModel(runInput(runState({ rewords: false }), [], { source: "replay" }));
+    expect(view.footer.some((hint) => hint.key === "M")).toBe(false);
+  });
 });
 
 describe("applyKey", () => {
@@ -1299,13 +1319,14 @@ describe("only the short commands run in-process", () => {
     }
   });
 
-  test("the only write methods called are answer, abort and retry", () => {
+  test("the only write methods called are answer, abort, retry and setRewords", () => {
     const calls = factoryCalls();
     const reads = new Set(["status", "listRuns", "events"]);
     expect([...calls].filter((method) => !reads.has(method)).sort()).toEqual([
       "abort",
       "answer",
       "retry",
+      "setRewords",
     ]);
   });
 });
