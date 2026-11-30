@@ -863,6 +863,18 @@ describe("reword availability", () => {
     expect(view.footer).toContainEqual({ key: "w", label: "reword", enabled: false, reason });
   });
 
+  test("another change holding the lock stays inert when its driver is dead", () => {
+    const other: ActiveLock = { changeId: "faster-imports", pid: 99, host: "host", since: ISO };
+    const view = viewWith(runState({ phase: "implementing", rewords: true }), {
+      active: other,
+      driverAlive: false,
+    });
+    const reason =
+      "faster-imports is the active change; finish or abort it before rewording add-health";
+    expect(view.run?.reword).toEqual({ state: "inert", reason });
+    expect(view.footer).toContainEqual({ key: "w", label: "reword", enabled: false, reason });
+  });
+
   test("a stale lock with a dead driver leaves the reword available", () => {
     const view = viewWith(runState({ phase: "implementing", rewords: false }), {
       active: LOCK,

@@ -371,9 +371,10 @@ const REWORD_PHASES: ReadonlySet<Phase> = new Set<Phase>([
 function rewordAvailability(run: RunState, input: ViewModelInput): RewordAvailability {
   if (input.source === "replay" || !REWORD_PHASES.has(run.phase))
     return { state: "absent", reason: null };
-  // Another change's live driver blocks the workspace in every mode.
+  // Another change holding the lock blocks the workspace in every mode, dead pid or not:
+  // `claimActive` reports busy for any other holder, so a dead lock still makes the CLI refuse.
   const active = input.status.active;
-  if (input.status.driverAlive && active !== null && active.changeId !== run.id)
+  if (active !== null && active.changeId !== run.id)
     return {
       state: "inert",
       reason: `${active.changeId} is the active change; finish or abort it before rewording ${run.id}`,
