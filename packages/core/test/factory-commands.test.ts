@@ -181,6 +181,24 @@ async function pauseDuringImplement(h: Harness): Promise<RunOutcome> {
   return driving;
 }
 
+const SPEC = `openspec/changes/${ID}/specs/health/spec.md`;
+const TASKS_MD = `openspec/changes/${ID}/tasks.md`;
+
+/** Starts `resume`, waits for the first implementer, then queues a reword for the driver. */
+async function queueRewordDuringImplement(
+  h: Harness,
+  command: { prompt?: string; finding?: number[] },
+): Promise<RunOutcome> {
+  const driving = h.factory.resume(ID);
+  const deadline = Date.now() + 15_000;
+  const inImplementer = (): boolean =>
+    h.runtime.calls.some((call) => call.agent.startsWith("implementer-"));
+  while (!inImplementer() && Date.now() < deadline) await Bun.sleep(10);
+  expect(inImplementer()).toBe(true);
+  writeCommand(fx.root, { command: "reword", runId: ID, ...command });
+  return driving;
+}
+
 function inboxOf(): string {
   return factoryDir(fx.root, "commands", ID);
 }
@@ -204,7 +222,16 @@ describe("Factory commands", () => {
         "status",
       ].sort(),
     );
-    const writes = ["run", "resume", "approve", "retry", "abort", "answer", "pause"] as const;
+    const writes = [
+      "run",
+      "resume",
+      "approve",
+      "retry",
+      "abort",
+      "setRewords",
+      "answer",
+      "pause",
+    ] as const;
     for (const member of writes) {
       expect(factory[member]).toBeInstanceOf(Function);
       expect(factory[member].constructor.name).toBe("AsyncFunction");
@@ -673,6 +700,84 @@ describe("Factory commands", () => {
     expect(snapshot.pausedReason).toBeNull();
     const starts = readEvents(fx.root, ID).events.filter((event) => event.type === "run.started");
     expect(starts).toHaveLength(1);
+  });
+
+  test("a queued reword is applied between phases", async () => {
+    const h = await designed(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        delayMs: 500,
+        reword: (call) => ({
+          edits: {
+            [SPEC]: readFileSync(join(call.directory, SPEC), "utf8").replace(
+              "returning 200 with status ok.",
+              "returning 200 with a body that carries `status`.",
+            ),
+          },
+          handoff: { task: "reword" },
+        }),
+      }),
+    );
+    const before = readApproval(fx.root, ID);
+    if (before === undefined) throw new Error("approve did not record an approval");
+
+    const outcome = await queueRewordDuringImplement(h, { prompt: "make the body explicit" });
+
+    expect(outcome.phase).toBe("done");
+    expect(readdirSync(inboxOf())).toHaveLength(0);
+    const after = readApproval(fx.root, ID);
+    expect(after?.hash).not.toBe(before.hash);
+    expect(after?.specCommit).not.toBe(before.specCommit);
+    const archived = loadRun(fx.root, ID)?.archivedAs;
+    if (archived === undefined) throw new Error("close did not archive the spec");
+    expect(
+      readFileSync(
+        join(fx.root, "openspec", "changes", "archive", archived, "specs/health/spec.md"),
+        "utf8",
+      ),
+    ).toContain("carries `status`");
+  });
+
+  test("a failed queued reword is reported once and the task plan stays immutable in the mode", async () => {
+    const h = await designed(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        delayMs: 500,
+        reword: (call) => ({
+          edits: {
+            [TASKS_MD]: readFileSync(join(call.directory, TASKS_MD), "utf8")
+              .replace("Add a multiply helper", "Add a multiplication helper")
+              .replace("touches: src/mul.ts", "touches: src/**"),
+          },
+          handoff: { task: "reword" },
+        }),
+      }),
+    );
+    const before = readApproval(fx.root, ID);
+    if (before === undefined) throw new Error("approve did not record an approval");
+
+    const outcome = await queueRewordDuringImplement(h, { prompt: "widen the task scope" });
+
+    expect(outcome.phase).toBe("done");
+    expect(h.err.filter((line) => line.includes("task DAG"))).toHaveLength(1);
+    expect(readdirSync(inboxOf())).toHaveLength(0);
+    const after = readApproval(fx.root, ID);
+    expect(after?.hash).toBe(before.hash);
+    expect(after?.specCommit).toBe(before.specCommit);
+    const archived = loadRun(fx.root, ID)?.archivedAs;
+    if (archived === undefined) throw new Error("close did not archive the spec");
+    expect(
+      readFileSync(join(fx.root, "openspec", "changes", "archive", archived, "tasks.md"), "utf8"),
+    ).toContain("touches: src/mul.ts");
+
+    // The file is gone, so a later resume is not stuck on the failed command.
+    expect((await h.factory.resume(ID)).phase).toBe("done");
   });
 
   test("an invalid command file is rejected", async () => {
