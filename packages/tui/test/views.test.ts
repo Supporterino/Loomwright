@@ -1548,6 +1548,7 @@ function listFactory(status: StatusDocument, runs: readonly RunState[]): Factory
     approve: async () => fail(),
     retry: async () => fail(),
     abort: async () => fail(),
+    setRewords: async () => fail(),
     answer: async () => fail(),
     pause: async () => fail(),
   };
@@ -1839,6 +1840,7 @@ describe("the interactive entry", () => {
       approve: async () => fail(),
       retry: async () => fail(),
       abort: async () => fail(),
+      setRewords: async () => fail(),
       answer: async () => fail(),
       pause: async () => fail(),
     };

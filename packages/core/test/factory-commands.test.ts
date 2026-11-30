@@ -200,6 +200,7 @@ describe("Factory commands", () => {
         "retry",
         "resume",
         "run",
+        "setRewords",
         "status",
       ].sort(),
     );

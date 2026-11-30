@@ -95,6 +95,7 @@ function unusedFactory(): Factory {
     approve: async () => fail(),
     retry: async () => fail(),
     abort: async () => fail(),
+    setRewords: async () => fail(),
     answer: async () => fail(),
     pause: async () => fail(),
   };
