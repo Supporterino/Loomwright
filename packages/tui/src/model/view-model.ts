@@ -7,7 +7,7 @@ import type { StatusDocument } from "@loomwright/core/factory";
 import type { RunState, TaskState } from "@loomwright/core/state/run";
 import { totalTokens } from "@loomwright/core/usage/usage";
 import type { Phase, RunSnapshot, TaskStatus } from "@loomwright/protocol";
-import { emptyWorkspace, keyHint, replayNotice } from "../strings.ts";
+import { emptyWorkspace, keyHint, replayNotice, rewordsLabel } from "../strings.ts";
 import { linesInScope, type ScopeTask } from "./activity-scope.ts";
 import type { EventFacts } from "./facts.ts";
 import { flat } from "./format.ts";
@@ -445,6 +445,7 @@ function runFooter(input: ViewModelInput, run: RunDetail | null): KeyHint[] {
   if (canLand(run.phase)) hints.push(keyHint("d", "diff"));
   if (canLand(run.phase)) hints.push(keyHint("l", "land"));
   hints.push(...rewordHints(run.reword));
+  if (run.phase !== "done") hints.push(keyHint("M", rewordsLabel(run.rewords)));
   if (run.phase !== "done" && run.phase !== "aborted") hints.push(keyHint("x", "abort"));
   if (run.detail?.task.status === "failed") hints.push(keyHint("t", "retry task"));
   if (run.questions.length > 0) hints.push(keyHint("Q", "questions"));

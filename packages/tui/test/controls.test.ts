@@ -42,6 +42,7 @@ import {
   resumeFailed,
   resumeStarted,
   rewordFailed,
+  setRewords,
   settleLanding,
   startDiff,
   startLand,
@@ -203,7 +204,7 @@ function typeText(run: RunDetail, state: QuestionsState, text: string): Question
 }
 
 function fakeFactory(): {
-  readonly factory: Pick<Factory, "abort" | "retry" | "answer" | "resume">;
+  readonly factory: Pick<Factory, "abort" | "retry" | "answer" | "resume" | "setRewords">;
   readonly aborts: readonly string[];
   readonly retries: readonly { readonly id: string; readonly taskId: string }[];
   readonly answers: readonly {
@@ -212,16 +213,19 @@ function fakeFactory(): {
     readonly question: string;
   }[];
   readonly resumes: readonly string[];
+  readonly rewords: readonly { readonly id: string; readonly enabled: boolean }[];
 } {
   const aborts: string[] = [];
   const retries: { id: string; taskId: string }[] = [];
   const answers: { id: string; answer: string; question: string }[] = [];
   const resumes: string[] = [];
+  const rewords: { id: string; enabled: boolean }[] = [];
   return {
     aborts,
     retries,
     answers,
     resumes,
+    rewords,
     factory: {
       abort: async (id) => {
         aborts.push(id);
@@ -235,6 +239,9 @@ function fakeFactory(): {
       resume: async (id) => {
         resumes.push(id);
         return { id, phase: "implementing" };
+      },
+      setRewords: async (id, enabled) => {
+        rewords.push({ id, enabled });
       },
     },
   };
@@ -466,6 +473,30 @@ describe("an answer is recorded, then confirmed", () => {
     const second = questionsKeys(run, recorded, "Enter", key({ return: true }));
     expect(second.answer).toBeUndefined();
     expect(second.state).toEqual(recorded);
+  });
+});
+
+describe("the rewords toggle is written in process", () => {
+  test("M turns the mode on and persists it", async () => {
+    const fake = fakeFactory();
+    await setRewords(fake.factory, RUN, true);
+    expect(fake.rewords).toEqual([{ id: RUN, enabled: true }]);
+  });
+
+  test("M turns the mode off again", async () => {
+    const fake = fakeFactory();
+    await setRewords(fake.factory, RUN, false);
+    expect(fake.rewords).toEqual([{ id: RUN, enabled: false }]);
+  });
+
+  test("a failed toggle write is reported to the caller", async () => {
+    const failure = new Error("run state is unwritable");
+    const factory: Pick<Factory, "setRewords"> = {
+      setRewords: async () => {
+        throw failure;
+      },
+    };
+    await expect(setRewords(factory, RUN, true)).rejects.toBe(failure);
   });
 });
 

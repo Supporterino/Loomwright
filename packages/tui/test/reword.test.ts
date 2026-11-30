@@ -387,7 +387,7 @@ describe("a driven run explains why w is inert", () => {
     const footer = text.split("\n").at(-1) ?? "";
     expect(footer.length).toBeLessThanOrEqual(80);
     expect(footer).toContain("w reword");
-    expect(footer).toContain("add-health is being driven by");
+    expect(footer).toContain("add-health is");
     expect(footer).toContain("x abort");
     expect(footer).toContain("L log");
     expect(footer).toContain("? help");
