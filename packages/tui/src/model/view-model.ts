@@ -138,6 +138,8 @@ export interface RunDetail {
   readonly specFindings: readonly SpecFindingRow[];
   readonly pausedReason: string | null;
   readonly replayed: boolean;
+  /** The run's `rewords` mode; a live driver only blocks `w` when this is off. */
+  readonly rewords: boolean;
   readonly reword: RewordAvailability;
 }
 
@@ -369,18 +371,19 @@ const REWORD_PHASES: ReadonlySet<Phase> = new Set<Phase>([
 function rewordAvailability(run: RunState, input: ViewModelInput): RewordAvailability {
   if (input.source === "replay" || !REWORD_PHASES.has(run.phase))
     return { state: "absent", reason: null };
-  // `roleOf` already treats a lock with a dead driver as idle, so liveness lives in one place.
-  const role = roleOf(run.id, input.status);
-  if (role.kind === "active")
-    return {
-      state: "inert",
-      reason: `${run.id} is being driven by pid ${role.pid}; stop it first`,
-    };
+  // Another change's live driver blocks the workspace in every mode.
   const active = input.status.active;
   if (input.status.driverAlive && active !== null && active.changeId !== run.id)
     return {
       state: "inert",
       reason: `${active.changeId} is the active change; finish or abort it before rewording ${run.id}`,
+    };
+  // `roleOf` already treats a lock with a dead driver as idle, so liveness lives in one place.
+  const role = roleOf(run.id, input.status);
+  if (role.kind === "active" && run.rewords !== true)
+    return {
+      state: "inert",
+      reason: `${run.id} is being driven by pid ${role.pid}; stop it first`,
     };
   return { state: "available", reason: null };
 }
@@ -407,6 +410,7 @@ function runDetail(entry: RunEntry, input: ViewModelInput): RunDetail {
     specFindings: findingRows(run),
     pausedReason: run.pausedReason === undefined ? null : flat(run.pausedReason),
     replayed: input.source === "replay",
+    rewords: run.rewords ?? false,
     reword: rewordAvailability(run, input),
   };
 }
