@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,10 @@ import {
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 const ID = "add-health";
 
@@ -451,6 +455,7 @@ describe("queued rewords while a driver is alive", () => {
       expect(approvalHash()).toBe(beforeHash);
     } finally {
       driver.kill();
+      await driver.exited;
     }
   });
 
@@ -471,6 +476,7 @@ describe("queued rewords while a driver is alive", () => {
       });
     } finally {
       driver.kill();
+      await driver.exited;
     }
   });
 
@@ -489,6 +495,7 @@ describe("queued rewords while a driver is alive", () => {
       expect(readCommands(fx.root, ID)).toHaveLength(0);
     } finally {
       driver.kill();
+      await driver.exited;
     }
   });
 
@@ -502,6 +509,7 @@ describe("queued rewords while a driver is alive", () => {
       expect(readCommands(fx.root, ID)).toHaveLength(0);
     } finally {
       driver.kill();
+      await driver.exited;
     }
   });
 
