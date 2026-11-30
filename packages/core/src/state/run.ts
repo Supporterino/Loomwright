@@ -90,7 +90,7 @@ export const Clarification = z.strictObject({
 });
 export type Clarification = z.infer<typeof Clarification>;
 
-export const RunState = z.strictObject({
+const RunStateSchema = z.strictObject({
   version: z.literal(1),
   id: z.string(),
   /** Factory version the run started with; `update --force` keeps it on its snapshot. */
@@ -110,6 +110,8 @@ export const RunState = z.strictObject({
   phase: z.enum(PHASES),
   pausedReason: z.string().optional(),
   abortRequested: z.boolean().default(false),
+  /** Opt-in: accept `reword` while this run's own driver is alive; the driver applies it at a safe point. */
+  rewords: z.boolean().default(false),
   branches: z
     .record(z.string(), z.strictObject({ branch: z.string(), base: z.string() }))
     .default({}),
@@ -164,7 +166,12 @@ export const RunState = z.strictObject({
   archiveCommit: z.string().optional(),
   reportPath: z.string().optional(),
 });
-export type RunState = z.infer<typeof RunState>;
+/**
+ * `rewords` is filled by the schema's default on parse; keeping it optional in the type lets a
+ * synthetic state (the TUI replay) omit it instead of repeating the default.
+ */
+export type RunState = Omit<z.infer<typeof RunStateSchema>, "rewords"> & { rewords?: boolean };
+export const RunState = RunStateSchema;
 
 export const runFile = (root: string, id: string): string => factoryDir(root, "runs", `${id}.json`);
 const lockFile = (root: string, id: string): string => factoryDir(root, "runs", `${id}.json.lock`);

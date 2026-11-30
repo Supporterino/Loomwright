@@ -5,13 +5,20 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
+import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
+import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import {
+  createSingleRepoFixture,
+  type Fixture,
+  fixtureGit,
+} from "../../../test/fixtures/workspaces.ts";
 import { cli } from "../../../test/helpers.ts";
 import { ConfigError, PreconditionError } from "../src/errors.ts";
 import { eventLogPath } from "../src/events/jsonl.ts";
@@ -26,7 +33,7 @@ import {
   type StatusDocument,
 } from "../src/factory.ts";
 import { claimActive, enqueue } from "../src/state/active.ts";
-import { loadRun, newRun, saveRun, TaskState } from "../src/state/run.ts";
+import { loadRun, newRun, RunState, runFile, saveRun, TaskState } from "../src/state/run.ts";
 
 const RUN = "add-health";
 const ISO = "2026-11-17T10:00:00.000Z";
@@ -465,6 +472,7 @@ describe("Factory read API", () => {
       "approve",
       "retry",
       "abort",
+      "setRewords",
       "answer",
       "pause",
       "status",
@@ -472,5 +480,101 @@ describe("Factory read API", () => {
       "events",
     ] as const;
     for (const member of members) expect(typeof factory[member]).toBe("function");
+  });
+});
+
+describe("rewords mode", () => {
+  const REWORD_TASKS: ScriptedTask[] = [
+    {
+      id: "1.1",
+      title: "Add a multiply helper",
+      repo: "app",
+      deps: [],
+      touches: ["src/mul.ts"],
+      file: "src/mul.ts",
+      content: "export const mul = (a: number, b: number): number => a * b;\n",
+    },
+  ];
+
+  const rewordScript = (changeId: string) =>
+    factoryScript({ changeId, summary: "Math helpers", repos: ["app"], tasks: REWORD_TASKS });
+
+  const installed = async (): Promise<void> => {
+    expect((await cli(fx.root, "init")).code).toBe(0);
+  };
+
+  test("the mode is off by default", async () => {
+    const stored = RunState.parse({
+      version: 1,
+      id: "earlier",
+      factoryVersion: "1.0.0",
+      request: "Earlier",
+      createdAt: ISO,
+      updatedAt: ISO,
+      phase: "paused",
+    });
+    expect(stored.rewords).toBe(false);
+    expect(newRun("fresh", "Fresh").rewords).toBe(false);
+
+    await installed();
+    const factory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(rewordScript("add-health")),
+    });
+    expect((await factory.run("Add math helpers")).phase).toBe("awaiting-approval");
+    expect(loadRun(fx.root, "add-health")?.rewords).toBe(false);
+  });
+
+  test("a workspace setting enables new runs", async () => {
+    await installed();
+    saveRun(fx.root, newRun("earlier-run", "Earlier", "paused"));
+    const file = join(fx.root, "factory.config.jsonc");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"rewords": false', '"rewords": true'));
+    await fixtureGit(fx.root, "commit", "-q", "-am", "chore: enable rewords");
+
+    const factory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(rewordScript("add-math")),
+    });
+    expect((await factory.run("Add math helpers")).phase).toBe("awaiting-approval");
+    expect(loadRun(fx.root, "add-math")?.rewords).toBe(true);
+    expect(loadRun(fx.root, "earlier-run")?.rewords).toBe(false);
+  });
+
+  test("the per-invocation flag wins", async () => {
+    await installed();
+    const factory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(rewordScript("add-flag")),
+    });
+    expect((await factory.run("Add math helpers", { rewords: true })).phase).toBe(
+      "awaiting-approval",
+    );
+    expect(loadRun(fx.root, "add-flag")?.rewords).toBe(true);
+  });
+
+  test("resume can turn the mode on", async () => {
+    installWorkspace(fx.root);
+    saveRun(fx.root, newRun("toggle-me", "Toggle", "awaiting-approval"));
+    const factory = await open(fx.root, { runtime: () => new ScriptedRuntime(() => ({})) });
+
+    expect((await factory.resume("toggle-me", { rewords: true })).phase).toBe("awaiting-approval");
+    expect(loadRun(fx.root, "toggle-me")?.rewords).toBe(true);
+
+    await factory.resume("toggle-me");
+    expect(loadRun(fx.root, "toggle-me")?.rewords).toBe(true);
+  });
+
+  test("setRewords writes the toggle through updateRun", async () => {
+    installWorkspace(fx.root);
+    mkdirSync(join(fx.root, ".factory/runs"), { recursive: true });
+    const stored = { ...newRun("toggle", "Toggle", "paused"), updatedAt: ISO };
+    writeFileSync(runFile(fx.root, "toggle"), JSON.stringify(stored));
+    const factory = await open(fx.root);
+
+    await factory.setRewords("toggle", true);
+    const on = loadRun(fx.root, "toggle");
+    expect(on?.rewords).toBe(true);
+    expect(on?.updatedAt).not.toBe(ISO);
+
+    await factory.setRewords("toggle", false);
+    expect(loadRun(fx.root, "toggle")?.rewords).toBe(false);
   });
 });
