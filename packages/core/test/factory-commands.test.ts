@@ -24,6 +24,7 @@ import { reduce } from "../src/events/protocol.ts";
 import { readEvents } from "../src/events/reader.ts";
 import { git } from "../src/exec.ts";
 import { type Factory, open, type RunOutcome } from "../src/factory.ts";
+import { ChangeAborted } from "../src/pipeline/context.ts";
 import type { AgentRuntime } from "../src/runtime/types.ts";
 import { claimActive, readActive, readQueue } from "../src/state/active.ts";
 import { factoryDir, withFileLock } from "../src/state/files.ts";
@@ -777,6 +778,36 @@ describe("Factory commands", () => {
     ).toContain("touches: src/mul.ts");
 
     // The file is gone, so a later resume is not stuck on the failed command.
+    expect((await h.factory.resume(ID)).phase).toBe("done");
+  });
+
+  test("a failed queued reword is removed when its architect session is aborted", async () => {
+    const h = await designed(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        delayMs: 500,
+        onCall: (call) => {
+          // An abort lands while the queued reword's architect session runs.
+          if (call.agent === "architect" && call.prompt.startsWith("Revise the OpenSpec change")) {
+            throw new ChangeAborted(ID);
+          }
+        },
+      }),
+    );
+    const before = readApproval(fx.root, ID);
+    if (before === undefined) throw new Error("approve did not record an approval");
+
+    const outcome = await queueRewordDuringImplement(h, { prompt: "make the body explicit" });
+
+    expect(outcome.phase).toBe("aborted");
+    expect(readdirSync(inboxOf())).toHaveLength(0);
+    const after = readApproval(fx.root, ID);
+    expect(after?.hash).toBe(before.hash);
+    expect(after?.specCommit).toBe(before.specCommit);
+    // The file is gone, so a resume does not replay the aborted reword.
     expect((await h.factory.resume(ID)).phase).toBe("done");
   });
 
