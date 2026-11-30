@@ -1,5 +1,6 @@
 import { PreconditionError, TransientError } from "../errors.ts";
 import { readCommands, removeCommand, reportCommandProblem } from "../events/inbox.ts";
+import type { Finding } from "../handoff/schema.ts";
 import { checkDesign } from "../openspec/cli.ts";
 import { claimActive, dequeue, readActive, releaseActive, releaseDriver } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
@@ -18,6 +19,7 @@ import {
   writePauseReport,
 } from "./finish.ts";
 import { activate, ensureContextPacks, implement } from "./implement.ts";
+import { reword } from "./reword.ts";
 
 /**
  * The pipeline state machine (§7). Every phase is idempotent and its result is persisted, so
@@ -78,6 +80,23 @@ async function nextQueued(p: Pipeline): Promise<string | undefined> {
 const WAITING: ReadonlySet<Phase> = new Set(["queued", "awaiting-approval", "paused"]);
 
 const PAUSE_REASON = "pause requested";
+
+/**
+ * Resolves the 1-based finding indexes a queued reword selected. Undefined means every recorded
+ * finding, which is what `reword` does when no `findings` are passed.
+ */
+function selectedFindings(
+  recorded: readonly Finding[],
+  indexes: readonly number[] | undefined,
+): Finding[] | undefined {
+  if (indexes === undefined) return undefined;
+  return indexes.map((index) => {
+    const finding = recorded[index - 1];
+    if (!Number.isInteger(index) || finding === undefined)
+      throw new PreconditionError(`finding ${index} is not a recorded spec finding`);
+    return finding;
+  });
+}
 
 /** Applies pending `.factory/commands/<id>/` files. Returns true when the run paused. */
 async function consumeCommands(p: Pipeline, id: string): Promise<boolean> {
@@ -142,6 +161,26 @@ async function consumeCommands(p: Pipeline, id: string): Promise<boolean> {
             `${entry.file}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
+        continue;
+      }
+      case "reword": {
+        try {
+          const findings = selectedFindings(p.run(id).specFindings, command.finding);
+          await reword(p, id, {
+            ...(findings === undefined ? {} : { findings }),
+            ...(command.prompt === undefined ? {} : { request: command.prompt }),
+          });
+        } catch (err: unknown) {
+          // `abort` is the drive loop's decision, not a command problem.
+          if (err instanceof ChangeAborted) throw err;
+          // `reword` already rolled the spec back; keep the run and its approval as they were.
+          reportCommandProblem(
+            p,
+            `${entry.file}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        // Leaving the file would re-deliver the same failure at every step.
+        removeCommand(entry.file);
         continue;
       }
       default:

@@ -17,6 +17,7 @@ import { cli, cliWith } from "../../../test/helpers.ts";
 import { readApproval } from "../src/approval/approval.ts";
 import { loadConfig } from "../src/config/load.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
+import { writeCommand } from "../src/events/inbox.ts";
 import { eventLogPath } from "../src/events/jsonl.ts";
 import { MemorySink } from "../src/events/memory.ts";
 import { compareSnapshots } from "../src/events/parity.ts";
@@ -24,6 +25,7 @@ import { RunEvent, reduce } from "../src/events/protocol.ts";
 import { readEventLines } from "../src/events/reader.ts";
 import { TerminalSink } from "../src/events/terminal.ts";
 import { ExitCode } from "../src/exit-codes.ts";
+import type { Finding } from "../src/handoff/schema.ts";
 import { approve } from "../src/pipeline/approve.ts";
 import { Pipeline } from "../src/pipeline/context.ts";
 import { design, intake } from "../src/pipeline/design.ts";
@@ -63,9 +65,13 @@ const collect = () => {
 };
 
 /** Replays events through a fresh sink: the post-bind output a reader can reconstruct. */
-const replay = (events: readonly RunEvent[]): string[] => {
+const replay = (events: readonly RunEvent[], changeId?: string): string[] => {
   const { lines, out } = collect();
-  const progress = new Progress({ out, heartbeatMs: 0 });
+  const progress = new Progress({
+    out,
+    heartbeatMs: 0,
+    ...(changeId === undefined ? {} : { changeId }),
+  });
   const sink = new TerminalSink(progress);
   for (const event of events) sink.write(event);
   progress.stop();
@@ -121,6 +127,82 @@ describe("pipeline event wiring", () => {
     expect(start).toBeGreaterThanOrEqual(0);
     expect(out.slice(start)).toEqual(expected);
   });
+
+  test("a queued reword replays byte-identically and prints its progress", async () => {
+    const local = await createSingleRepoFixture();
+    try {
+      expect((await cli(local.root, "init")).code).toBe(ExitCode.Ok);
+      const configFile = join(local.root, "factory.config.jsonc");
+      writeFileSync(
+        configFile,
+        readFileSync(configFile, "utf8").replace(
+          '"overrides": {}',
+          `"overrides": ${JSON.stringify({ app: PASS_ALL })}`,
+        ),
+      );
+      await fixtureGit(local.root, "commit", "-q", "-am", "chore: configure the factory");
+
+      const specFinding: Finding = {
+        severity: "must",
+        file: `openspec/changes/${ID}/specs/health/spec.md`,
+        line: 5,
+        what: "The requirement says the body carries `status`.",
+        problem: "The handler returns a bare 200 and the spec does not say what the body is.",
+        fix: "State the response body explicitly.",
+        impact: "Tests cannot agree on the response shape.",
+      };
+      const specFile = `openspec/changes/${ID}/specs/health/spec.md`;
+      const runtime = new ScriptedRuntime(
+        factoryScript({
+          changeId: ID,
+          summary: "Math helpers",
+          repos: ["app"],
+          tasks: TASKS,
+          findings: { app: [specFinding] },
+          reword: (call) => ({
+            edits: {
+              [specFile]: readFileSync(join(call.directory, specFile), "utf8").replace(
+                "returning 200 with status ok.",
+                "returning 200 with a body that carries `status`.",
+              ),
+            },
+            handoff: { task: "reword" },
+          }),
+        }),
+      );
+      expect((await cliWith(runtime, local.root, "run", "Add math helpers")).code).toBe(
+        ExitCode.Ok,
+      );
+      expect((await cliWith(runtime, local.root, "approve", ID)).code).toBe(ExitCode.Paused);
+      expect(loadRun(local.root, ID)?.specFindings).toHaveLength(1);
+
+      const localSink = new MemorySink();
+      const lines: string[] = [];
+      const p = new Pipeline(local.root, loadConfig(local.root).config, {
+        runtime,
+        out: (line) => lines.push(line),
+        signal: new AbortController().signal,
+        events: { sink: localSink },
+        heartbeatMs: 0,
+      });
+      writeCommand(local.root, { command: "reword", runId: ID, finding: [1] });
+      const outcome = await drive(p, ID);
+      p.progress.stop();
+
+      expect(outcome.phase).toBe("done");
+      expect(
+        localSink
+          .ofType("progress.line")
+          .some((event) => event.data.text.includes(`✓ reworded ${ID}`)),
+      ).toBe(true);
+      const expected = replay(localSink.events, ID);
+      const start = lines.indexOf(expected[0] ?? "");
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(lines.slice(start)).toEqual(expected);
+    } finally {
+      local.cleanup();
+    }
+  }, 120_000);
 });
 
 describe("intake clarifications", () => {
