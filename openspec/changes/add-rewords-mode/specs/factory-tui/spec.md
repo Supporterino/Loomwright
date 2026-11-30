@@ -7,8 +7,9 @@
 `RunDetail` SHALL carry the run's `specFindings` and `pausedReason`; the list SHALL show the
 finding count and the run view SHALL name a findings pause in words. The findings panel SHALL
 list findings in `reword --finding` order and scroll. `w` SHALL open the reword panel when the
-phase is CLI-accepted and either no driver is alive or the run's `rewords` is `true`; otherwise
-it SHALL stay inert with the CLI's reason. Replay MUST NOT launch.
+phase is CLI-accepted, no other change holds the active lock, and either this run has no live
+driver or its `rewords` is `true`; otherwise it SHALL stay inert with the CLI's reason. Replay
+MUST NOT launch.
 
 #### Scenario: the run list marks findings
 
