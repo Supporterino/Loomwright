@@ -62,6 +62,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     specFindings: [],
     pausedReason: null,
     replayed: false,
+    rewords: false,
     reword: { state: "absent", reason: null },
     ...overrides,
   };
