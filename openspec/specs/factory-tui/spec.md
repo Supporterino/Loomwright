@@ -787,25 +787,12 @@ delta and the `--version` timing.
 
 ### Requirement: Spec findings are visible and reword is offered where the CLI accepts it
 
-`RunDetail` SHALL carry the run's `specFindings` — severity, `file`, `line`, problem, fix and impact —
-and the run state's `pausedReason` when present. The run list SHALL show the finding count
-(`2 findings`) on the row. A run paused on findings SHALL say `paused — 2 spec findings need reword`
-in the run view, in words and not only by a glyph.
-
-The findings panel SHALL list every finding in the same 1-based order `reword --finding` uses, each
-with its severity, `file:line` when present, problem and fix, and SHALL scroll so a long problem is
-never truncated away at 80 columns.
-
-`w` SHALL open the reword panel from the run view when the run's phase is one the CLI accepts
-(`queued`, `implementing`, `reviewing`, `contracts`, `full-suite`, `closing`, `paused`, `aborted`) and
-no driver is alive, whether or not findings exist. When this run's driver is alive the key SHALL be
-shown inert with the CLI's reason naming the pid; when another change holds the active lock it SHALL
-name that change. The panel SHALL show the findings read-only, a multi-line prompt (`Ctrl-J` newline,
-`Enter` confirms, `Esc` backs out) and a confirm line naming the exact argv. The prompt SHALL be
-optional when findings exist and required when there are none, with the confirm unavailable until it
-is non-empty. Confirming SHALL launch the detached child through the launcher seam — `reword <id>`
-without a prompt, `reword <id> --prompt <text>` with one — and a non-zero exit SHALL show the exit
-code and the log tail. Replay SHALL refuse the key with the read-only notice and MUST NOT launch.
+`RunDetail` SHALL carry the run's `specFindings` and `pausedReason`; the list SHALL show the
+finding count and the run view SHALL name a findings pause in words. The findings panel SHALL
+list findings in `reword --finding` order and scroll. `w` SHALL open the reword panel when the
+phase is CLI-accepted, no other change holds the active lock, and either this run has no live
+driver or its `rewords` is `true`; otherwise it SHALL stay inert with the CLI's reason. Replay
+MUST NOT launch.
 
 #### Scenario: the run list marks findings
 
@@ -848,12 +835,28 @@ code and the log tail. Replay SHALL refuse the key with the read-only notice and
 
 #### Scenario: a driven run explains why w is inert
 
-- **WHEN** the selected run is implementing and its driver is alive with pid 4242
+- **WHEN** the selected run is implementing, its `rewords` field is `false`, and its driver is
+  alive with pid 4242
 - **THEN** the footer shows `w` as unavailable
 - **AND** pressing `w` shows the CLI's reason as a notice,
   `add-health is being driven by pid 4242; stop it first`, and launches nothing
 - **AND** at 120 columns the footer names the same reason; at 80 columns it clips to the room the
   enabled keys leave, so `q` and `?` stay visible
+
+#### Scenario: a driven run with the mode on offers w
+
+- **WHEN** the selected run is implementing with `rewords: true` and its driver is alive with pid
+  4242
+- **THEN** the footer shows `w` as reword, enabled
+- **AND** pressing `w` opens the reword panel and confirming launches `reword <id>`
+- **AND** the launched child is the queued path because the run state carries the mode
+
+#### Scenario: another active change keeps w inert in the mode
+
+- **WHEN** the selected run has `rewords: true` but a different change holds the active lock and
+  its driver is alive
+- **THEN** `w` is inert with the message naming the other active change
+- **AND** no panel opens and nothing is queued
 
 #### Scenario: phases the CLI refuses offer no reword
 
@@ -1110,3 +1113,41 @@ A `done` run SHALL offer `d` in its footer, before `l land`, and `d` SHALL open 
 - **WHEN** `d` is pressed and the diff reader rejects
 - **THEN** the run view shows the reader's message as a notice
 - **AND** no diff pane opens
+
+### Requirement: The rewords mode is toggled from the run view
+
+The run view SHALL bind `M` to toggling the selected run's `rewords` field when the phase is not
+`done`, writing through `Factory.setRewords` and refreshing. The footer SHALL show
+`M rewords on|off` and help SHALL describe it. A failed write SHALL surface a notice and keep the
+previous state. Replay SHALL refuse `M`; no other run and no settings screen SHALL change.
+
+#### Scenario: M turns the mode on and persists it
+
+- **WHEN** a selected paused run has `rewords: false` and the user presses `M`
+- **THEN** the run state is written with `rewords: true`
+- **AND** the footer reads `M rewords on`
+- **AND** after the refresh `w` treats a live driver of this run as available
+
+#### Scenario: M turns the mode off again
+
+- **WHEN** a selected run has `rewords: true` and the user presses `M`
+- **THEN** the run state is written with `rewords: false`
+- **AND** the footer reads `M rewords off`
+- **AND** a live driver again makes `w` inert
+
+#### Scenario: a done run has no toggle
+
+- **WHEN** the selected run's phase is `done`
+- **THEN** the footer shows no `M` hint and pressing `M` writes nothing
+
+#### Scenario: replay refuses the toggle
+
+- **WHEN** `tui --replay` shows a run and `M` is pressed
+- **THEN** the UI says the stream is replayed and read-only
+- **AND** no run state is written
+
+#### Scenario: a failed toggle write is reported
+
+- **WHEN** `setRewords` rejects while the user presses `M`
+- **THEN** the notice carries the error message
+- **AND** the footer still shows the previous on/off state
