@@ -752,6 +752,10 @@ describe("Factory commands", () => {
         delayMs: 500,
         reword: (call) => ({
           edits: {
+            [SPEC]: readFileSync(join(call.directory, SPEC), "utf8").replace(
+              "returning 200 with status ok.",
+              "returning 200 with a body that carries `status`.",
+            ),
             [TASKS_MD]: readFileSync(join(call.directory, TASKS_MD), "utf8")
               .replace("Add a multiply helper", "Add a multiplication helper")
               .replace("touches: src/mul.ts", "touches: src/**"),
@@ -776,6 +780,13 @@ describe("Factory commands", () => {
     expect(
       readFileSync(join(fx.root, "openspec", "changes", "archive", archived, "tasks.md"), "utf8"),
     ).toContain("touches: src/mul.ts");
+    // The rejected wording edit is rolled back with the task-plan change.
+    expect(
+      readFileSync(
+        join(fx.root, "openspec", "changes", "archive", archived, "specs/health/spec.md"),
+        "utf8",
+      ),
+    ).not.toContain("carries `status`");
 
     // The file is gone, so a later resume is not stuck on the failed command.
     expect((await h.factory.resume(ID)).phase).toBe("done");
