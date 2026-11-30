@@ -4,6 +4,7 @@ import { Command } from "@loomwright/protocol";
 test("the command union is closed", () => {
   expect(Command.safeParse({ command: "approve", runId: "add-health" }).success).toBe(true);
   expect(Command.safeParse({ command: "pause", runId: "add-health" }).success).toBe(true);
+  expect(Command.safeParse({ command: "reword", runId: "add-health" }).success).toBe(true);
   for (const bad of [
     { command: "clean", runId: "add-health" },
     { command: "future-command", runId: "add-health" },
@@ -60,5 +61,38 @@ test("an empty or missing runId is rejected", () => {
 test("a malformed runId that could escape the inbox is rejected", () => {
   for (const runId of ["../../x", "add/health", "Add-health", "add health", "-add-health"]) {
     expect(Command.safeParse({ command: "pause", runId }).success).toBe(false);
+  }
+});
+
+test("a live driver accepts a queued reword", () => {
+  expect(
+    Command.parse({ command: "reword", runId: "add-health", prompt: "tighten the impact wording" }),
+  ).toEqual({
+    command: "reword",
+    runId: "add-health",
+    prompt: "tighten the impact wording",
+  });
+});
+
+test("finding selection is carried with the queued request", () => {
+  const command = {
+    command: "reword",
+    runId: "add-health",
+    finding: [1, 3],
+  } satisfies Command;
+  const parsed = Command.parse(command);
+  expect(parsed).toEqual(command);
+  expect(JSON.parse(JSON.stringify(parsed))).toEqual(command);
+});
+
+test("a reword rejects an invalid finding selection or runId", () => {
+  for (const bad of [
+    { command: "reword", runId: "add-health", finding: [0] },
+    { command: "reword", runId: "add-health", finding: [-1] },
+    { command: "reword", runId: "add-health", finding: ["1"] },
+    { command: "reword" },
+    { command: "reword", runId: "" },
+  ]) {
+    expect(Command.safeParse(bad).success).toBe(false);
   }
 });
