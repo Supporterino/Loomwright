@@ -2208,6 +2208,81 @@ describe("the interactive entry", () => {
     expect(after).not.toContain(`Reword - ${RUN}`);
   });
 
+  test("M turns the mode on and persists it: the write lands and the footer reads M rewords on", async () => {
+    const base = runState({ phase: "paused", rewords: false });
+    const calls: { id: string; enabled: boolean }[] = [];
+    let rewords = false;
+    const current = (): RunState => runState({ phase: "paused", rewords });
+    const factory: Factory = {
+      ...listFactory(statusDoc([{ run: base, tokens: 0, cost: 0 }]), [base]),
+      // The next poll reads the value the toggle wrote.
+      status: async () => statusDoc([{ run: current(), tokens: 0, cost: 0 }]),
+      listRuns: async () => [current()],
+      setRewords: async (id, enabled) => {
+        calls.push({ id, enabled });
+        rewords = enabled;
+      },
+    };
+
+    const result = await driveTui(
+      factory,
+      async (input, output) => {
+        const last = (): string => output.writes.at(-1) ?? "";
+        await until(() => output.text().includes(base.id), "the run row");
+        await pressUntil(input, "\r", "the paused run view", () =>
+          output.text().includes(`${RUN} paused`),
+        );
+        // A single press: a repeated M would flip the value back before the refresh lands.
+        input.press("M");
+        await until(() => last().includes("M rewords on"), "the refreshed footer");
+        input.press("q");
+      },
+      undefined,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([{ id: RUN, enabled: true }]);
+    expect(result.writes.join("")).toContain("M rewords on");
+  });
+
+  test("a failed toggle write is reported and the footer keeps the previous state", async () => {
+    const run = runState({ phase: "paused", rewords: false });
+    const failure = new Error("run state is unwritable");
+    const calls: string[] = [];
+    const factory: Factory = {
+      ...listFactory(statusDoc([{ run, tokens: 0, cost: 0 }]), [run]),
+      setRewords: async (id) => {
+        calls.push(id);
+        throw failure;
+      },
+    };
+    let noticeFrame = "";
+
+    const result = await driveTui(
+      factory,
+      async (input, output) => {
+        const last = (): string => output.writes.at(-1) ?? "";
+        await until(() => output.text().includes(run.id), "the run row");
+        await pressUntil(input, "\r", "the paused run view", () =>
+          output.text().includes(`${RUN} paused`),
+        );
+        input.press("M");
+        await until(() => last().includes(failure.message), "the failed-write notice");
+        noticeFrame = last();
+        input.press("q");
+      },
+      undefined,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([RUN]);
+    expect(noticeFrame).toContain(failure.message);
+    // No refresh ran, so the footer still advertises the value the run had before M.
+    expect(noticeFrame).toContain("M rewords off");
+  });
+
   test("replay shows the read-only notice when w is pressed", async () => {
     const dir = mkdtempSync(join(tmpdir(), "loomwright-replay-"));
     const path = join(dir, "implementing.jsonl");
