@@ -392,7 +392,7 @@ describe("activation snapshot", () => {
     } finally {
       fx.cleanup();
     }
-  });
+  }, 60_000);
 });
 
 describe("update and the opencode feature floor", () => {

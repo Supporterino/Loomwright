@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureGit } from "../../../test/fixtures/workspaces.ts";
 import { gitOut } from "../../../test/helpers.ts";
+import { renderInitialConfig } from "../src/config/render.ts";
 import { FactoryConfig, type FactoryConfigInput, modelFor } from "../src/config/schema.ts";
 import { detectContracts } from "../src/detect/contracts.ts";
 import { listFiles } from "../src/detect/walk.ts";
@@ -44,6 +45,7 @@ describe("v3 context config", () => {
       refine: true,
       clarifyRounds: 2,
       reviewRounds: 1,
+      rewords: false,
       quick: { enabled: true, branchPrefix: "task/" },
     });
     expect(cfg.release).toEqual({ detect: true });
@@ -61,6 +63,29 @@ describe("v3 context config", () => {
     expect(() => config({ workflow: { reviewRounds: 0 } })).toThrow();
     expect(() => config({ workflow: { reviewRounds: 11 } })).toThrow();
     expect(config({ workflow: { reviewRounds: 3 } }).workflow.reviewRounds).toBe(3);
+  });
+
+  test("the rewords mode is off by default", () => {
+    expect(config().workflow.rewords).toBe(false);
+  });
+
+  test("a workspace setting enables new runs", () => {
+    expect(config({ workflow: { rewords: true } }).workflow.rewords).toBe(true);
+  });
+
+  test("the rendered factory.config.jsonc shows rewords: false", () => {
+    const text = renderInitialConfig({
+      layout: "single",
+      repos: [
+        { name: "app", path: ".", role: "code", languages: ["typescript"], initialized: true },
+      ],
+      contracts: [],
+      instructions: { workspace: [], repos: {} },
+      e2e: [],
+      tasks: [],
+      notes: [],
+    });
+    expect(text).toContain('"rewords": false');
   });
 
   test("models resolve agent > repo > role > flat", () => {
