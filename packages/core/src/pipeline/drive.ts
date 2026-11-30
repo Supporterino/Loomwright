@@ -171,8 +171,12 @@ async function consumeCommands(p: Pipeline, id: string): Promise<boolean> {
             ...(command.prompt === undefined ? {} : { request: command.prompt }),
           });
         } catch (err: unknown) {
-          // `abort` is the drive loop's decision, not a command problem.
-          if (err instanceof ChangeAborted) throw err;
+          // `abort` is the drive loop's decision, not a command problem; `reword` rolled back.
+          if (err instanceof ChangeAborted) {
+            // Removing the file keeps a later resume from applying a reword that was aborted.
+            removeCommand(entry.file);
+            throw err;
+          }
           // `reword` already rolled the spec back; keep the run and its approval as they were.
           reportCommandProblem(
             p,
