@@ -166,11 +166,7 @@ const RunStateSchema = z.strictObject({
   archiveCommit: z.string().optional(),
   reportPath: z.string().optional(),
 });
-/**
- * `rewords` is filled by the schema's default on parse; keeping it optional in the type lets a
- * synthetic state (the TUI replay) omit it instead of repeating the default.
- */
-export type RunState = Omit<z.infer<typeof RunStateSchema>, "rewords"> & { rewords?: boolean };
+export type RunState = z.infer<typeof RunStateSchema>;
 export const RunState = RunStateSchema;
 
 export const runFile = (root: string, id: string): string => factoryDir(root, "runs", `${id}.json`);
