@@ -519,6 +519,40 @@ describe("spec findings, reword and reapprove", () => {
     expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
   });
 
+  test("a failed handoff ends the loop: no commit, the spec is restored and the findings kept", async () => {
+    const runtime = new ScriptedRuntime(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        findings: { app: [specFinding] },
+        reword: () => ({
+          edits: { [SPEC]: "not a spec\n" },
+          handoff: { status: "failed" },
+        }),
+      }),
+    );
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+    const before = readFileSync(join(fx.root, SPEC), "utf8");
+    const hash = approval().hash;
+    const head = await gitOut(fx.root, "rev-parse", "HEAD");
+
+    const reword = await cliWith(runtime, fx.root, "reword", ID);
+    expect(reword.code).toBe(ExitCode.Precondition);
+    expect(reword.err).toContain("could not reword");
+    expect(reword.err).toContain("the architect reported failed");
+    expect(runtime.calls.filter(isRewordPrompt)).toHaveLength(1);
+    expect(runtime.calls.some((c) => c.prompt.startsWith("The reword does not validate yet"))).toBe(
+      false,
+    );
+    expect(readFileSync(join(fx.root, SPEC), "utf8")).toBe(before);
+    expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(head);
+    expect(approval().hash).toBe(hash);
+    expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
+  });
+
   test("a reword that changes nothing keeps the findings", async () => {
     const runtime = team();
     await cliWith(runtime, fx.root, "run", "Add math helpers");
