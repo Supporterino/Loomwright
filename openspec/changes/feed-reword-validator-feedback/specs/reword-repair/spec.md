@@ -39,13 +39,20 @@ The loop SHALL stop when the change validates or after `gates.maxRetries` follow
 
 ### Requirement: A blocked or failed attempt ends the repair loop
 
-A blocked architect handoff or a failed turn SHALL end the loop and keep the existing error and rollback behaviour. No repair prompt SHALL be sent after it.
+A blocked or failed architect handoff, or a failed turn, SHALL end the loop and keep the existing error and rollback behaviour. No repair prompt SHALL be sent after it.
 
 #### Scenario: a blocked handoff ends the loop
 
 - **WHEN** the architect's first turn reports `status: "blocked"` and edits the spec
 - **THEN** no repair prompt is sent
 - **AND** the change folder is restored and the existing `could not reword` error names the blocked reason
+
+#### Scenario: a failed handoff ends the loop
+
+- **WHEN** the architect's first turn reports `status: "failed"` and edits the spec
+- **THEN** no repair prompt is sent
+- **AND** the change folder is restored and the existing `could not reword` error reports `the architect reported failed`
+- **AND** nothing is committed, the approval hash is unchanged and the findings are kept
 
 ### Requirement: Scenario-omission feedback says the scenarios must be retained
 
