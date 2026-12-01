@@ -512,10 +512,10 @@ export async function reword(
   const problem =
     res.handoff === undefined
       ? (res.problem ?? res.outcome)
-      : res.handoff.status === "blocked"
-        ? [...res.handoff.openQuestions, ...res.handoff.risks].join("; ") ||
-          "the architect is blocked"
-        : undefined;
+      : res.handoff.status === "done"
+        ? undefined
+        : [...res.handoff.openQuestions, ...res.handoff.risks].join("; ") ||
+          `the architect reported ${res.handoff.status}`;
   if (problem !== undefined) {
     await rollback(dir, id, snapshot, before);
     throw new PreconditionError(`the architect could not reword ${id}: ${problem}`);
