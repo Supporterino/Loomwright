@@ -31,7 +31,7 @@ import { type ParsedTask, parseTasks } from "../tasks/parse.ts";
 import { capText } from "../util/cap.ts";
 import type { AgentResult, Pipeline } from "./context.ts";
 import { specDir } from "./design.ts";
-import { rewordPrompt } from "./prompts.ts";
+import { rewordPrompt, rewordRepairPrompt } from "./prompts.ts";
 
 /**
  * `reword` and `reapprove`: the only ways past an approval hash after implementation started.
@@ -491,6 +491,18 @@ export async function reword(
         findings,
         ...(request === "" ? {} : { request }),
       }),
+      retry: async (handoff, attempt) => {
+        if (handoff?.status !== "done") return undefined;
+        if (attempt > p.config.gates.maxRetries) return undefined;
+        const { issues } = await checkDesign(
+          p.root,
+          dir,
+          id,
+          p.codeRepos().map((r) => r.name),
+          p.config.contracts,
+        );
+        return issues.length === 0 ? undefined : rewordRepairPrompt(issues);
+      },
     });
   } catch (err) {
     await rollback(dir, id, snapshot, before);

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { isChangeSpecPath, isSpecPath } from "@loomwright/core/approval/approval";
 import { loadConfig } from "@loomwright/core/config/load";
 import { readCommands, writeCommand } from "@loomwright/core/events/inbox";
@@ -12,7 +12,11 @@ import { Pipeline } from "@loomwright/core/pipeline/context";
 import { queueReword } from "@loomwright/core/pipeline/reword";
 import { loadRun, updateRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
-import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import {
+  type ScriptCall,
+  ScriptedRuntime,
+  type ScriptStep,
+} from "../../../test/fixtures/scripted-runtime.ts";
 import {
   BACKEND_FILES,
   createSingleRepoFixture,
@@ -43,6 +47,50 @@ const TASKS: ScriptedTask[] = [
 const passAll = { format: "true", lint: "true", types: "true", test: "true", testAffected: "true" };
 const SPEC = `openspec/changes/${ID}/specs/health/spec.md`;
 const TASKS_MD = `openspec/changes/${ID}/tasks.md`;
+const BASE_SPEC = "openspec/specs/health/spec.md";
+
+// OpenSpec only reports `omits scenario(s)` against a main spec that already exists, so these
+// suites seed `openspec/specs/health/spec.md` and write a `MODIFIED` delta.
+const HEALTH_BASE_SPEC = `# health Specification
+
+## Purpose
+Health of the service.
+
+## Requirements
+
+### Requirement: Health endpoint
+The service SHALL expose GET /health returning 200 with status ok.
+
+#### Scenario: Healthy service
+- **WHEN** a client calls GET /health
+- **THEN** the response is 200 with body status ok
+`;
+
+const DESIGN_SPEC = `## MODIFIED Requirements
+
+### Requirement: Health endpoint
+The service SHALL expose GET /health returning 200 with status ok.
+
+#### Scenario: Healthy service
+- **WHEN** a client calls GET /health
+- **THEN** the response is 200 with body status ok
+`;
+
+const REWORDED_SPEC = `## MODIFIED Requirements
+
+### Requirement: Health endpoint
+The service SHALL expose GET /health returning 200 with a body that carries \`status\`.
+
+#### Scenario: Healthy service
+- **WHEN** a client calls GET /health
+- **THEN** the response is 200 with body {"status":"ok"}
+`;
+
+const WITHOUT_SCENARIO = `## MODIFIED Requirements
+
+### Requirement: Health endpoint
+The service SHALL expose GET /health returning 200 with a body that carries \`status\`.
+`;
 
 const specFinding: Finding = {
   severity: "must",
@@ -63,6 +111,35 @@ async function configureGates(root: string): Promise<void> {
   writeFileSync(file, text);
   await fixtureGit(root, "commit", "-q", "-am", "chore: configure the factory");
 }
+
+/** Commits a main health spec before a run, so a `MODIFIED` delta can be validated. */
+async function seedHealthSpec(root: string): Promise<void> {
+  const file = join(root, BASE_SPEC);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, HEALTH_BASE_SPEC);
+  await fixtureGit(root, "add", BASE_SPEC);
+  await fixtureGit(root, "commit", "-q", "-m", "docs: seed the health capability");
+}
+
+/** Every file under a folder, so a rollback can be compared byte-for-byte. */
+function snapshotFolder(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (d: string, rel: string): void => {
+    for (const name of readdirSync(d)) {
+      const abs = join(d, name);
+      const next = rel === "" ? name : `${rel}/${name}`;
+      if (statSync(abs).isDirectory()) walk(abs, next);
+      else out[next] = readFileSync(abs, "utf8");
+    }
+  };
+  walk(dir, "");
+  return out;
+}
+
+const isRewordPrompt = (call: ScriptCall): boolean =>
+  call.agent === "architect" &&
+  (call.prompt.startsWith("Revise the OpenSpec change") ||
+    call.prompt.startsWith("The reword does not validate yet"));
 
 describe("approval path helpers", () => {
   test("recognise the change's spec in relative, dotted, absolute and Windows paths", () => {
@@ -131,6 +208,20 @@ describe("spec findings, reword and reapprove", () => {
     ),
   });
 
+  /** A team whose design writes a `MODIFIED` delta against a seeded main spec. */
+  const modifiedTeam = (reword: (call: ScriptCall) => ScriptStep) =>
+    new ScriptedRuntime(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        findings: { app: [specFinding] },
+        specs: () => ({ [SPEC]: DESIGN_SPEC }),
+        reword,
+      }),
+    );
+
   test("a change paused on spec findings points at loomwright reword instead of creating an implementer task, and reword applies it", async () => {
     const runtime = team(rewritten);
     await cliWith(runtime, fx.root, "run", "Add math helpers");
@@ -167,6 +258,177 @@ describe("spec findings, reword and reapprove", () => {
     const done = await cliWith(runtime, fx.root, "resume", ID);
     expect(done.code).toBe(ExitCode.Ok);
     expect(loadRun(fx.root, ID)?.phase).toBe("done");
+  });
+
+  test("a deleted scenario is restored from validator feedback", async () => {
+    await seedHealthSpec(fx.root);
+    const runtime = modifiedTeam((call) => ({
+      edits: { [SPEC]: call.turn === 1 ? WITHOUT_SCENARIO : REWORDED_SPEC },
+      handoff: { task: "reword" },
+    }));
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+    const before = approval();
+
+    const reword = await cliWith(runtime, fx.root, "reword", ID);
+    expect(reword.err).toBe("");
+    expect(reword.code).toBe(ExitCode.Ok);
+    expect(reword.out).toContain(`reworded ${ID}`);
+
+    const turns = runtime.calls.filter(isRewordPrompt);
+    expect(turns).toHaveLength(2);
+    expect(turns[0]?.sessionId).toBe(turns[1]?.sessionId ?? "");
+    expect(turns[0]?.turn).toBe(1);
+    expect(turns[1]?.turn).toBe(2);
+    expect(turns[1]?.prompt).toContain("omits scenario(s)");
+    expect(turns[1]?.prompt).toContain("Healthy service");
+
+    expect(readFileSync(join(fx.root, SPEC), "utf8")).toContain("#### Scenario: Healthy service");
+    expect(await gitOut(fx.root, "log", "-1", "--format=%s")).toBe(`docs(spec): reword ${ID}`);
+    const after = approval();
+    expect(after.hash).not.toBe(before.hash);
+    expect(after.history?.[0]?.hash).toBe(before.hash);
+    expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(0);
+  });
+
+  test("a valid first turn gets no follow-up", async () => {
+    const runtime = team(rewritten);
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+    const before = approval();
+
+    const reword = await cliWith(runtime, fx.root, "reword", ID);
+    expect(reword.code).toBe(ExitCode.Ok);
+
+    expect(runtime.calls.filter(isRewordPrompt)).toHaveLength(1);
+    expect(runtime.calls.some((c) => c.prompt.startsWith("The reword does not validate yet"))).toBe(
+      false,
+    );
+    expect(await gitOut(fx.root, "log", "-1", "--format=%s")).toBe(`docs(spec): reword ${ID}`);
+    expect(approval().hash).not.toBe(before.hash);
+  });
+
+  test("a non-scenario issue is fed back too", async () => {
+    await seedHealthSpec(fx.root);
+    let proposal = "";
+    const runtime = modifiedTeam((call) => {
+      const file = join(call.directory, `openspec/changes/${ID}/proposal.md`);
+      if (call.turn === 1) {
+        proposal = readFileSync(file, "utf8");
+        return {
+          edits: {
+            [SPEC]: REWORDED_SPEC,
+            [`openspec/changes/${ID}/proposal.md`]: proposal.replace("## Why", ""),
+          },
+          handoff: { task: "reword" },
+        };
+      }
+      return {
+        edits: { [`openspec/changes/${ID}/proposal.md`]: proposal },
+        handoff: { task: "reword" },
+      };
+    });
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+
+    const reword = await cliWith(runtime, fx.root, "reword", ID);
+    expect(reword.code).toBe(ExitCode.Ok);
+
+    const turns = runtime.calls.filter(isRewordPrompt);
+    expect(turns).toHaveLength(2);
+    expect(turns[1]?.prompt).toContain('proposal.md lacks a "## Why" section');
+    expect(turns[1]?.prompt).not.toContain("must be retained");
+    expect(turns[1]?.prompt).not.toContain("scenario heading");
+  });
+
+  test("the round cap rolls back byte-for-byte", async () => {
+    await seedHealthSpec(fx.root);
+    const config = join(fx.root, "factory.config.jsonc");
+    writeFileSync(
+      config,
+      readFileSync(config, "utf8").replace('"maxRetries": 3', '"maxRetries": 2'),
+    );
+    await fixtureGit(fx.root, "commit", "-q", "-am", "chore: lower the repair budget");
+
+    const runtime = modifiedTeam(() => ({
+      edits: { [SPEC]: WITHOUT_SCENARIO },
+      handoff: { task: "reword" },
+    }));
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+
+    const folder = join(fx.root, `openspec/changes/${ID}`);
+    const beforeFolder = snapshotFolder(folder);
+    const before = approval();
+
+    const reword = await cliWith(runtime, fx.root, "reword", ID);
+    expect(reword.code).toBe(ExitCode.Precondition);
+    expect(reword.err).toContain("does not validate");
+
+    const repairPrompts = runtime.calls.filter((c) =>
+      c.prompt.startsWith("The reword does not validate yet"),
+    );
+    expect(repairPrompts).toHaveLength(2);
+    expect(snapshotFolder(folder)).toEqual(beforeFolder);
+    expect(approval().hash).toBe(before.hash);
+    expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
+  });
+
+  test("a repaired attempt still cannot change the task DAG", async () => {
+    await seedHealthSpec(fx.root);
+    const runtime = modifiedTeam((call) => {
+      if (call.turn === 1) {
+        return { edits: { [SPEC]: WITHOUT_SCENARIO }, handoff: { task: "reword" } };
+      }
+      return {
+        edits: {
+          [SPEC]: REWORDED_SPEC,
+          [TASKS_MD]: readFileSync(join(call.directory, TASKS_MD), "utf8").replace(
+            "touches: src/mul.ts",
+            "touches: src/mul.ts, src/extra.ts",
+          ),
+        },
+        handoff: { task: "reword" },
+      };
+    });
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+
+    const folder = join(fx.root, `openspec/changes/${ID}`);
+    const beforeFolder = snapshotFolder(folder);
+    const before = approval();
+
+    const reword = await cliWith(runtime, fx.root, "reword", ID);
+    expect(reword.code).toBe(ExitCode.Precondition);
+    expect(reword.err).toContain("changed the approved task DAG");
+    expect(snapshotFolder(folder)).toEqual(beforeFolder);
+    expect(approval().hash).toBe(before.hash);
+    expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
+  });
+
+  test("dry run repairs and then restores", async () => {
+    await seedHealthSpec(fx.root);
+    const runtime = modifiedTeam((call) => ({
+      edits: { [SPEC]: call.turn === 1 ? WITHOUT_SCENARIO : REWORDED_SPEC },
+      handoff: { task: "reword" },
+    }));
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+
+    const folder = join(fx.root, `openspec/changes/${ID}`);
+    const beforeFolder = snapshotFolder(folder);
+    const before = approval();
+    const head = await gitOut(fx.root, "rev-parse", "HEAD");
+
+    const reword = await cliWith(runtime, fx.root, "reword", ID, "--dry-run");
+    expect(reword.code).toBe(ExitCode.Ok);
+    expect(reword.out).toContain("dry run");
+    expect(reword.out).toContain("Healthy service");
+
+    expect(snapshotFolder(folder)).toEqual(beforeFolder);
+    expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(head);
+    expect(approval().hash).toBe(before.hash);
+    expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
   });
 
   test("a paused run rewords after an answer rewrote its questions.md", async () => {
@@ -225,7 +487,7 @@ describe("spec findings, reword and reapprove", () => {
     expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
   });
 
-  test("a blocked reword restores the spec and keeps the findings", async () => {
+  test("a blocked handoff ends the loop: the spec is restored and the findings kept", async () => {
     const runtime = new ScriptedRuntime(
       factoryScript({
         changeId: ID,
@@ -247,6 +509,11 @@ describe("spec findings, reword and reapprove", () => {
     const reword = await cliWith(runtime, fx.root, "reword", ID);
     expect(reword.code).toBe(ExitCode.Precondition);
     expect(reword.err).toContain("could not reword");
+    expect(reword.err).toContain("the requirement is ambiguous");
+    expect(runtime.calls.filter(isRewordPrompt)).toHaveLength(1);
+    expect(runtime.calls.some((c) => c.prompt.startsWith("The reword does not validate yet"))).toBe(
+      false,
+    );
     expect(readFileSync(join(fx.root, SPEC), "utf8")).toBe(before);
     expect(approval().hash).toBe(hash);
     expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
@@ -406,6 +673,46 @@ describe("queued rewords while a driver is alive", () => {
     });
   };
 
+  /** An approved run paused on one spec finding, against a `MODIFIED` delta and main spec. */
+  const pausedWithScenarioFinding = async (): Promise<void> => {
+    await seedHealthSpec(fx.root);
+    const runtime = new ScriptedRuntime(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        findings: { app: [specFinding] },
+        specs: () => ({ [SPEC]: DESIGN_SPEC }),
+      }),
+    );
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+    expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
+    await updateRun(fx.root, ID, (d) => {
+      d.rewords = true;
+    });
+  };
+
+  /** The runtime that resumes a queued reword: turn 1 breaks the delta, turn 2 repairs it. */
+  const repairingRuntime = (alwaysInvalid = false): ScriptedRuntime =>
+    new ScriptedRuntime(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        findings: { app: [] },
+        specs: () => ({ [SPEC]: DESIGN_SPEC }),
+        reword: (call) => ({
+          edits: {
+            [SPEC]: alwaysInvalid || call.turn === 1 ? WITHOUT_SCENARIO : REWORDED_SPEC,
+          },
+          handoff: { task: "reword" },
+        }),
+      }),
+    );
+
   /** A runtime whose every session would fail: a queued reword must not open one. */
   const closedRuntime = (): ScriptedRuntime =>
     new ScriptedRuntime(() => {
@@ -525,6 +832,35 @@ describe("queued rewords while a driver is alive", () => {
     expect(readCommands(fx.root, ID)).toHaveLength(0);
     expect(loadRun(fx.root, ID)?.phase).not.toBe("paused");
     expect(approvalHash()).not.toBe(beforeHash);
+  });
+
+  test("a queued reword gets the same rounds", async () => {
+    await pausedWithScenarioFinding();
+    const beforeHash = approvalHash();
+    const runtime = repairingRuntime();
+    writeCommand(fx.root, { command: "reword", runId: ID, prompt: "tighten the wording" });
+
+    const resumed = await cliWith(runtime, fx.root, "resume", ID);
+    expect(resumed.code).toBe(ExitCode.Ok);
+    expect(readCommands(fx.root, ID)).toHaveLength(0);
+    expect(approvalHash()).not.toBe(beforeHash);
+    expect(
+      runtime.calls.filter((c) => c.prompt.startsWith("The reword does not validate yet")),
+    ).toHaveLength(1);
+  });
+
+  test("a failed queued reword still removes the command file and leaves the run unchanged", async () => {
+    await pausedWithScenarioFinding();
+    const beforeHash = approvalHash();
+    const beforeFindings = loadRun(fx.root, ID)?.specFindings.length;
+    const runtime = repairingRuntime(true);
+    writeCommand(fx.root, { command: "reword", runId: ID });
+
+    const resumed = await cliWith(runtime, fx.root, "resume", ID);
+    expect(resumed.code).toBe(ExitCode.Paused);
+    expect(readCommands(fx.root, ID)).toHaveLength(0);
+    expect(approvalHash()).toBe(beforeHash);
+    expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(beforeFindings ?? 0);
   });
 
   test("finding selection is carried with the queued request", async () => {
