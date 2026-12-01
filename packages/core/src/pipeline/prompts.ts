@@ -322,7 +322,7 @@ export function rewordRepairPrompt(issues: readonly string[]): string {
 The validator still sees requirements and scenarios that the current spec has but your \`MODIFIED\` block dropped. The requirement and scenario(s) it names still exist and must be retained in the \`MODIFIED\` block. Deleting or renaming them is not a fix. A wording change keeps the scenario heading and edits its body; new scenarios may be added alongside.
 `
     : "";
-  return `The reword does not validate yet. Fix exactly these issues in the change folder (wording only: keep tasks.md as approved and edit nothing outside the change folder), then end with a new handoff:
+  return `The reword does not validate yet. Fix exactly these issues in the change folder (wording only: keep the task plan (ids, deps, touches) as approved; titles and prose in tasks.md may be reworded; edit nothing outside the change folder), then end with a new handoff:
 ${issues.map((i) => `- ${i}`).join("\n")}
 ${omission}`;
 }
