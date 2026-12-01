@@ -48,6 +48,13 @@ describe("reword repair prompt", () => {
     expect(prompt).not.toContain("scenario heading");
   });
 
+  test("a tasks.md issue may reword titles and prose but keeps the task plan", () => {
+    const prompt = rewordRepairPrompt(["tasks.md:3: checkbox that is not a top-level task line"]);
+    expect(prompt).toContain("keep the task plan (ids, deps, touches) as approved");
+    expect(prompt).toContain("titles and prose in tasks.md may be reworded");
+    expect(prompt).not.toContain("keep tasks.md as approved");
+  });
+
   test("a mixed list lists both issues and adds exactly one block", () => {
     const prompt = rewordRepairPrompt([omission, 'proposal.md lacks a "## Why" section']);
     expect(prompt).toContain(`- ${omission}`);
