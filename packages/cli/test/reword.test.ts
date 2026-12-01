@@ -262,10 +262,19 @@ describe("spec findings, reword and reapprove", () => {
 
   test("a deleted scenario is restored from validator feedback", async () => {
     await seedHealthSpec(fx.root);
-    const runtime = modifiedTeam((call) => ({
-      edits: { [SPEC]: call.turn === 1 ? WITHOUT_SCENARIO : REWORDED_SPEC },
-      handoff: { task: "reword" },
-    }));
+    // Turn 2 must start from the file turn 1 left on disk: earlier edits are never rolled back
+    // between repair rounds.
+    let earlierEditsSurvived = false;
+    const runtime = modifiedTeam((call) => {
+      if (call.turn === 2) {
+        earlierEditsSurvived =
+          readFileSync(join(call.directory, SPEC), "utf8") === WITHOUT_SCENARIO;
+      }
+      return {
+        edits: { [SPEC]: call.turn === 1 ? WITHOUT_SCENARIO : REWORDED_SPEC },
+        handoff: { task: "reword" },
+      };
+    });
     await cliWith(runtime, fx.root, "run", "Add math helpers");
     expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
     const before = approval();
@@ -281,9 +290,13 @@ describe("spec findings, reword and reapprove", () => {
     expect(turns[0]?.turn).toBe(1);
     expect(turns[1]?.turn).toBe(2);
     expect(turns[1]?.prompt).toContain("omits scenario(s)");
+    expect(turns[1]?.prompt).toContain("Health endpoint");
     expect(turns[1]?.prompt).toContain("Healthy service");
+    expect(earlierEditsSurvived).toBe(true);
 
-    expect(readFileSync(join(fx.root, SPEC), "utf8")).toContain("#### Scenario: Healthy service");
+    const restored = readFileSync(join(fx.root, SPEC), "utf8");
+    expect(restored).toContain("### Requirement: Health endpoint");
+    expect(restored).toContain("#### Scenario: Healthy service");
     expect(await gitOut(fx.root, "log", "-1", "--format=%s")).toBe(`docs(spec): reword ${ID}`);
     const after = approval();
     expect(after.hash).not.toBe(before.hash);
@@ -360,16 +373,19 @@ describe("spec findings, reword and reapprove", () => {
     const folder = join(fx.root, `openspec/changes/${ID}`);
     const beforeFolder = snapshotFolder(folder);
     const before = approval();
+    const head = await gitOut(fx.root, "rev-parse", "HEAD");
 
     const reword = await cliWith(runtime, fx.root, "reword", ID);
     expect(reword.code).toBe(ExitCode.Precondition);
     expect(reword.err).toContain("does not validate");
+    expect(reword.err).toContain("omits scenario(s)");
 
     const repairPrompts = runtime.calls.filter((c) =>
       c.prompt.startsWith("The reword does not validate yet"),
     );
     expect(repairPrompts).toHaveLength(2);
     expect(snapshotFolder(folder)).toEqual(beforeFolder);
+    expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(head);
     expect(approval().hash).toBe(before.hash);
     expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
   });
@@ -401,6 +417,10 @@ describe("spec findings, reword and reapprove", () => {
     const reword = await cliWith(runtime, fx.root, "reword", ID);
     expect(reword.code).toBe(ExitCode.Precondition);
     expect(reword.err).toContain("changed the approved task DAG");
+    // Turn 1 was repaired, so turn 2 validated; only the task-DAG check can reject it now.
+    expect(
+      runtime.calls.filter((c) => c.prompt.startsWith("The reword does not validate yet")),
+    ).toHaveLength(1);
     expect(snapshotFolder(folder)).toEqual(beforeFolder);
     expect(approval().hash).toBe(before.hash);
     expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
@@ -503,6 +523,8 @@ describe("spec findings, reword and reapprove", () => {
     );
     await cliWith(runtime, fx.root, "run", "Add math helpers");
     expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+    const folder = join(fx.root, `openspec/changes/${ID}`);
+    const beforeFolder = snapshotFolder(folder);
     const before = readFileSync(join(fx.root, SPEC), "utf8");
     const hash = approval().hash;
 
@@ -514,6 +536,7 @@ describe("spec findings, reword and reapprove", () => {
     expect(runtime.calls.some((c) => c.prompt.startsWith("The reword does not validate yet"))).toBe(
       false,
     );
+    expect(snapshotFolder(folder)).toEqual(beforeFolder);
     expect(readFileSync(join(fx.root, SPEC), "utf8")).toBe(before);
     expect(approval().hash).toBe(hash);
     expect(loadRun(fx.root, ID)?.specFindings).toHaveLength(1);
