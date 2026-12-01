@@ -28,6 +28,8 @@ export interface ScriptOptions {
   readonly contractFindings?: readonly Finding[];
   /** Override for the `reword` architect step; default is a no-op handoff. */
   readonly reword?: (call: ScriptCall) => ScriptStep;
+  /** Extra design edits, merged over `specFiles` (e.g. a `MODIFIED` delta). */
+  readonly specs?: (id: string, tasks: readonly ScriptedTask[]) => Record<string, string>;
   /** Test file the tester writes per repo (relative to the repo). */
   readonly testFiles?: Readonly<Record<string, string>>;
   readonly onCall?: (call: ScriptCall) => void | Promise<void>;
@@ -87,9 +89,16 @@ export function factoryScript(opts: ScriptOptions): Script {
     }
     if (agent === "architect") {
       if (prompt.startsWith("Write the OpenSpec change")) {
-        return { edits: specFiles(opts.changeId, opts.tasks), handoff: { task: "design" } };
+        const edits = {
+          ...specFiles(opts.changeId, opts.tasks),
+          ...opts.specs?.(opts.changeId, opts.tasks),
+        };
+        return { edits, handoff: { task: "design" } };
       }
-      if (prompt.startsWith("Revise the OpenSpec change")) {
+      if (
+        prompt.startsWith("Revise the OpenSpec change") ||
+        prompt.startsWith("The reword does not validate yet")
+      ) {
         return opts.reword?.(call) ?? { handoff: { task: "reword" } };
       }
       if (prompt.includes("Write one context pack")) {
