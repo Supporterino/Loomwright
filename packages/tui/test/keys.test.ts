@@ -43,6 +43,25 @@ describe("keys", () => {
     expect(applyKey(view({ panel }), "d")).toEqual({ kind: "none" });
   });
 
+  test("on the run screen M toggles rewords", () => {
+    expect(applyKey(view(), "M")).toEqual({ kind: "toggle-rewords" });
+  });
+
+  test("on the list screen M toggles nothing", () => {
+    expect(applyKey(view({ screen: "list" }), "M")).toEqual({ kind: "none" });
+  });
+
+  test("a panel owns M, so it toggles nothing while it is open", () => {
+    const panel = {
+      kind: "help" as const,
+      title: "Help",
+      lines: [],
+      keys: [],
+      notice: null,
+    };
+    expect(applyKey(view({ panel }), "M")).toEqual({ kind: "none" });
+  });
+
   test("q and ? are unaffected", () => {
     expect(applyKey(view(), "q")).toEqual({ kind: "quit" });
     expect(applyKey(view(), "?")).toEqual({ kind: "help" });

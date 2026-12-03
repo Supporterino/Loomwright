@@ -345,7 +345,7 @@ gates; only the spec and approval hash are skipped. The branch stays checked out
 ## run
 
 ```
-loomwright run "<request>" [--request <file>] [--no-interactive] [--verbose|--quiet]
+loomwright run "<request>" [--request <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
 ```
 
 Starts a change and runs it up to spec approval. `--request` reads the request from a file
@@ -355,6 +355,8 @@ Starts a change and runs it up to spec approval. `--request` reads the request f
 3. Explorers per likely repo, in parallel.
 4. The architect writes `openspec/changes/<id>/`.
 5. The CLI validates the change, and the architect repairs it if needed.
+
+`--rewords` accepts rewords while this change runs; the setting is `workflow.rewords` in `factory.config.jsonc` (default off).
 
 When the intake orchestrator or architect lists `openQuestions` in its handoff and stdin is a
 terminal, the CLI asks them, sends the answers back to the same session, and lets the agent
@@ -386,7 +388,11 @@ Review runs once per touched repo by default. `workflow.reviewRounds` (1–10) r
 loomwright reword <change-id> [--finding <n,...>] [--prompt <text>] [--dry-run]
 ```
 
-Review findings that point at `openspec/changes/<id>/` cannot be fixed by an implementer, so they do not become tasks. They pause the change and are listed in the pause output (and in the run state as `specFindings`). Reviewers are told to set `file` to that spec path when the fix is wording, even if the mismatch shows in a code file. If a reviewer misses that and the resulting `review-fix` task blocks with a reason naming `openspec`, the factory moves its finding into `specFindings`, drops the impossible task and pauses the same way instead of failing the change. `reword` runs one architect session over the change folder to apply them. Only wording and clarity may change: the task list (ids, deps, touches and count) must stay as approved, and the architect may not write outside the change folder. On success the result is validated, committed on `change/<id>` as `docs(spec): reword <id>` and the approval is re-stamped with the new commit and hash (same approver; the replaced hash is kept in `history`). A failed, blocked or structural attempt restores the change folder and keeps the findings. Continue with `loomwright resume <id>`.
+Review findings that point at `openspec/changes/<id>/` cannot be fixed by an implementer, so they do not become tasks. They pause the change and are listed in the pause output (and in the run state as `specFindings`). Reviewers are told to set `file` to that spec path when the fix is wording, even if the mismatch shows in a code file. If a reviewer misses that and the resulting `review-fix` task blocks with a reason naming `openspec`, the factory moves its finding into `specFindings`, drops the impossible task and pauses the same way instead of failing the change. `reword` runs one architect session over the change folder to apply them. Only wording and clarity may change: the task list (ids, deps, touches and count) must stay as approved, and the architect may not write outside the change folder.
+
+After each architect turn the factory validates the change with the same check the commit uses: OpenSpec strict plus the proposal and `tasks.md` checks. If issues remain, they go back to the same session as a follow-up prompt, up to `gates.maxRetries` rounds (default 3, maximum 10; `0` disables the rounds). Every issue is fed back verbatim; an `omits scenario(s)` issue carries extra guidance that the requirement and scenario(s) still exist and must be kept, and that deleting or renaming them is not a fix. Intermediate edits stay on disk; nothing is committed or re-stamped until the change validates. On success the result is committed on `change/<id>` as `docs(spec): reword <id>` and the approval is re-stamped with the new commit and hash (same approver; the replaced hash is kept in `history`). An exhausted loop restores the change folder byte-for-byte, keeps the findings and fails with `does not validate` and the remaining issues. The scope audit, the task-DAG check and the final validation still run after the rounds. A failed, blocked or structural attempt restores the change folder and keeps the findings. `--dry-run` gets the same rounds, then shows the diff and restores. Continue with `loomwright resume <id>`.
+
+With the run's mode on and its own driver alive, `reword` only queues the request: it writes one `reword` command to `.factory/commands/<id>/`, prints the driver pid and exits 0. The driver applies the normal reword rules, including the same repair rounds, at the next phase boundary, between phase steps, so an in-flight task, gate or agent turn is not interrupted. The prompt and `--finding` numbers travel with the queued command. Another change holding the active lock, or a run with the mode off, keeps the existing refusal, and `reapprove` is still refused while the run is driven.
 - `--finding <n,...>` applies only the listed findings (1-based, as shown at the pause). The others stay recorded, so the change stays paused and a second `reword` can apply them.
 - `--prompt <text>` adds an instruction for the architect.
 - `--dry-run` runs the architect, shows the diff, then restores the spec and keeps the findings.
@@ -402,10 +408,10 @@ Validates the current spec, commits any edit in `openspec/changes/<id>/` on `cha
 ## resume
 
 ```
-loomwright resume <change-id> [--verbose|--quiet]
+loomwright resume <change-id> [--rewords] [--verbose|--quiet]
 ```
 
-Continues a paused, aborted, interrupted or queued change from its last consistent state. The spec is re-checked against its approval first, and any edit other than a task checkbox voids the approval (`reapprove` accepts an intended edit). A change paused on spec findings stays paused until `reword` or `reapprove` clears them. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means it has not been landed yet.
+Continues a paused, aborted, interrupted or queued change from its last consistent state. `--rewords` turns the mode on for that run before driving; a later resume without the flag keeps it. The spec is re-checked against its approval first, and any edit other than a task checkbox voids the approval (`reapprove` accepts an intended edit). A change paused on spec findings stays paused until `reword` or `reapprove` clears them. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means it has not been landed yet.
 
 ## graph
 

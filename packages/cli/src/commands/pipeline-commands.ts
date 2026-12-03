@@ -108,6 +108,17 @@ export const PROGRESS_OPTIONS = {
   },
 } as const satisfies CommandOptions;
 
+/** `resume` can also turn the rewords mode on for the run it drives. */
+const RESUME_OPTIONS = {
+  rewords: {
+    type: "boolean",
+    default: false,
+    description:
+      "Accept rewords while the change is running; the driver applies them at a safe point",
+  },
+  ...PROGRESS_OPTIONS,
+} satisfies CommandOptions;
+
 /** The `Factory` seam the run-state commands share; the one-shot paths keep `withPipeline`. */
 function factoryOptions(io: Io, verbosity?: Verbosity): FactoryOptions {
   return {
@@ -158,6 +169,12 @@ const RUN_OPTIONS = {
     default: false,
     description: "Record agent-raised questions without asking them",
   },
+  rewords: {
+    type: "boolean",
+    default: false,
+    description:
+      "Accept rewords while the change is running; the driver applies them at a safe point",
+  },
   ...PROGRESS_OPTIONS,
 } satisfies CommandOptions;
 
@@ -166,7 +183,7 @@ export const runCommand: Command = {
   summary: "Start a change from a request and run it up to spec approval",
   options: RUN_OPTIONS,
   positionals: [{ name: "request", variadic: true }],
-  help: `Usage: loomwright run "<request>" [--request <file>] [--no-interactive] [--verbose|--quiet]
+  help: `Usage: loomwright run "<request>" [--request <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
 
 Intake (change id and summary), a change branch in the AI repo, explorers per likely repo,
 then the architect writes the OpenSpec change. Stops at spec approval: review
@@ -179,6 +196,7 @@ in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
 
   --request <file>   Read the request from a file (e.g. one written by \`loomwright refine\`)
   --no-interactive   Do not ask; record the questions and continue
+  --rewords          Accept rewords while this change is running (default: off)
   --verbose          Also print one line per agent tool call and per gate
   --quiet            Only phase banners, merges, failures and the summary`,
   async run(args, io) {
@@ -198,7 +216,10 @@ in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
       throw new UsageError('run: expected a request, e.g. loomwright run "add a health endpoint"');
     const verbosity = verbosityOf(values);
     const factory = await openFactory(io, verbosity);
-    const outcome = await factory.run(request, { clarify: values["no-interactive"] !== true });
+    const outcome = await factory.run(request, {
+      clarify: values["no-interactive"] !== true,
+      ...(values.rewords === true ? { rewords: true } : {}),
+    });
     return exitCodeFor(outcome);
   },
 };
@@ -245,17 +266,18 @@ change is queued while another one is active. --no-continue only records the app
 export const resumeCommand: Command = {
   name: "resume",
   summary: "Continue a paused, aborted, interrupted or queued change",
-  options: PROGRESS_OPTIONS,
+  options: RESUME_OPTIONS,
   positionals: [{ name: "change-id", complete: "change" }],
-  help: `Usage: loomwright resume <change-id> [--verbose|--quiet]
+  help: `Usage: loomwright resume <change-id> [--rewords] [--verbose|--quiet]
 
 Continues the change from its last consistent state: interrupted tasks restart in their
 kept worktrees, finished ones stay; a queued change starts when the workspace is free.
 
-  --verbose         Also print one line per agent tool call and per gate
-  --quiet           Only phase banners, merges, failures and the summary`,
+  --rewords          Accept rewords while this change is running (default: off)
+  --verbose          Also print one line per agent tool call and per gate
+  --quiet            Only phase banners, merges, failures and the summary`,
   async run(args, io) {
-    const { positionals, values } = parseCommandArgs("resume", args, PROGRESS_OPTIONS, true);
+    const { positionals, values } = parseCommandArgs("resume", args, RESUME_OPTIONS, true);
     const id = changeIdArg("resume", positionals);
     const verbosity = verbosityOf(values);
     // Setup first, so an uninstalled workspace fails the same way it did through `withPipeline`.
@@ -269,6 +291,8 @@ kept worktrees, finished ones stay; a queued change starts when the workspace is
       return ExitCode.Ok;
     }
     const factory = await openFactory(io, verbosity);
-    return exitCodeFor(await factory.resume(id));
+    return exitCodeFor(
+      await factory.resume(id, values.rewords === true ? { rewords: true } : undefined),
+    );
   },
 };

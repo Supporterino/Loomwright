@@ -7,7 +7,7 @@ import type { StatusDocument } from "@loomwright/core/factory";
 import type { RunState, TaskState } from "@loomwright/core/state/run";
 import { totalTokens } from "@loomwright/core/usage/usage";
 import type { Phase, RunSnapshot, TaskStatus } from "@loomwright/protocol";
-import { emptyWorkspace, keyHint, replayNotice } from "../strings.ts";
+import { emptyWorkspace, keyHint, replayNotice, rewordsLabel } from "../strings.ts";
 import { linesInScope, type ScopeTask } from "./activity-scope.ts";
 import type { EventFacts } from "./facts.ts";
 import { flat } from "./format.ts";
@@ -138,6 +138,8 @@ export interface RunDetail {
   readonly specFindings: readonly SpecFindingRow[];
   readonly pausedReason: string | null;
   readonly replayed: boolean;
+  /** The run's `rewords` mode; a live driver only blocks `w` when this is off. */
+  readonly rewords: boolean;
   readonly reword: RewordAvailability;
 }
 
@@ -369,18 +371,20 @@ const REWORD_PHASES: ReadonlySet<Phase> = new Set<Phase>([
 function rewordAvailability(run: RunState, input: ViewModelInput): RewordAvailability {
   if (input.source === "replay" || !REWORD_PHASES.has(run.phase))
     return { state: "absent", reason: null };
-  // `roleOf` already treats a lock with a dead driver as idle, so liveness lives in one place.
-  const role = roleOf(run.id, input.status);
-  if (role.kind === "active")
-    return {
-      state: "inert",
-      reason: `${run.id} is being driven by pid ${role.pid}; stop it first`,
-    };
+  // Another change holding the lock blocks the workspace in every mode, dead pid or not:
+  // `claimActive` reports busy for any other holder, so a dead lock still makes the CLI refuse.
   const active = input.status.active;
-  if (input.status.driverAlive && active !== null && active.changeId !== run.id)
+  if (active !== null && active.changeId !== run.id)
     return {
       state: "inert",
       reason: `${active.changeId} is the active change; finish or abort it before rewording ${run.id}`,
+    };
+  // `roleOf` already treats a lock with a dead driver as idle, so liveness lives in one place.
+  const role = roleOf(run.id, input.status);
+  if (role.kind === "active" && run.rewords !== true)
+    return {
+      state: "inert",
+      reason: `${run.id} is being driven by pid ${role.pid}; stop it first`,
     };
   return { state: "available", reason: null };
 }
@@ -407,6 +411,7 @@ function runDetail(entry: RunEntry, input: ViewModelInput): RunDetail {
     specFindings: findingRows(run),
     pausedReason: run.pausedReason === undefined ? null : flat(run.pausedReason),
     replayed: input.source === "replay",
+    rewords: run.rewords ?? false,
     reword: rewordAvailability(run, input),
   };
 }
@@ -441,6 +446,7 @@ function runFooter(input: ViewModelInput, run: RunDetail | null): KeyHint[] {
   if (canLand(run.phase)) hints.push(keyHint("d", "diff"));
   if (canLand(run.phase)) hints.push(keyHint("l", "land"));
   hints.push(...rewordHints(run.reword));
+  if (run.phase !== "done") hints.push(keyHint("M", rewordsLabel(run.rewords)));
   if (run.phase !== "done" && run.phase !== "aborted") hints.push(keyHint("x", "abort"));
   if (run.detail?.task.status === "failed") hints.push(keyHint("t", "retry task"));
   if (run.questions.length > 0) hints.push(keyHint("Q", "questions"));

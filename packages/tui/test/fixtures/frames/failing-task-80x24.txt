@@ -21,4 +21,4 @@
  first - tool - > .factory/logs/f.log test failed
 
 
-w reword - x abort - t retry task - L log - ? help - q quit
+w reword - M rewords off - x abort - t retry task - L log - ? help - q quit

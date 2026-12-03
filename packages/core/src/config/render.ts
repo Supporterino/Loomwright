@@ -160,7 +160,7 @@ ${contracts}
   "commits": { "style": "conventional", "scopes": false },
   // Agent-raised clarification during design, the reviewer loop and the no-spec quick task.
   // reviewRounds > 1 re-reviews every touched repo after a fix round until a pass is clean.
-  "workflow": { "refine": true, "clarifyRounds": 2, "reviewRounds": 1, "quick": { "enabled": true, "branchPrefix": "task/" } },
+  "workflow": { "refine": true, "clarifyRounds": 2, "reviewRounds": 1, "rewords": false, "quick": { "enabled": true, "branchPrefix": "task/" } },
   // Detect release-please, goreleaser, changesets and forge CI (read-only).
   "release": { "detect": true },
 

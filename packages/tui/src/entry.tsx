@@ -66,6 +66,7 @@ import {
   type ResumeGuard,
   recordAnswer,
   type SessionRun,
+  setRewords,
   settleLanding,
   startDiff,
   startLand,
@@ -221,6 +222,7 @@ const REPLAY_WRITE_KEYS: ReadonlySet<string> = new Set([
   "d",
   "l",
   "Q",
+  "M",
 ]);
 
 export interface ReplayKeyOutcome {
@@ -1183,6 +1185,17 @@ function Interactive({
         if (action !== null) {
           setData((state) => ({ ...state, confirmation: action, questions: null }));
         }
+        return;
+      }
+      case "toggle-rewords": {
+        const run = current.run;
+        if (run === null || run.phase === "done" || isReadOnly(current)) return;
+        void setRewords(factory, run.id, !run.rewords)
+          .then(() => refreshStatus())
+          .catch((err: unknown) => {
+            const message = err instanceof Error ? err.message : String(err);
+            setData((state) => ({ ...state, notice: message }));
+          });
         return;
       }
       case "clear-task":

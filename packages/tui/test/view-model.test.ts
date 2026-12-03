@@ -840,15 +840,35 @@ describe("reword availability", () => {
   });
 
   test("a driven run explains why w is inert", () => {
-    const view = viewWith(runState({ phase: "implementing" }), { active: LOCK });
+    const view = viewWith(runState({ phase: "implementing", rewords: false }), { active: LOCK });
     const reason = "add-health is being driven by pid 4242; stop it first";
+    expect(view.run?.rewords).toBe(false);
     expect(view.run?.reword).toEqual({ state: "inert", reason });
     expect(view.footer).toContainEqual({ key: "w", label: "reword", enabled: false, reason });
   });
 
+  test("a driven run with the mode on offers w", () => {
+    const view = viewWith(runState({ phase: "implementing", rewords: true }), { active: LOCK });
+    expect(view.run?.rewords).toBe(true);
+    expect(view.run?.reword).toEqual({ state: "available", reason: null });
+    expect(view.footer).toContainEqual({ key: "w", label: "reword", enabled: true });
+  });
+
   test("another change holding the lock names that change", () => {
     const other: ActiveLock = { changeId: "faster-imports", pid: 99, host: "host", since: ISO };
-    const view = viewWith(runState({ phase: "implementing" }), { active: other });
+    const view = viewWith(runState({ phase: "implementing", rewords: true }), { active: other });
+    const reason =
+      "faster-imports is the active change; finish or abort it before rewording add-health";
+    expect(view.run?.reword).toEqual({ state: "inert", reason });
+    expect(view.footer).toContainEqual({ key: "w", label: "reword", enabled: false, reason });
+  });
+
+  test("another change holding the lock stays inert when its driver is dead", () => {
+    const other: ActiveLock = { changeId: "faster-imports", pid: 99, host: "host", since: ISO };
+    const view = viewWith(runState({ phase: "implementing", rewords: true }), {
+      active: other,
+      driverAlive: false,
+    });
     const reason =
       "faster-imports is the active change; finish or abort it before rewording add-health";
     expect(view.run?.reword).toEqual({ state: "inert", reason });
@@ -856,13 +876,39 @@ describe("reword availability", () => {
   });
 
   test("a stale lock with a dead driver leaves the reword available", () => {
-    const view = viewWith(runState({ phase: "implementing" }), {
+    const view = viewWith(runState({ phase: "implementing", rewords: false }), {
       active: LOCK,
       driverAlive: false,
     });
     expect(view.run?.lock).toEqual({ kind: "idle" });
     expect(view.run?.reword).toEqual({ state: "available", reason: null });
     expect(view.footer).toContainEqual({ key: "w", label: "reword", enabled: true });
+  });
+
+  test("view.run.rewords mirrors the run state", () => {
+    expect(buildViewModel(runInput(runState({ rewords: true }))).run?.rewords).toBe(true);
+    expect(buildViewModel(runInput(runState({ rewords: false }))).run?.rewords).toBe(false);
+    expect(buildViewModel(runInput(runState())).run?.rewords).toBe(false);
+  });
+
+  test("M turns the mode on: the footer reads M rewords on", () => {
+    const view = buildViewModel(runInput(runState({ rewords: true })));
+    expect(view.footer).toContainEqual({ key: "M", label: "rewords on", enabled: true });
+  });
+
+  test("M turns the mode off again: the footer reads M rewords off", () => {
+    const view = buildViewModel(runInput(runState({ rewords: false })));
+    expect(view.footer).toContainEqual({ key: "M", label: "rewords off", enabled: true });
+  });
+
+  test("a done run has no toggle", () => {
+    const view = buildViewModel(runInput(runState({ phase: "done", rewords: true })));
+    expect(view.footer.some((hint) => hint.key === "M")).toBe(false);
+  });
+
+  test("replay refuses the toggle: the footer advertises no M", () => {
+    const view = buildViewModel(runInput(runState({ rewords: false }), [], { source: "replay" }));
+    expect(view.footer.some((hint) => hint.key === "M")).toBe(false);
   });
 });
 
@@ -1285,13 +1331,14 @@ describe("only the short commands run in-process", () => {
     }
   });
 
-  test("the only write methods called are answer, abort and retry", () => {
+  test("the only write methods called are answer, abort, retry and setRewords", () => {
     const calls = factoryCalls();
     const reads = new Set(["status", "listRuns", "events"]);
     expect([...calls].filter((method) => !reads.has(method)).sort()).toEqual([
       "abort",
       "answer",
       "retry",
+      "setRewords",
     ]);
   });
 });

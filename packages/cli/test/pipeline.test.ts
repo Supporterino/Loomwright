@@ -528,6 +528,24 @@ describe("pipeline: single repo", () => {
     expect(approve.out).toContain("implement: 2/2 merged in");
   });
 
+  test("the per-invocation flag wins", async () => {
+    const runtime = progressRuntime();
+    const run = await cliWith(runtime, fx.root, "run", "Add math helpers", "--rewords");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(loadRun(fx.root, ID)?.rewords).toBe(true);
+  });
+
+  test("resume can turn the mode on", async () => {
+    const runtime = progressRuntime();
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect(loadRun(fx.root, ID)?.rewords).toBe(false);
+    const resumed = await cliWith(runtime, fx.root, "resume", ID, "--rewords");
+    expect(resumed.code).toBe(ExitCode.Ok);
+    expect(loadRun(fx.root, ID)?.rewords).toBe(true);
+    await cliWith(runtime, fx.root, "resume", ID);
+    expect(loadRun(fx.root, ID)?.rewords).toBe(true);
+  });
+
   test("a gate failure retries 3× with feedback, pauses with a report, and retry + resume finish it", async () => {
     await withGates({ ...passAll, lint: "! grep -rq BROKEN src" });
     let fixed = false;

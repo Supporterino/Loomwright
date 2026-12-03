@@ -17,6 +17,7 @@ import {
   writeApproval,
 } from "../approval/approval.ts";
 import { PreconditionError } from "../errors.ts";
+import { writeCommand } from "../events/inbox.ts";
 import { git, gitOk } from "../exec.ts";
 import { commitPaths } from "../git/commit.ts";
 import { changeBranch, currentBranch } from "../git/repo.ts";
@@ -24,13 +25,13 @@ import type { Finding } from "../handoff/schema.ts";
 import { appendLog } from "../logs/log.ts";
 import { checkDesign } from "../openspec/cli.ts";
 import { auditChanges, type SessionContext } from "../policy/scope.ts";
-import { claimActive } from "../state/active.ts";
+import { type ActiveLock, claimActive } from "../state/active.ts";
 import { loadRun, now, type RunState } from "../state/run.ts";
 import { type ParsedTask, parseTasks } from "../tasks/parse.ts";
 import { capText } from "../util/cap.ts";
 import type { AgentResult, Pipeline } from "./context.ts";
 import { specDir } from "./design.ts";
-import { rewordPrompt } from "./prompts.ts";
+import { rewordPrompt, rewordRepairPrompt } from "./prompts.ts";
 
 /**
  * `reword` and `reapprove`: the only ways past an approval hash after implementation started.
@@ -81,8 +82,8 @@ const specPath = (id: string): string => `openspec/changes/${id}`;
 const findingKey = (f: Finding): string =>
   JSON.stringify([f.severity, f.file ?? "", f.line ?? 0, f.what, f.problem, f.fix, f.impact]);
 
-/** Phase, lock, approval and branch checks shared by both commands. */
-async function assertRewordable(p: Pipeline, id: string): Promise<{ run: RunState; dir: string }> {
+/** Phase and approval checks shared by every command that works on an approved spec. */
+function loadRewordable(p: Pipeline, id: string): RunState {
   const run = loadRun(p.root, id);
   if (run === undefined) {
     throw new PreconditionError(`${id} has no run state`, [
@@ -101,19 +102,11 @@ async function assertRewordable(p: Pipeline, id: string): Promise<{ run: RunStat
       `run \`loomwright approve ${id}\` first`,
     ]);
   }
-  // Claim the workspace for the duration of the command: a live driver means a resume is
-  // running, and another change would put the AI repo on the wrong branch.
-  const claim = await claimActive(p.root, id);
-  if (claim.status === "busy") {
-    throw new PreconditionError(
-      `${claim.holder.changeId} is the active change; finish or abort it before rewording ${id}`,
-    );
-  }
-  if (claim.status === "running") {
-    throw new PreconditionError(`${id} is being driven by pid ${claim.holder.pid}; stop it first`, [
-      "wait for it to pause, or run `loomwright abort <id>`",
-    ]);
-  }
+  return run;
+}
+
+/** The change folder exists and its checkout is on the change branch. */
+async function assertSpecCheckout(p: Pipeline, run: RunState, id: string): Promise<string> {
   const dir = specDir(p, run.draft);
   if (!existsSync(join(dir, "openspec", "changes", id))) {
     throw new PreconditionError(`${id}'s spec folder is gone`, [
@@ -127,6 +120,28 @@ async function assertRewordable(p: Pipeline, id: string): Promise<{ run: RunStat
       [`switch ${dir} to ${changeBranch(id)} before retrying`],
     );
   }
+  return dir;
+}
+
+const busyError = (id: string, holder: ActiveLock): PreconditionError =>
+  new PreconditionError(
+    `${holder.changeId} is the active change; finish or abort it before rewording ${id}`,
+  );
+
+const stopFirstError = (id: string, pid: number | null): PreconditionError =>
+  new PreconditionError(`${id} is being driven by pid ${pid}; stop it first`, [
+    "wait for it to pause, or run `loomwright abort <id>`",
+  ]);
+
+/** Phase, lock, approval and branch checks shared by both commands. */
+async function assertRewordable(p: Pipeline, id: string): Promise<{ run: RunState; dir: string }> {
+  const run = loadRewordable(p, id);
+  // Claim the workspace for the duration of the command: a live driver means a resume is
+  // running, and another change would put the AI repo on the wrong branch.
+  const claim = await claimActive(p.root, id);
+  if (claim.status === "busy") throw busyError(id, claim.holder);
+  if (claim.status === "running") throw stopFirstError(id, claim.holder.pid);
+  const dir = await assertSpecCheckout(p, run, id);
   return { run, dir };
 }
 
@@ -374,6 +389,51 @@ export async function reapprove(
   return { changed: true, approval, specCommit };
 }
 
+/** The live driver that now owns a queued reword. */
+export interface RewordQueued {
+  readonly pid: number;
+}
+
+/**
+ * Queues a reword for this run's own live driver to apply at a safe point. Returns the driver
+ * pid when the command was written, or undefined when the workspace is free for this process to
+ * reword directly. Does not start an architect session or touch the spec.
+ */
+export async function queueReword(
+  p: Pipeline,
+  id: string,
+  options: { readonly prompt?: string; readonly finding?: readonly number[] },
+): Promise<RewordQueued | undefined> {
+  const run = loadRewordable(p, id);
+  const claim = await claimActive(p.root, id);
+  if (claim.status === "busy") throw busyError(id, claim.holder);
+  if (claim.status === "acquired") return undefined;
+  if (run.rewords !== true) throw stopFirstError(id, claim.holder.pid);
+  const pid = claim.holder.pid;
+  // `running` implies a live pid (`driverAlive` rejects a null one); keep the types honest.
+  if (pid === null) return undefined;
+  await assertSpecCheckout(p, run, id);
+  // Mirror `reword`: a queued request with nothing to apply can never succeed.
+  const selected =
+    options.finding === undefined || options.finding.length === 0
+      ? run.specFindings.length
+      : options.finding.length;
+  if (selected === 0 && (options.prompt ?? "").trim() === "") {
+    throw new PreconditionError(`${id} has no spec findings to reword`, [
+      `pass an instruction: \`loomwright reword ${id} --prompt "..."\``,
+    ]);
+  }
+  writeCommand(p.root, {
+    command: "reword",
+    runId: id,
+    ...(options.prompt === undefined || options.prompt === "" ? {} : { prompt: options.prompt }),
+    ...(options.finding === undefined || options.finding.length === 0
+      ? {}
+      : { finding: [...options.finding] }),
+  });
+  return { pid };
+}
+
 /**
  * Lets the architect revise the change's wording from review findings (or a prompt). The task
  * DAG must not change, the result must validate, and the approval is re-stamped. On any
@@ -431,6 +491,18 @@ export async function reword(
         findings,
         ...(request === "" ? {} : { request }),
       }),
+      retry: async (handoff, attempt) => {
+        if (handoff?.status !== "done") return undefined;
+        if (attempt > p.config.gates.maxRetries) return undefined;
+        const { issues } = await checkDesign(
+          p.root,
+          dir,
+          id,
+          p.codeRepos().map((r) => r.name),
+          p.config.contracts,
+        );
+        return issues.length === 0 ? undefined : rewordRepairPrompt(issues);
+      },
     });
   } catch (err) {
     await rollback(dir, id, snapshot, before);
@@ -440,10 +512,10 @@ export async function reword(
   const problem =
     res.handoff === undefined
       ? (res.problem ?? res.outcome)
-      : res.handoff.status === "blocked"
-        ? [...res.handoff.openQuestions, ...res.handoff.risks].join("; ") ||
-          "the architect is blocked"
-        : undefined;
+      : res.handoff.status === "done"
+        ? undefined
+        : [...res.handoff.openQuestions, ...res.handoff.risks].join("; ") ||
+          `the architect reported ${res.handoff.status}`;
   if (problem !== undefined) {
     await rollback(dir, id, snapshot, before);
     throw new PreconditionError(`the architect could not reword ${id}: ${problem}`);

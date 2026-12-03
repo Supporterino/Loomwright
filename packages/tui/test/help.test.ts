@@ -48,6 +48,13 @@ describe("help", () => {
     expect(land).toBeGreaterThan(diff);
   });
 
+  test("the help panel names M as the rewords toggle", () => {
+    const line = helpPanel().lines.find((candidate) => candidate.startsWith("M "));
+    expect(line).toBeDefined();
+    expect(line).toContain("M");
+    expect(line).toContain("rewords");
+  });
+
   test("Esc closes help and q quits while it is open", () => {
     expect(helpKeys("", key({ escape: true }))).toBe("close");
     expect(helpKeys("q", key())).toBe("quit");

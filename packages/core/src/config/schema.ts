@@ -349,6 +349,8 @@ const WorkflowConfig = z.strictObject({
    * fix round until a pass finds no `must`/`should` code findings, at most N passes.
    */
   reviewRounds: z.int().min(1).max(10).default(1),
+  /** Accept `reword` while this run's own driver is alive; the driver applies it at a safe point. */
+  rewords: z.boolean().default(false),
   quick: QuickConfig.prefault({}),
 });
 

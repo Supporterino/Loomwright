@@ -275,6 +275,23 @@ describe("documentation", () => {
     expect(read("docs/decisions/README.md")).toContain("| [0050](0050-answer-without-driver.md)");
   });
 
+  test("ADR-0054 records the rewords mode and is indexed", () => {
+    const adr = read("docs/decisions/0054-rewords-mode.md");
+    expect(adr.startsWith("# 0054 — ")).toBe(true);
+    expect(adr).toContain("## Context");
+    expect(adr).toContain("## Decision");
+    expect(adr).toContain("## Consequences");
+    expect(adr).toContain("workflow.rewords");
+    expect(adr).toContain("RunState.rewords");
+    expect(adr).toContain("--rewords");
+    expect(adr).toContain("M rewords on|off");
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain("| [0054](0054-rewords-mode.md)");
+
+    expect(read("docs/cli.md")).toContain("--rewords");
+    expect(read("docs/tui.md")).toContain("Toggle the rewords mode for the selected run");
+  });
+
   test("the ADR exists and is indexed (ADR-0049)", () => {
     const adr = read("docs/decisions/0049-package-runner-aliases.md");
     expect(adr.startsWith("# 0049 — ")).toBe(true);
@@ -311,6 +328,9 @@ describe("documentation", () => {
     expect(events).toContain("live driver");
     expect(events).toContain("persisted immediately");
     expect(events).toContain("drops the late duplicate");
+    // `reword` is an applied inbox command, and the driver drains the inbox after a phase step.
+    expect(events).toContain("Only `answer`, `pause` and `reword`");
+    expect(events).toContain("again after a phase step");
     // `answer` uses the inbox only for a live driver and is persisted immediately otherwise.
     expect(events).toContain("uses the inbox only while a live driver");
     // The missing-run exception: an answer for a run id with no run file keeps the inbox write.

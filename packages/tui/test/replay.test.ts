@@ -95,6 +95,7 @@ function unusedFactory(): Factory {
     approve: async () => fail(),
     retry: async () => fail(),
     abort: async () => fail(),
+    setRewords: async () => fail(),
     answer: async () => fail(),
     pause: async () => fail(),
   };
@@ -121,6 +122,7 @@ describe("replay shows the recorded screens", () => {
 
     const model = replayModel(load, NOW);
     expect(model.snapshot.runId).toBe("add-health");
+    expect(model.run.rewords).toBe(false);
     expect(model.snapshot.phase).toBe("awaiting-approval");
     expect(model.snapshot.pendingApproval?.specHash).not.toBeNull();
 
@@ -388,7 +390,7 @@ describe("replay is read-only", () => {
 
   test("every write key produces the read-only notice and quits only on q or Ctrl-C", async () => {
     const view = viewOf(await readReplayFile(FIXTURE));
-    for (const input of ["n", "a", "A", "w", "R", "r", "x", "t", "d", "l", "Q"]) {
+    for (const input of ["n", "a", "A", "w", "R", "r", "x", "t", "d", "l", "Q", "M"]) {
       const outcome = replayKey(view, input, key());
       expect(outcome.quit).toBe(false);
       expect(outcome.notice).toBe(REPLAY_READ_ONLY);

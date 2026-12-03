@@ -1,18 +1,18 @@
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import type { Finding } from "@loomwright/core/handoff/schema";
-import { reapprove, reword } from "@loomwright/core/pipeline/reword";
+import { queueReword, reapprove, reword } from "@loomwright/core/pipeline/reword";
 import { loadRun } from "@loomwright/core/state/run";
 import { type Command, type CommandOptions, parseCommandArgs } from "../command.ts";
 import { changeIdArg, PROGRESS_OPTIONS, verbosityOf, withPipeline } from "./pipeline-commands.ts";
 
-/** `--finding 1,3` indexes the run's recorded spec findings (1-based). */
-function selectedFindings(
+/** `--finding 1,3` indexes the run's recorded spec findings (1-based); undefined means all. */
+function selectedFindingIndexes(
   command: string,
   all: readonly Finding[],
   value: string | undefined,
-): Finding[] {
-  if (value === undefined) return [...all];
+): number[] | undefined {
+  if (value === undefined) return undefined;
   const indexes = value
     .split(",")
     .map((part) => Number.parseInt(part.trim(), 10))
@@ -25,7 +25,18 @@ function selectedFindings(
         `${command}: finding ${index} does not exist (${all.length} recorded spec finding${all.length === 1 ? "" : "s"})`,
       );
   }
-  return [...new Set(indexes)].map((index) => all[index - 1] as Finding);
+  return [...new Set(indexes)];
+}
+
+/** The selected findings, or all of them when `--finding` is absent. */
+function selectedFindings(
+  command: string,
+  all: readonly Finding[],
+  value: string | undefined,
+): Finding[] {
+  const indexes = selectedFindingIndexes(command, all, value);
+  if (indexes === undefined) return [...all];
+  return indexes.map((index) => all[index - 1] as Finding);
 }
 
 const REWORD_OPTIONS = {
@@ -67,10 +78,16 @@ must stay as approved. The result is validated, committed on \`change/<id>\` as
 \`docs(spec): reword <id>\` and the approval is re-stamped with the new commit and hash.
 Continue with \`loomwright resume <id>\`.
 
+When the run's own driver is alive and the mode is on (\`workflow.rewords\` in
+factory.config.jsonc, or \`--rewords\` on \`run\`/\`resume\`), this command only queues the request:
+the driver applies it at its next safe point and no architect session starts here.
+
   --finding <n,...>  Apply only these findings (1-based, as listed at the pause); the rest
                      stay recorded and keep the change paused
   --prompt <text>    Add an instruction for the architect
   --dry-run          Run the architect, show the diff, then restore the spec
+  queued mode        \`workflow.rewords\` or \`--rewords\` on \`run\`/\`resume\`; while the run's driver
+                     is alive the request is queued instead of applied here
   --verbose          Also print one line per agent tool call
   --quiet            Only phase banners and the result`,
   async run(args, io) {
@@ -83,6 +100,21 @@ Continue with \`loomwright resume <id>\`.
         throw new PreconditionError(`${id} has no run state`, [
           `run \`loomwright run "..."\` or \`loomwright adopt ${id}\` first`,
         ]);
+      const indexes = selectedFindingIndexes("reword", run.specFindings, values.finding);
+      // A dry run is a preview; queueing it would let the driver commit and re-stamp for real.
+      const queued =
+        values["dry-run"] === true
+          ? undefined
+          : await queueReword(p, id, {
+              ...(values.prompt ? { prompt: values.prompt } : {}),
+              ...(indexes === undefined ? {} : { finding: indexes }),
+            });
+      if (queued !== undefined) {
+        io.out(
+          `${id}: reword queued for pid ${queued.pid}; the driver applies it at its next safe point`,
+        );
+        return ExitCode.Ok;
+      }
       const findings = selectedFindings("reword", run.specFindings, values.finding);
       const result = await reword(p, id, {
         findings,

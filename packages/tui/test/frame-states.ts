@@ -225,6 +225,13 @@ function runningGraph(): ViewModel {
   );
 }
 
+/** A paused run with the rewords mode on, so the footer reads `M rewords on`. */
+function rewordsOn(): ViewModel {
+  const run = runState({ phase: "paused", rewords: true });
+  resetSeq();
+  return buildViewModel(runInput(run, [], 12_345, 0.42, { selectedTaskId: null }));
+}
+
 function failingTask(): ViewModel {
   const run = runState({
     tasks: [
@@ -784,6 +791,7 @@ type StateName =
   | "no-runs"
   | "list-with-runs"
   | "running-graph"
+  | "rewords-on"
   | "failing-task"
   | "finished"
   | "design-activity"
@@ -821,6 +829,7 @@ export const STATES: Record<StateName, (size: FrameSize) => ViewModel> = {
   "no-runs": noRuns,
   "list-with-runs": listWithRuns,
   "running-graph": runningGraph,
+  "rewords-on": rewordsOn,
   "failing-task": failingTask,
   finished,
   "design-activity": designActivity,
