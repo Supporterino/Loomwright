@@ -2,6 +2,22 @@
 
 All notable changes per release. `loomwright update` applies them to an installed workspace (see [docs/cli.md](docs/cli.md#update)).
 
+## 1.5.0
+
+### Minor Changes
+
+- 31c08c3: Add an opt-in rewords mode: `run --rewords` / `resume --rewords`, a per-run
+  `rewords` flag, queued rewords applied by the driver at the next phase boundary,
+  and the TUI `M` toggle.
+
+### Patch Changes
+
+- ce36c01: Feed OpenSpec validation issues back to the reword architect: the same session gets each
+  remaining `checkDesign` issue as a follow-up prompt (up to `gates.maxRetries` rounds), with
+  extra guidance when a `MODIFIED` requirement drops a scenario the current spec still has.
+  Nothing is committed, re-stamped or rolled back between rounds; an exhausted loop restores
+  the change folder and keeps the findings. No new flag, config key or exit code.
+
 ## 1.4.0
 
 ### Minor Changes
