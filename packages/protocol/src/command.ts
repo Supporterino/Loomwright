@@ -17,5 +17,13 @@ export const Command = z.discriminatedUnion("command", [
     question: z.string().optional(),
     answer: z.string(),
   }),
+  z.object({
+    command: z.literal("reword"),
+    runId: RunId,
+    /** Optional free-form instruction for the architect. */
+    prompt: z.string().optional(),
+    /** 1-based indexes into the run's recorded spec findings. */
+    finding: z.array(z.int().min(1)).optional(),
+  }),
 ]);
 export type Command = z.infer<typeof Command>;

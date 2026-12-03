@@ -387,7 +387,7 @@ describe("a driven run explains why w is inert", () => {
     const footer = text.split("\n").at(-1) ?? "";
     expect(footer.length).toBeLessThanOrEqual(80);
     expect(footer).toContain("w reword");
-    expect(footer).toContain("add-health is being driven by");
+    expect(footer).toContain("add-health is");
     expect(footer).toContain("x abort");
     expect(footer).toContain("L log");
     expect(footer).toContain("? help");
@@ -402,6 +402,34 @@ describe("a driven run explains why w is inert", () => {
     const footer = text.split("\n").at(-1) ?? "";
     expect(footer).toContain(`w reword - ${reason}`);
     expect(footer).toContain("q quit");
+  });
+});
+
+describe("a driven run with the mode on offers w", () => {
+  test("a driven run with rewords true opens the panel and launches reword", () => {
+    const lock: ActiveLock = { changeId: RUN, pid: 4242, host: "host", since: ISO };
+    const view = runView(
+      { phase: "implementing", rewords: true },
+      { active: lock, driverAlive: true },
+    );
+    if (view.run === null) throw new Error("the fixture has no run detail");
+    expect(view.run.rewords).toBe(true);
+    expect(view.run.reword).toEqual({ state: "available", reason: null });
+    expect(view.footer).toContainEqual({ key: "w", label: "reword", enabled: true });
+
+    const opened = openReword(view.run);
+    if (opened === null) throw new Error("the reword panel did not open");
+    const typed = typeText(view.run, opened, "tighten the spec");
+    expect(panel(view.run, typed).kind).toBe("reword");
+
+    const confirmed = rewordKeys(view.run, typed, "Enter", key({ return: true }), 24, 80);
+    expect(confirmed.launch).toEqual({ prompt: "tighten the spec" });
+    expect(actionArgs({ kind: "reword", id: view.run.id, prompt: "tighten the spec" })).toEqual([
+      "reword",
+      RUN,
+      "--prompt",
+      "tighten the spec",
+    ]);
   });
 });
 

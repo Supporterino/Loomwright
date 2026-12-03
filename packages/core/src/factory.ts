@@ -99,6 +99,8 @@ export interface EventLogLine {
 /** Options for `Factory.run`; `clarify: false` records questions instead of asking them. */
 export interface RunCommandOptions {
   readonly clarify?: boolean;
+  /** Force the run's `rewords` mode on; absent keeps `workflow.rewords`. */
+  readonly rewords?: boolean;
 }
 
 /** What a write command reports; the exit code stays a CLI concern. */
@@ -115,10 +117,11 @@ export interface Factory {
   events(runId: string, query?: EventQuery): AsyncIterable<EventLogLine>;
   // writes
   run(request: string, options?: RunCommandOptions): Promise<RunOutcome>;
-  resume(changeId: string): Promise<RunOutcome>;
+  resume(changeId: string, options?: { rewords?: boolean }): Promise<RunOutcome>;
   approve(changeId: string, options?: { continue?: boolean }): Promise<Approval>;
   retry(changeId: string, taskId: string): Promise<void>;
   abort(changeId: string): Promise<void>;
+  setRewords(changeId: string, enabled: boolean): Promise<void>;
   answer(changeId: string, answer: string, question?: string): Promise<void>;
   pause(changeId: string): Promise<void>;
 }
@@ -324,6 +327,9 @@ function createFactory(
         "intake",
         async (p) => {
           const id = await intake(p, request);
+          await p.update(id, (d) => {
+            d.rewords = commandOptions?.rewords ?? p.config.workflow.rewords;
+          });
           const result = await design(p, id);
           const run = p.run(id);
           if (run.clarifications.length > 0) {
@@ -353,10 +359,15 @@ function createFactory(
       );
     },
 
-    async resume(changeId: string): Promise<RunOutcome> {
+    async resume(changeId: string, commandOptions?: { rewords?: boolean }): Promise<RunOutcome> {
       const { runId } = Command.parse({ command: "resume", runId: changeId });
       requireRun(root, runId);
       return withPipeline(root, config(), options, runId, async (p) => {
+        if (commandOptions?.rewords === true) {
+          await p.update(runId, (d) => {
+            d.rewords = true;
+          });
+        }
         const outcome = await drive(p, runId);
         report(out, outcome);
         return outcome;
@@ -383,6 +394,13 @@ function createFactory(
       const revived = next.tasks.filter((t) => t.status === "pending").map((t) => t.id);
       out(`requeued ${task.id} with a fresh retry budget (pending: ${revived.join(", ")})`);
       out(`continue with \`loomwright resume ${runId}\``);
+    },
+
+    async setRewords(changeId: string, enabled: boolean): Promise<void> {
+      requireRun(root, changeId);
+      await updateRun(root, changeId, (draft) => {
+        draft.rewords = enabled;
+      });
     },
 
     async abort(changeId: string): Promise<void> {

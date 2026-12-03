@@ -21,4 +21,4 @@
 
 
 
-w reword - add-health is being driven by ... - x abort - L log - ? help - q quit
+w reword - add-health is ... - M rewords off - x abort - L log - ? help - q quit

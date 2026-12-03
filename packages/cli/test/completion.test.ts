@@ -77,10 +77,31 @@ describe("completion candidates", () => {
       expect.arrayContaining(["-C", "-h", "--help", "-V", "--version"]),
     );
     expect(await values(["run", "--"], fx.root)).toEqual(
-      expect.arrayContaining(["--request", "--no-interactive", "--verbose", "--quiet"]),
+      expect.arrayContaining([
+        "--request",
+        "--no-interactive",
+        "--rewords",
+        "--verbose",
+        "--quiet",
+      ]),
     );
     expect(await values(["run", "--verbose", "--"], fx.root)).not.toContain("--verbose");
     expect(await values(["run", "--verbose", "--"], fx.root)).toContain("--quiet");
+  });
+
+  test("completion offers the flag", async () => {
+    expect(await values(["run", "--"], fx.root)).toEqual(
+      expect.arrayContaining([
+        "--rewords",
+        "--request",
+        "--no-interactive",
+        "--verbose",
+        "--quiet",
+      ]),
+    );
+    expect(await values(["resume", "--"], fx.root)).toEqual(
+      expect.arrayContaining(["--rewords", "--verbose", "--quiet"]),
+    );
   });
 
   test("an empty word after a command offers flags and positional values", async () => {

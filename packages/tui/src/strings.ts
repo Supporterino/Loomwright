@@ -22,6 +22,11 @@ export const LABELS: Readonly<Record<Phase, string>> = {
 
 export const answerRecorded = "recorded — applies at the next step";
 
+/** The run-view toggle's footer label; the toggle reads the same `RunDetail.rewords` value. */
+export function rewordsLabel(enabled: boolean): string {
+  return enabled ? "rewords on" : "rewords off";
+}
+
 export const emptyWorkspace = "No changes exist yet. Press n to start one.";
 
 export const replayNotice = "Replay — read-only; the workspace is not touched.";

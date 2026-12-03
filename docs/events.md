@@ -251,9 +251,11 @@ signal fires.
 
 Commands that have no existing on-disk path arrive as files in `.factory/commands/<runId>/`.
 Each file is a JSON `Command` (from `packages/protocol/src/command.ts`) and is validated before
-it is applied. Only `answer` and `pause` are applied here: `approve`, `abort`, `retry` and
-`resume` keep their existing files and state paths, and the inbox rejects them with a pointer to
-the command that does own them.
+it is applied. Only `answer`, `pause` and `reword` are applied here: `approve`, `abort`, `retry`
+and `resume` keep their existing files and state paths, and the inbox rejects them with a pointer
+to the command that does own them. A `reword` applies the same rules as `loomwright reword`, so
+it cannot change task ids, deps or `touches`, and a failure is reported, the file removed and the
+run left usable.
 
 An `answer` uses the inbox only while a live driver owns the run: the active lock names that run
 and `driverAlive` is true. With no live driver, the answer is persisted immediately by the writing
@@ -273,10 +275,13 @@ no-op: it appends no second `question.answered` and keeps the recorded text.
 `pause` stays an inbox request consumed at a safe point.
 
 The inbox is consumed at a safe point: the top of each pipeline step, before the next phase work
-starts. A writer creates a temp file and renames it into place, so a reader never sees a partial
-file; a reader only applies complete `*.json` files. A consumed file is removed only after its
-effect is persisted, so a crash before that point re-delivers the command. A file that does not
-parse, or names another run, is reported and left unapplied.
+starts, and again after a phase step, before the driver stops or hands over to the next step. The
+second drain lets a reword queued while `implementing` ran apply before that step's pause, so the
+run does not stop with a reword still waiting. A writer creates a temp file and renames it into
+place, so a reader never sees a partial file; a reader only applies complete `*.json` files. A
+consumed file is removed only after its effect is persisted, so a crash before that point
+re-delivers the command. A file that does not parse, or names another run, is reported and left
+unapplied.
 
 The direct path re-checks liveness under the run lock, but a driver can still claim the lock
 between that re-check and the event append. The answer stays correct in the run file and the

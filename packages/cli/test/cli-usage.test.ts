@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
@@ -47,6 +47,27 @@ describe("CLI usage", () => {
       expect(run.out.split("\n")[0]).toStartWith(`Usage: loomwright ${command.name}`);
       expect(run.out).not.toContain("Usage: ai-factory");
     }
+  });
+
+  test("run help lists the flag", async () => {
+    const run = await cli(fx.root, "run", "--help");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(run.out.split("\n")[0]).toContain("--rewords");
+    expect(run.out).toContain("Accept rewords while this change is running");
+  });
+
+  test("resume help lists the flag", async () => {
+    const run = await cli(fx.root, "resume", "--help");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(run.out.split("\n")[0]).toContain("--rewords");
+    expect(run.out).toContain("Accept rewords while this change is running");
+  });
+
+  test("a misspelled flag is still a usage error", async () => {
+    const run = await cli(fx.root, "run", "add health", "--rewrods");
+    expect(run.code).toBe(ExitCode.Usage);
+    expect(run.err).toContain("--rewrods");
+    expect(existsSync(join(fx.root, ".factory/runs/add-health.json"))).toBe(false);
   });
 
   test("a usage error points at loomwright help", async () => {

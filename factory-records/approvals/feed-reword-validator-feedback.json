@@ -1,0 +1,15 @@
+{
+  "changeId": "feed-reword-validator-feedback",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "624d52693b022168f4a45f552d20e48cef6a4266",
+  "hash": "972306277f7aa2334128d495e4f3f408c1abce7ccfc87eafadb103b8758f4a6f",
+  "approvedAt": "2026-12-01T11:59:23.944Z",
+  "history": [
+    {
+      "hash": "b51d6cd2c8757cff5f1b763e315de88a87139a70610feed1fbc796b1d6aa7c1a",
+      "specCommit": "af6abae7507c1ba198abe155a1ae208ebd76b244",
+      "at": "2026-12-01T09:25:02.919Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
