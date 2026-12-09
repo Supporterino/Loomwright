@@ -27,12 +27,12 @@
   // opencode model ids ("provider/model") per role. contractReviewer defaults to reviewer.
   // "roles", "repos" and "agents" can override these; the flat entries stay the fallback.
   "models": {
-    "orchestrator": "opencode-go/deepseek-v4.1-flash",
-    "architect": "opencode-go/deepseek-v4.1-flash",
-    "reviewer": "opencode-go/deepseek-v4.1-flash",
-    "implementer": "opencode-go/deepseek-v4.1-flash",
-    "tester": "opencode-go/deepseek-v4.1-flash",
-    "explorer": "opencode-go/deepseek-v4.1-flash"
+    "orchestrator": "anthropic/claude-opus-5-5",
+    "architect": "anthropic/claude-opus-5-5",
+    "reviewer": "anthropic/claude-opus-5-5",
+    "implementer": "anthropic/claude-sonnet-5-5",
+    "tester": "anthropic/claude-sonnet-5-5",
+    "explorer": "anthropic/claude-haiku-5-5"
   },
 
   // Project bars injected into every session. Add docs/security.md, docs/go.md, etc.
