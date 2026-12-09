@@ -85,7 +85,9 @@ const BASELINE_TEST_CASES: Record<string, number> = {
   "usage.test.ts": 3,
   "workspace-usage.test.ts": 9,
 };
-const TEST_DECLARATION = /^\s*(?:test|it)(?:\.(?:each|skip|only|todo|concurrent|failing))*\s*\(/gm;
+// shortcut: a skipIf/if condition with nested parentheses is not matched, extend if one is gated.
+const TEST_DECLARATION =
+  /^\s*(?:test|it)(?:\.(?:each|skip|only|todo|concurrent|failing)|\.(?:skipIf|if)\([^)]*\))*\s*\(/gm;
 
 function declaredTests(source: string): number {
   return source.match(TEST_DECLARATION)?.length ?? 0;
@@ -329,6 +331,32 @@ describe("dependency rule", () => {
   test("the real tree obeys the rule", () => {
     const edges = edgesOf(typescriptFiles(join(repoRoot, "packages")));
     expect(checkImports(edges)).toEqual([]);
+  });
+});
+
+describe("the declaration counter", () => {
+  const gate = 'process.env.AI_FACTORY_STRESS !== "1"';
+
+  test("a skipIf test is counted", () => {
+    const source = ['test("a", () => {});', `test.skipIf(${gate})("b", () => {});`].join("\n");
+    expect(declaredTests(source)).toBe(2);
+  });
+
+  test("an it.skipIf test is counted", () => {
+    expect(declaredTests(`it.skipIf(${gate})("c", () => {});`)).toBe(1);
+  });
+
+  test("existing forms still count once each", () => {
+    const source = [
+      'test("x", () => {});',
+      'test.each([[1], [2]])("y %p", () => {});',
+      'it.skip("z", () => {});',
+    ].join("\n");
+    expect(declaredTests(source)).toBe(3);
+  });
+
+  test("describe.skipIf is not counted", () => {
+    expect(declaredTests(`describe.skipIf(${gate})("d", () => {});`)).toBe(0);
   });
 });
 
