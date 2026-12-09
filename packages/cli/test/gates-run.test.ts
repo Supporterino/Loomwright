@@ -6,8 +6,8 @@ import { ExitCode } from "@loomwright/core/exit-codes";
 import { installDeps } from "@loomwright/core/gates/install";
 import { runGates } from "@loomwright/core/gates/run";
 import {
+  createInitialisedSubmoduleFixture,
   createSingleRepoFixture,
-  createSubmoduleFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
@@ -305,8 +305,7 @@ describe("runGates (single repo, override commands)", () => {
 describe("ai-factory gate (submodules)", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init"]);
   });
   afterEach(() => fx.cleanup());
 

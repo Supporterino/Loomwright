@@ -14,6 +14,7 @@ import {
 } from "@loomwright/core/git/pointers";
 import { addTaskWorktree } from "@loomwright/core/git/worktrees";
 import {
+  createInitialisedSubmoduleFixture,
   createSubmoduleFixture,
   type Fixture,
   fixtureGit,
@@ -274,8 +275,7 @@ describe("task worktrees and the merge queue", () => {
 describe("pointers and repoint", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init"]);
     await branchAiRepo(fx.root, "add-x");
     for (const name of ["backend", "frontend", "deploy"]) {
       const dir = join(fx.root, `repos/${name}`);
