@@ -19,7 +19,7 @@ The scenario capture pins `parallel.maxAgents` and `parallel.maxGateProcesses` t
 the task list, so the two captured runs print in one order. The submodule scenario still builds
 all three submodules and bumps the touched one's pointer; only the backend is edited, so the
 full-suite lines cannot interleave between repos. Parallel scheduling stays covered by
-`packages/cli/test/pipeline.test.ts`.
+`packages/cli/test/pipeline-submodules.test.ts`.
 
 Each `*.stdout.txt` and `*.stderr.txt` is the calls of one scenario in order, each behind a
 `===== <call> (exit <code>) =====` banner; `<kind>.exit.txt` is the exit code of the last call.
