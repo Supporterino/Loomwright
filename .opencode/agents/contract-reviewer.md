@@ -1,7 +1,7 @@
 ---
 description: "Loomwright contract reviewer: one cross-repo pass over contract changes."
 mode: primary
-model: opencode-go/deepseek-v4.1-flash
+model: anthropic/claude-opus-5-5
 permissions:
   - { action: read, resource: "*", effect: deny }
   - { action: glob, resource: "*", effect: deny }

@@ -100,50 +100,50 @@
       "template": "agents/architect",
       "templateVersion": "1.5.0",
       "mode": "file",
-      "sha256": "089728a9d24fa445ad2dba92cd430c31cf46a309729792b971cebb2ee8643dae",
-      "blob": "4b04c0e6e125e1457983ba7f99083e10af755cb8"
+      "sha256": "b695d662e8f5d6c052782857b297844258875892d5f919b77f43e8a2fd8aaafd",
+      "blob": "897385cead8c6a94271ee2f992da7645bbd5e564"
     },
     ".opencode/agents/contract-reviewer.md": {
       "template": "agents/contract-reviewer",
       "templateVersion": "1.5.0",
       "mode": "file",
-      "sha256": "93788bc846a69140825b7aec83bdbef90ea39c8a8a2fb81f7881c0d64b044e30",
-      "blob": "4d79345a1f9072864529ca7b80076fa6d657284b"
+      "sha256": "01d734e1e01760901c05239fc315e035b542522457c2fb9994a80661c4f7d9f0",
+      "blob": "2b0494fe99f6f549be3e35b7d7bb984f075c2463"
     },
     ".opencode/agents/explorer.md": {
       "template": "agents/explorer",
       "templateVersion": "1.5.0",
       "mode": "file",
-      "sha256": "57c20e4e0d4a812849ecec420bc2bb8bcf14d532939b7bd692139a8458696b76",
-      "blob": "2d755520a3ccc7dd84d68e822bbbf8922eb1332f"
+      "sha256": "39ebdd4e78ae9f3d4b12e86f6b7e5b198b6efed8fe43b60cd661aebd6f173476",
+      "blob": "eecf500dd84ea0d7955067cce8fd25c742143af3"
     },
     ".opencode/agents/implementer-loomwright.md": {
       "template": "agents/implementer",
       "templateVersion": "1.5.0",
       "mode": "file",
-      "sha256": "2bfb58377bc9a8622748c82f92a6a45435877201740f6cff17a5f899e2491cf0",
-      "blob": "e29f411309eb12e84f6238a104d5f4043de66635"
+      "sha256": "bf2d3dcb7c431d318d84b6137bb63bf596a1babab0fd31a73302e7968a26d522",
+      "blob": "b5f45870de897b5794bf0f960b36d3b7269ea0d4"
     },
     ".opencode/agents/orchestrator.md": {
       "template": "agents/orchestrator",
       "templateVersion": "1.5.0",
       "mode": "file",
-      "sha256": "b459485daf0e5e524fb4340d0bc82c4cb1153b889b5c9b731c2d414e9ee95145",
-      "blob": "30d9bd55667ee9d8fe06a09f99912d2b717a6e7a"
+      "sha256": "29919517d93cbf1fd1589130ae89260caf6d05de866ab8c9465cb4523c5a9f40",
+      "blob": "1e1d302c29a341bcd89f858cca683d4f65ff7755"
     },
     ".opencode/agents/reviewer.md": {
       "template": "agents/reviewer",
       "templateVersion": "1.5.0",
       "mode": "file",
-      "sha256": "fceff83504c7655dee7ec200a29281f4144b30c72a1200fe9e1917c7f2659aee",
-      "blob": "0b9edd62f49ecab4f569fee0e2d32fcf145a2c6f"
+      "sha256": "0faf05893aa740373c35a33beec8a830458ae1844f0a45bc476f04a4a6a6a337",
+      "blob": "30a990c744c1719d1508b201c429d6d4f20e3bd0"
     },
     ".opencode/agents/tester.md": {
       "template": "agents/tester",
       "templateVersion": "1.5.0",
       "mode": "file",
-      "sha256": "f24fdda1ea52cf75831fc0525b9674f3d509503b0b0e3633a74c832f2003a7fd",
-      "blob": "b27ab839418c4929ec9fc3bc56564998e1982ecc"
+      "sha256": "01a9041e1bea27ef682ecd5203a6c4cc3b1028e87394b0acbe11f8f0654791c4",
+      "blob": "39fa47da153b9777a947cebcb6641169cee7c34f"
     },
     ".opencode/commands/opsx-apply.md": {
       "template": "openspec-tools",

@@ -1,7 +1,7 @@
 ---
 description: "Loomwright explorer: read-only, graph-first map of one repo."
 mode: primary
-model: opencode-go/deepseek-v4.1-flash
+model: anthropic/claude-haiku-5-5
 permissions:
   - { action: read, resource: "*", effect: deny }
   - { action: glob, resource: "*", effect: deny }
