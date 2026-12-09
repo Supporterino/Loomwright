@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "@loomwright/core/config/load";
@@ -17,6 +17,10 @@ import {
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 const OPENAPI = BACKEND_FILES["api/openapi.yaml"] ?? "";
 

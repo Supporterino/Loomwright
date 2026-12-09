@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventLogPath } from "@loomwright/core/events/jsonl";
@@ -15,6 +15,10 @@ import {
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, cliWith } from "../../../test/helpers.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 const ID = "add-loop";
 const passAll = { format: "true", lint: "true", types: "true", test: "true", testAffected: "true" };
