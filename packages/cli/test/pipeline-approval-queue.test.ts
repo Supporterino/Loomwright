@@ -11,11 +11,11 @@ import { loadRun, updateRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+import { cliWith, gitOut } from "../../../test/helpers.ts";
 import { ID, passAll, SINGLE_TASKS, singleRepoHelpers } from "./pipeline-shared.ts";
 
 // These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
@@ -25,8 +25,7 @@ setDefaultTimeout(60_000);
 describe("pipeline: single repo", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
   });
   afterEach(() => fx.cleanup());
 

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readCommands } from "@loomwright/core/events/inbox";
-import { ExitCode } from "@loomwright/core/exit-codes";
 import { queueReword } from "@loomwright/core/pipeline/reword";
 import { updateRun } from "@loomwright/core/state/run";
-import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
-import { cli } from "../../../test/helpers.ts";
+import {
+  createInitialisedSingleRepoFixture,
+  type Fixture,
+} from "../../../test/fixtures/workspaces.ts";
 import { configureGates, ID, queuedHelpers } from "./reword-shared.ts";
 
 // These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
@@ -14,8 +15,7 @@ setDefaultTimeout(60_000);
 describe("queued rewords while a driver is alive", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
     await configureGates(fx.root);
   });
   afterEach(() => fx.cleanup());
