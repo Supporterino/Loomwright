@@ -7,6 +7,8 @@ const root = join(import.meta.dir, "..");
 process.env.AI_FACTORY_OPENSPEC_BIN ??= join(root, "node_modules/.bin/openspec");
 process.env.AI_FACTORY_OPENCODE_BIN ??= join(root, "test/fixtures/bin/opencode");
 process.env.AI_FACTORY_GRAPHIFY_BIN ??= join(root, "test/fixtures/bin/graphify");
+// Gates and agent shells run unsandboxed unless a suite opts in; `??=` keeps the factory's `wrapped` marker.
+process.env.AI_FACTORY_SANDBOX ??= "off";
 
 // Isolate every git call (fixtures and the CLI under test) from the developer's config:
 // no global hooksPath, signing, templates or identity leak into the tests.
