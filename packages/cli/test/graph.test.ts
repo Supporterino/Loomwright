@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,10 @@ import {
   writeFiles,
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, cliWith } from "../../../test/helpers.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 describe("GraphUpdater", () => {
   test("serialises and coalesces updates; waiters see a graph that covers their merge", async () => {

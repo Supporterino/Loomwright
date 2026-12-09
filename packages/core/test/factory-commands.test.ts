@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -30,6 +30,10 @@ import type { AgentRuntime } from "../src/runtime/types.ts";
 import { claimActive, readActive, readQueue } from "../src/state/active.ts";
 import { factoryDir, withFileLock } from "../src/state/files.ts";
 import { loadRun, newRun, saveRun, TaskState, updateRun } from "../src/state/run.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 const ID = "add-health";
 const RUN_REQUEST = "Add math helpers";
