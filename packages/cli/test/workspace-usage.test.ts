@@ -10,6 +10,7 @@ import {
   workspaceUsageReport,
 } from "@loomwright/core/usage/usage";
 import {
+  createInitialisedSingleRepoFixture,
   createSingleRepoFixture,
   type Fixture,
   writeFiles,
@@ -224,9 +225,8 @@ describe("usage command", () => {
 describe("status usage summary", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
     // `status --json` reads the `Factory` document, which needs an installed workspace.
-    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
     writeFiles(fx.root, ledgers);
   });
   afterEach(() => fx.cleanup());

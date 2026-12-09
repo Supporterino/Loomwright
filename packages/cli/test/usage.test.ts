@@ -15,7 +15,7 @@ import {
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime, USAGE_PER_TURN } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
   writeFiles,
@@ -108,8 +108,7 @@ describe("usage ledger", () => {
 describe("usage in the pipeline, status and report", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
     const file = join(fx.root, "factory.config.jsonc");
     const gates = {
       format: "true",
