@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
   writeFiles,
@@ -61,8 +61,7 @@ const TASKS: ScriptedTask[] = [
 let fx: Fixture;
 
 beforeEach(async () => {
-  fx = await createSingleRepoFixture();
-  expect((await cli(fx.root, "init")).code).toBe(0);
+  fx = await createInitialisedSingleRepoFixture(["init"]);
 });
 
 afterEach(() => fx.cleanup());
