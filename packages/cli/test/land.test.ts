@@ -8,8 +8,8 @@ import { bumpPointers } from "@loomwright/core/git/pointers";
 import { changeBranch } from "@loomwright/core/git/repo";
 import { newRun, saveRun, TaskState } from "@loomwright/core/state/run";
 import {
+  createInitialisedSubmoduleFixture,
   createSingleRepoFixture,
-  createSubmoduleFixture,
   type Fixture,
   fixtureGit,
   writeFiles,
@@ -223,8 +223,7 @@ describe("land", () => {
 describe("land with submodules", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init"]);
   });
   afterEach(() => fx.cleanup());
 

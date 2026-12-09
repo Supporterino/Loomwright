@@ -12,7 +12,7 @@ import { loadRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
@@ -142,8 +142,7 @@ describe("shortcut comments", () => {
 describe("workspace install and pipeline", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
   });
   afterEach(() => fx.cleanup());
 

@@ -5,8 +5,8 @@ import { ExitCode } from "@loomwright/core/exit-codes";
 import { changeBranch } from "@loomwright/core/git/repo";
 import { newRun, saveRun, TaskState } from "@loomwright/core/state/run";
 import {
+  createInitialisedSubmoduleFixture,
   createSingleRepoFixture,
-  createSubmoduleFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
@@ -48,7 +48,6 @@ async function singleRepoChange(
 }
 
 async function submoduleChange(fx: Fixture): Promise<void> {
-  expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
   const backend = join(fx.root, "repos/backend");
   const base = await gitOut(backend, "rev-parse", "HEAD");
   await fixtureGit(backend, "switch", "-q", "-c", changeBranch(ID));
@@ -164,7 +163,7 @@ describe("diff", () => {
 describe("diff with submodules", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
+    fx = await createInitialisedSubmoduleFixture(["init", "--no-graph"]);
   });
   afterEach(() => fx.cleanup());
 

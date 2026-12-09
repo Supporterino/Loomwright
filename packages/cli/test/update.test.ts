@@ -27,7 +27,7 @@ import { FACTORY_VERSION } from "@loomwright/core/version";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
@@ -404,9 +404,8 @@ describe("update and the opencode feature floor", () => {
 
   /** A fresh install; `withRoles` turns on `mcp.roles`, which needs opencode 2.2.0. */
   async function freshInstall(withRoles: boolean): Promise<Fixture> {
-    const fixture = await createSingleRepoFixture();
+    const fixture = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
     fixtures.push(fixture);
-    expect((await cli(fixture.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
     expect(readLock(fixture.root)?.tools.opencode.min).toBe("2.1.2");
     if (!withRoles) return fixture;
 

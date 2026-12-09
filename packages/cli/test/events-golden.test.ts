@@ -9,7 +9,6 @@ import { projectRunState } from "@loomwright/core/events/project";
 import { RunEvent, type RunSnapshot, reduce } from "@loomwright/core/events/protocol";
 import type { EventSink } from "@loomwright/core/events/sink";
 import { TerminalSink } from "@loomwright/core/events/terminal";
-import { ExitCode } from "@loomwright/core/exit-codes";
 import { approve } from "@loomwright/core/pipeline/approve";
 import { Pipeline } from "@loomwright/core/pipeline/context";
 import { design, intake } from "@loomwright/core/pipeline/design";
@@ -21,8 +20,8 @@ import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
   BACKEND_FILES,
-  createSingleRepoFixture,
-  createSubmoduleFixture,
+  createInitialisedSingleRepoFixture,
+  createInitialisedSubmoduleFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
@@ -251,7 +250,9 @@ async function configure(fixture: Fixture, repos: readonly string[]): Promise<vo
 }
 
 function fixtureOf(kind: ScenarioKind): Promise<Fixture> {
-  return kind === "single" ? createSingleRepoFixture() : createSubmoduleFixture();
+  return kind === "single"
+    ? createInitialisedSingleRepoFixture(["init"])
+    : createInitialisedSubmoduleFixture(["init"]);
 }
 
 /**
@@ -288,7 +289,6 @@ async function captureGolden(kind: ScenarioKind): Promise<Golden> {
   };
 
   try {
-    expect((await cli(fixture.root, "init")).code).toBe(ExitCode.Ok);
     await configure(fixture, scenario.repos);
     const p = new Pipeline(fixture.root, loadConfig(fixture.root).config, {
       runtime,
