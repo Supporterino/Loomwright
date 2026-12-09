@@ -7,7 +7,7 @@ import { loadRun, updateRun } from "@loomwright/core/state/run";
 import { factoryScript } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
@@ -21,8 +21,7 @@ setDefaultTimeout(60_000);
 describe("pipeline: single repo", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
   });
   afterEach(() => fx.cleanup());
 

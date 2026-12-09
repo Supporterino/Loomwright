@@ -5,7 +5,10 @@ import { ExitCode } from "@loomwright/core/exit-codes";
 import { loadRun, newRun, saveRun } from "@loomwright/core/state/run";
 import { factoryScript } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
-import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
+import {
+  createInitialisedSingleRepoFixture,
+  type Fixture,
+} from "../../../test/fixtures/workspaces.ts";
 import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
 import { configure, ID, passAll, SINGLE_TASKS, singleRepoHelpers } from "./pipeline-shared.ts";
 
@@ -16,8 +19,7 @@ setDefaultTimeout(60_000);
 describe("pipeline: single repo", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
   });
   afterEach(() => fx.cleanup());
 
@@ -120,8 +122,7 @@ describe("pipeline: single repo", () => {
 describe("next-step hint", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
   });
   afterEach(() => fx.cleanup());
 

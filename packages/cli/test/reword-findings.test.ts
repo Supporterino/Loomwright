@@ -9,12 +9,12 @@ import { factoryScript } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
   BACKEND_FILES,
-  createSingleRepoFixture,
-  createSubmoduleFixture,
+  createInitialisedSingleRepoFixture,
+  createInitialisedSubmoduleFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+import { cliWith, gitOut } from "../../../test/helpers.ts";
 import {
   configureGates,
   ID,
@@ -49,8 +49,7 @@ describe("approval path helpers", () => {
 describe("spec findings, reword and reapprove", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
     await configureGates(fx.root);
   });
   afterEach(() => fx.cleanup());
@@ -234,8 +233,7 @@ describe("spec findings, reword and reapprove", () => {
 describe("contract-review spec findings", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init"]);
     const file = join(fx.root, "factory.config.jsonc");
     const text = readFileSync(file, "utf8").replace(
       '"overrides": {}',

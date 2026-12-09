@@ -7,8 +7,11 @@ import { readActive } from "@loomwright/core/state/active";
 import { loadRun } from "@loomwright/core/state/run";
 import { factoryScript, specFiles } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
-import { createSubmoduleFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith, cliWithAsk, gitOut } from "../../../test/helpers.ts";
+import {
+  createInitialisedSubmoduleFixture,
+  type Fixture,
+} from "../../../test/fixtures/workspaces.ts";
+import { cliWith, cliWithAsk, gitOut } from "../../../test/helpers.ts";
 import { configure, ID, passAll, SUB_TASKS } from "./pipeline-shared.ts";
 
 // These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
@@ -18,8 +21,7 @@ setDefaultTimeout(60_000);
 describe("pipeline: AI repo with submodules", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init"]);
     await configure(fx.root, (t) =>
       t.replace(
         '"overrides": {}',
