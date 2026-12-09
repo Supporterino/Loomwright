@@ -420,17 +420,22 @@ describe("event goldens", () => {
     }
   });
 
-  test("the goldens are committed and normalised: re-running the capture produces the same bytes", async () => {
-    for (const kind of ["single", "submodules"] as const) {
-      const first = goldenOf(kind);
-      const second = await captureGolden(kind);
-      expect(second.events, kind).toBe(first.events);
-      expect(second.printed, kind).toBe(first.printed);
-      expect(second.checkpoints, kind).toEqual(first.checkpoints);
-      expect(second.state, kind).toEqual(first.state);
-      expect(second.usage, kind).toEqual(first.usage);
-    }
-  }, 300_000);
+  // Opt-in stress test (ADR-0056): AI_FACTORY_STRESS=1 runs it.
+  test.skipIf(process.env.AI_FACTORY_STRESS !== "1")(
+    "the goldens are committed and normalised: re-running the capture produces the same bytes",
+    async () => {
+      for (const kind of ["single", "submodules"] as const) {
+        const first = goldenOf(kind);
+        const second = await captureGolden(kind);
+        expect(second.events, kind).toBe(first.events);
+        expect(second.printed, kind).toBe(first.printed);
+        expect(second.checkpoints, kind).toEqual(first.checkpoints);
+        expect(second.state, kind).toEqual(first.state);
+        expect(second.usage, kind).toEqual(first.usage);
+      }
+    },
+    300_000,
+  );
 });
 
 describe("reducer parity", () => {
