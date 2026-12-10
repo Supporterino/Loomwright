@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "@loomwright/core/config/load";
 import type { ContractConfig } from "@loomwright/core/config/schema";
-import { checkContract } from "@loomwright/core/contracts/gate";
+import { checkContract, summarize } from "@loomwright/core/contracts/gate";
 import { readEventLines } from "@loomwright/core/events/reader";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { loadRun } from "@loomwright/core/state/run";
@@ -104,6 +104,65 @@ describe("contract gate (submodule fixture)", () => {
     expect(result.consumerIssues).toEqual([
       "deploy:charts/app/values.yaml (root) must have required property 'resources'",
     ]);
+  });
+
+  describe("json-schema direction", () => {
+    type Schema = { required: string[]; properties: Record<string, unknown> };
+    const SCHEMA_PATH = "charts/app/values.schema.json";
+    const schemaContract = (direction?: "input" | "output"): ContractConfig => ({
+      ...contract("helm-values"),
+      kind: "json-schema",
+      ...(direction ? { direction } : {}),
+    });
+    const edit = async (change: (s: Schema) => void): Promise<void> => {
+      const schema = JSON.parse(readFileSync(join(fx.root, "repos/deploy", SCHEMA_PATH), "utf8"));
+      change(schema);
+      await commit("deploy", SCHEMA_PATH, JSON.stringify(schema, null, 2));
+    };
+    const addScore = () =>
+      edit((s) => {
+        s.required.push("score");
+        s.properties.score = { type: "number" };
+      });
+
+    test("New required property in an output schema is compatible", async () => {
+      await addScore();
+      const result = await check(schemaContract("output"));
+      expect(result.passed).toBe(true);
+      expect(result.breaking).toEqual([]);
+    });
+
+    test("Removed property in an output schema is reported at the property", async () => {
+      const original = JSON.parse(
+        readFileSync(join(fx.root, "repos/deploy", SCHEMA_PATH), "utf8"),
+      ) as Schema;
+      const name = original.required[0];
+      if (name === undefined) throw new Error("fixture schema has no required property");
+      await edit((s) => {
+        s.required = s.required.filter((r) => r !== name);
+        delete s.properties[name];
+      });
+      const result = await check(schemaContract("output"));
+      expect(result.passed).toBe(false);
+      expect(result.breaking.some((b) => b.at.endsWith(`/${name}`))).toBe(true);
+    });
+
+    test("Default direction unchanged: a new required property breaks", async () => {
+      await addScore();
+      const result = await check(schemaContract());
+      expect(result.passed).toBe(false);
+      expect(result.breaking.map((b) => b.at)).toEqual(["/score"]);
+    });
+
+    test("Message for an input-direction break explains the rule", async () => {
+      await addScore();
+      const result = await check(schemaContract());
+      const message = result.breaking[0]?.message ?? "";
+      expect(message).toContain("input");
+      expect(message).toContain('direction: "output"');
+      expect(message).toContain("allowBreaking");
+      expect(summarize(result)).toContain("allowBreaking");
+    });
   });
 
   test("consumer validate commands run against the new contract and must be check-only", async () => {
