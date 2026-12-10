@@ -41,6 +41,7 @@ import { checkTools, compareVersions, type ToolName, toolBin, toolEnv } from "..
 import { FACTORY_VERSION, runVersion } from "../version.ts";
 import { GRAPHIFY, OPENCODE } from "../versions.ts";
 import { INSTALL_PATHS, planWorkspace } from "../workspace/sync.ts";
+import { checkCommitSigning } from "./signing.ts";
 
 /**
  * `loomwright doctor` (§5): read-only checks of everything a run depends on. Each check is
@@ -962,6 +963,9 @@ export async function runDoctor(root: string): Promise<DoctorReport> {
   c.add("ok", "config", `schemaVersion ${config.schemaVersion}, layout ${config.layout}`);
   checkSandbox(c, config);
   checkEnvironment(c, process.env);
+  const signing = await checkCommitSigning(root, config);
+  c.in("tools").add(signing.status, "commit signing", signing.detail, signing.fix);
+  c.in("install");
   checkManaged(c, root, config);
   const repos = await checkRepos(c, root, config, uninitialised);
   checkWriteModeScripts(c, root, config, repos);

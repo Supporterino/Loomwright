@@ -1,0 +1,69 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, copyFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DoctorReport } from "@loomwright/core/doctor/doctor";
+import {
+  createInitialisedSingleRepoFixture,
+  type Fixture,
+  fixtureGit,
+} from "../../../test/fixtures/workspaces.ts";
+import { cli } from "../../../test/helpers.ts";
+
+const BIN = join(import.meta.dir, "../../../test/fixtures/bin");
+const leftovers = (): string[] =>
+  readdirSync(tmpdir()).filter((n) => n.startsWith("loomwright-sign-"));
+
+describe("doctor commit signing", () => {
+  let fx: Fixture;
+  const savedTimeout = process.env.AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS;
+  afterEach(() => {
+    if (savedTimeout === undefined) delete process.env.AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS;
+    else process.env.AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS = savedTimeout;
+    fx.cleanup();
+  });
+
+  async function signingCheck() {
+    const res = await cli(fx.root, "doctor", "--json");
+    const report: DoctorReport = JSON.parse(res.out);
+    return report.checks.find((c) => c.name === "commit signing");
+  }
+
+  async function stub(name: string): Promise<string> {
+    const path = join(fx.base, name);
+    copyFileSync(join(BIN, name), path);
+    chmodSync(path, 0o755);
+    await fixtureGit(fx.root, "config", "commit.gpgsign", "true");
+    await fixtureGit(fx.root, "config", "gpg.program", path);
+    await fixtureGit(fx.root, "config", "user.signingkey", "TEST");
+    return path;
+  }
+
+  test("signer hangs during doctor: fails, names the program, suggests commits.sign false", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const path = await stub("gpg-hang");
+    process.env.AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS = "1000";
+    const before = leftovers();
+    const check = await signingCheck();
+    expect(check?.status).toBe("fail");
+    expect(check?.detail).toContain(path);
+    expect(check?.fix).toContain('"sign": false');
+    expect(leftovers()).toEqual(before);
+  });
+
+  test("signing not enabled: the check is skipped", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    await fixtureGit(fx.root, "config", "commit.gpgsign", "false");
+    const check = await signingCheck();
+    expect(check?.status).toBe("ok");
+    expect(check?.detail).toContain("skipped");
+  });
+
+  test("a working signer passes", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const path = await stub("gpg-sign");
+    const check = await signingCheck();
+    expect(check?.status).toBe("ok");
+    expect(check?.detail).toContain(path);
+  });
+});
