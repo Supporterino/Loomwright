@@ -325,6 +325,26 @@ describe("artifact sync under parallel runs", () => {
   });
 });
 
+describe("artifact sync run snapshot", () => {
+  test("A queued sync skips when the run is read after the wait and shows the head synced", async () => {
+    const { root, server, run } = await setup();
+    const config = makeConfig();
+    const step = stepOf(config, "engine-tgz");
+    const first = syncStep({ root, config, id: ID, step, run });
+    // The caller's snapshot is stale (no sync yet); only the getter sees the finished sync.
+    let live = newRun(ID, "req");
+    const second = syncStep({ root, config, id: ID, step, run: () => live });
+    const done = synced(await first);
+    live = newRun(ID, "req");
+    applySync(live, done);
+    const result = await second;
+    expect(result.status).toBe("skipped");
+    expect(await fixtureGit(server, "log", "--format=%s", `change/${ID}`)).toBe(
+      ["chore(artifacts): sync engine-tgz from engine", "chore: initial commit"].join("\n"),
+    );
+  });
+});
+
 describe("triggeredSteps", () => {
   const config = makeConfig({
     crossRepoArtifacts: [
