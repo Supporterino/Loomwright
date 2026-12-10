@@ -30,6 +30,20 @@ describe("gateExecutables", () => {
     expect(gateExecutables("FOO=1 ./bin/check && true")).toEqual(["./bin/check"]);
     expect(gateExecutables("echo 'unterminated")).toEqual([]);
   });
+
+  test("Loop with continue: reserved words and special builtins are not executables", () => {
+    expect(gateExecutables("for f in a b; do test -f $f || continue; done")).toEqual([]);
+    expect(gateExecutables("case $x in a) echo;; esac")).toEqual([]);
+    expect(gateExecutables('. ./env.sh && eval "$X"')).toEqual([]);
+    expect(gateExecutables("while read l; do shift; done")).toEqual([]);
+    expect(gateExecutables("if true; then :; elif false; then mytool; fi")).toEqual(["mytool"]);
+  });
+
+  test("Real missing tool still reported inside shell keywords", () => {
+    expect(gateExecutables("if true; then not-a-real-linter-xyz; fi")).toEqual([
+      "not-a-real-linter-xyz",
+    ]);
+  });
 });
 
 describe("doctor", () => {
@@ -368,6 +382,17 @@ esac
     const ignored = find(await report(root), "records");
     expect(ignored?.status).toBe("warn");
     expect(ignored?.detail).toContain("gitignored");
+  });
+
+  test("Loop with continue and a real missing tool in doctor output", async () => {
+    const loop = "for f in a b; do test -f $f || continue; done";
+    let root = await installed(createSingleRepoFixture, { app: { ...passAll, lint: loop } });
+    expect((await cli(root, "doctor")).out).not.toContain("not found:");
+    await fx.cleanup();
+    root = await installed(createSingleRepoFixture, {
+      app: { ...passAll, lint: "if true; then not-a-real-linter-xyz; fi" },
+    });
+    expect((await cli(root, "doctor")).out).toContain("not found: not-a-real-linter-xyz");
   });
 
   test("reports missing gates, toolchains, hooks, models, drift and stale state", async () => {
