@@ -650,7 +650,7 @@ export class PipelineTaskRunner implements TaskRunner {
         config: this.p.config,
         id: this.id,
         step,
-        run: this.p.run(this.id),
+        run: () => this.p.run(this.id),
       });
       if (result.status === "skipped") continue;
       if (result.status === "failed") {

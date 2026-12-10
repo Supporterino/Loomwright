@@ -61,7 +61,8 @@ export interface SyncInput {
   readonly config: FactoryConfig;
   readonly id: string;
   readonly step: SyncStep;
-  readonly run: RunState;
+  /** A getter reads the run after the queue wait, so a sync that finished meanwhile counts. */
+  readonly run: RunState | (() => RunState);
   /** Sync even when the provider head matches the last sync (drift check). */
   readonly force?: boolean;
   /** Limit per `build` or `after` command. */
@@ -111,7 +112,7 @@ export function syncStep(input: SyncInput): Promise<StepResult> {
 }
 
 async function runSync(input: SyncInput): Promise<StepResult> {
-  const { root, config, id, step, run } = input;
+  const { root, config, id, step } = input;
   const timeoutMs = input.timeoutMs ?? 15 * 60_000;
   const branch = changeBranch(id);
   const failed = (output: string, command = "", exitCode: number | null = null): StepResult => ({
@@ -134,6 +135,7 @@ async function runSync(input: SyncInput): Promise<StepResult> {
     return { status: "skipped", key: step.key, providerHead: "" };
   }
   const providerHead = await revParse(providerDir, `refs/heads/${branch}`);
+  const run = typeof input.run === "function" ? input.run() : input.run;
   if (input.force !== true && run.artifacts[step.key]?.providerHead === providerHead) {
     return { status: "skipped", key: step.key, providerHead };
   }
