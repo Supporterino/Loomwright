@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { replanTasks } from "@loomwright/core/pipeline/replan";
@@ -119,6 +119,22 @@ describe("reapprove --allow-plan-change", () => {
     const events = readFileSync(join(fx.root, `.factory/events/${ID}.jsonl`), "utf8");
     expect(events).toContain('"task.queued"');
     expect(events).toContain('"id":"2.1"');
+  });
+
+  test("Replaced task: its old worktree and branch are dropped and its work saved as a patch", async () => {
+    await pausedChange();
+    const backend = join(fx.root, "repos", SERVER);
+    const wt = join(fx.root, ".factory", "worktrees", ID, SERVER, "1.2");
+    const branch = `change/${ID}--1.2`;
+    expect(existsSync(wt)).toBe(true);
+    writePlan([T11, { ...T12, touches: ["internal/other/**"] }]);
+
+    const res = await cli(fx.root, "reapprove", ID, "--allow-plan-change");
+    expect(res.code).toBe(ExitCode.Ok);
+    expect(existsSync(wt)).toBe(false);
+    expect(await fixtureGit(backend, "branch", "--list", branch)).toBe("");
+    const patch = join(fx.root, ".factory/runs", ID, "stale", "1.2-replanned.patch");
+    expect(readFileSync(patch, "utf8")).toContain("BROKEN");
   });
 
   test("Merged task removed: exit 4, names the task and changes nothing", async () => {
