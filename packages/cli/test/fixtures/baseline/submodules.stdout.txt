@@ -142,6 +142,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
       "abortRequested": false,
       "archiveCommit": "<sha>",
       "archivedAs": "<date>-add-health",
+      "artifacts": {},
       "branches": {
         ".": {
           "base": "<sha>",
@@ -299,10 +300,12 @@ next: `loomwright land add-health` merges the finished change into its base bran
       "summary": "Add a health endpoint and show it in the UI",
       "tasks": [
         {
+          "answers": [],
           "branch": "change/add-health--1.1",
           "commit": "<sha>",
           "deps": [],
           "failures": 0,
+          "gapRounds": 0,
           "gatesPassed": true,
           "history": [
             {
@@ -339,12 +342,14 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/1.1"
         },
         {
+          "answers": [],
           "branch": "change/add-health--1.2",
           "commit": "<sha>",
           "deps": [
             "1.1"
           ],
           "failures": 0,
+          "gapRounds": 0,
           "gatesPassed": true,
           "history": [
             {
@@ -381,12 +386,14 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/1.2"
         },
         {
+          "answers": [],
           "branch": "change/add-health--1.3",
           "commit": "<sha>",
           "deps": [
             "1.2"
           ],
           "failures": 0,
+          "gapRounds": 0,
           "gatesPassed": true,
           "history": [
             {
@@ -423,10 +430,12 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/1.3"
         },
         {
+          "answers": [],
           "branch": "change/add-health--test-backend",
           "commit": "<sha>",
           "deps": [],
           "failures": 0,
+          "gapRounds": 0,
           "gatesPassed": true,
           "history": [
             {
@@ -464,6 +473,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/test-backend"
         }
       ],
+      "toolVersions": {},
       "updatedAt": "<ts>",
       "usage": {
         "byAgent": {
@@ -696,6 +706,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
       "abortRequested": false,
       "archiveCommit": "<sha>",
       "archivedAs": "<date>-add-health",
+      "artifacts": {},
       "branches": {
         ".": {
           "base": "<sha>",
@@ -853,10 +864,12 @@ next: `loomwright land add-health` merges the finished change into its base bran
       "summary": "Add a health endpoint and show it in the UI",
       "tasks": [
         {
+          "answers": [],
           "branch": "change/add-health--1.1",
           "commit": "<sha>",
           "deps": [],
           "failures": 0,
+          "gapRounds": 0,
           "gatesPassed": true,
           "history": [
             {
@@ -893,12 +906,14 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/1.1"
         },
         {
+          "answers": [],
           "branch": "change/add-health--1.2",
           "commit": "<sha>",
           "deps": [
             "1.1"
           ],
           "failures": 0,
+          "gapRounds": 0,
           "gatesPassed": true,
           "history": [
             {
@@ -935,12 +950,14 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/1.2"
         },
         {
+          "answers": [],
           "branch": "change/add-health--1.3",
           "commit": "<sha>",
           "deps": [
             "1.2"
           ],
           "failures": 0,
+          "gapRounds": 0,
           "gatesPassed": true,
           "history": [
             {
@@ -977,10 +994,12 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/1.3"
         },
         {
+          "answers": [],
           "branch": "change/add-health--test-backend",
           "commit": "<sha>",
           "deps": [],
           "failures": 0,
+          "gapRounds": 0,
           "gatesPassed": true,
           "history": [
             {
@@ -1018,6 +1037,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/test-backend"
         }
       ],
+      "toolVersions": {},
       "updatedAt": "<ts>",
       "usage": {
         "byAgent": {

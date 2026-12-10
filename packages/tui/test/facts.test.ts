@@ -55,6 +55,8 @@ const PAYLOADS: Record<EventType, unknown> = {
   "task.interrupted": { task: TASK },
   "task.waiting": { tasks: [{ id: "1.2", reason: "first" }] },
   "task.removed": { task: TASK, reason: "routed to spec findings" },
+  "task.amended": { task: TASK, touches: ["src/sim.ts"], answer: "use the sim" },
+  "task.rebased": { task: TASK, from: "abc1234", onto: "def5678", outcome: "rebased" },
   "gate.planned": {
     gates: [
       { name: "lint", type: "lint" },
@@ -79,6 +81,7 @@ const PAYLOADS: Record<EventType, unknown> = {
     step: "1.1",
     stage: "final",
   },
+  "gates.refreshed": { oldHash: "aaa", newHash: "bbb", changed: ["lint"] },
   "agent.started": { step: "1.1", agent: "implementer", model: "claude-5", label: "first task" },
   "agent.finished": {
     step: "1.1",
@@ -99,6 +102,21 @@ const PAYLOADS: Record<EventType, unknown> = {
     ref: REF,
   },
   "install.failed": { step: "deps", repo: "loomwright", detail: "bun install failed" },
+  "artifact.synced": {
+    name: "engine-tgz",
+    provider: "engine",
+    providerHead: "abc",
+    changed: true,
+    consumers: [{ repo: "server", changed: true, commit: "def", paths: ["vendor/engine.tgz"] }],
+  },
+  "artifact.failed": {
+    name: "engine-tgz",
+    provider: "engine",
+    command: "bun pm pack",
+    exitCode: 1,
+    reason: "build failed",
+  },
+  "artifact.drift": { name: "engine-tgz", repo: "server", paths: ["vendor/engine.tgz"] },
   "question.raised": { step: "design", question: "Which endpoints?", status: "unanswered" },
   "question.answered": {
     step: "design",

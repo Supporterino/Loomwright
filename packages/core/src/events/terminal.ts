@@ -30,6 +30,8 @@ const taskState = (
   serial: false,
   gatesPassed: false,
   installed: false,
+  answers: [],
+  gapRounds: 0,
   history: [],
 });
 
@@ -288,6 +290,12 @@ export class TerminalSink implements EventSink {
       case "task.blocked":
       case "task.skipped":
       case "task.removed":
+      case "task.amended":
+      case "task.rebased":
+      case "gates.refreshed":
+      case "artifact.synced":
+      case "artifact.failed":
+      case "artifact.drift":
         return;
       case "heartbeat":
         this.#progress.line(event.data.text);

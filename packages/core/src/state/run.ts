@@ -75,6 +75,12 @@ export const TaskState = z.strictObject({
   gatesPassed: z.boolean().default(false),
   /** Dependencies are installed in the task's worktree; a failed install is retried (P12). */
   installed: z.boolean().default(false),
+  /** Operator answers from `retry --answer`, fed to the next attempt. */
+  answers: z.array(z.string()).default([]),
+  /** The change-branch commit the current attempt started on. */
+  base: z.string().optional(),
+  /** Test-gap rounds already used (at most 2). */
+  gapRounds: z.int().min(0).default(0),
   history: z.array(HistoryEntry).default([]),
 });
 export type TaskState = z.infer<typeof TaskState>;
@@ -116,6 +122,21 @@ const RunStateSchema = z.strictObject({
     .record(z.string(), z.strictObject({ branch: z.string(), base: z.string() }))
     .default({}),
   tasks: z.array(TaskState).default([]),
+  /**
+   * Cross-repo artifact syncs. The key is the artifact name, or `pin:<contractKey>:<consumer>`
+   * for a contract pin; `consumers` maps each consumer repo to its change-branch head after the sync.
+   */
+  artifacts: z
+    .record(
+      z.string(),
+      z.strictObject({
+        providerHead: z.string(),
+        syncedAt: z.string(),
+        consumers: z.record(z.string(), z.string()),
+      }),
+    )
+    .default({}),
+  toolVersions: z.strictObject({ openspec: z.string().optional() }).default({}),
   /** Incremented on every task merge; graph updates record the sequence they cover. */
   mergeSeq: z.int().min(0).default(0),
   /** Highest merge sequence a finished graph update covers. */

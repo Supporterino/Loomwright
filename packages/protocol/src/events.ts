@@ -146,10 +146,13 @@ export const EVENT_TYPES = [
   "task.interrupted",
   "task.waiting",
   "task.removed",
+  "task.amended",
+  "task.rebased",
   "gate.planned",
   "gate.started",
   "gate.finished",
   "gate.report",
+  "gates.refreshed",
   "agent.started",
   "agent.finished",
   "agent.activity",
@@ -157,6 +160,9 @@ export const EVENT_TYPES = [
   "install.started",
   "install.finished",
   "install.failed",
+  "artifact.synced",
+  "artifact.failed",
+  "artifact.drift",
   "question.raised",
   "question.answered",
   "approval.pending",
@@ -201,7 +207,10 @@ export const RunEvent = z.discriminatedUnion("type", [
     }),
   ),
   event("task.queued", z.object({ task: TaskRef, attempt: Attempt.optional(), ...Bounded })),
-  event("task.started", z.object({ task: TaskRef, attempt: Attempt, ...Bounded })),
+  event(
+    "task.started",
+    z.object({ task: TaskRef, attempt: Attempt, base: z.string().optional(), ...Bounded }),
+  ),
   event("task.passed", z.object({ task: TaskRef, attempt: Attempt.optional(), ...Bounded })),
   event(
     "task.failed",
@@ -209,7 +218,13 @@ export const RunEvent = z.discriminatedUnion("type", [
   ),
   event(
     "task.retried",
-    z.object({ task: TaskRef, attempt: Attempt, reason: z.string().optional(), ...Bounded }),
+    z.object({
+      task: TaskRef,
+      attempt: Attempt,
+      reason: z.string().optional(),
+      error: z.string().optional(),
+      ...Bounded,
+    }),
   ),
   event(
     "task.blocked",
@@ -231,6 +246,27 @@ export const RunEvent = z.discriminatedUnion("type", [
   ),
   /** Drops a task the run file no longer keeps, e.g. a review fix routed to `specFindings`. */
   event("task.removed", z.object({ task: TaskRef, reason: z.string().optional(), ...Bounded })),
+  /** `touches` lists only the globs that were added. */
+  event(
+    "task.amended",
+    z.object({
+      task: TaskRef,
+      touches: z.array(z.string()),
+      answer: z.string().optional(),
+      ...Bounded,
+    }),
+  ),
+  event(
+    "task.rebased",
+    z.object({
+      task: TaskRef,
+      from: z.string(),
+      onto: z.string(),
+      outcome: z.enum(["rebased", "reset"]),
+      patch: z.string().optional(),
+      ...Bounded,
+    }),
+  ),
   event(
     "gate.planned",
     z.object({
@@ -278,6 +314,15 @@ export const RunEvent = z.discriminatedUnion("type", [
     }),
   ),
   event(
+    "gates.refreshed",
+    z.object({
+      oldHash: z.string(),
+      newHash: z.string(),
+      changed: z.array(z.string()),
+      ...Bounded,
+    }),
+  ),
+  event(
     "agent.started",
     z.object({
       step: z.string(),
@@ -316,6 +361,39 @@ export const RunEvent = z.discriminatedUnion("type", [
   event("install.started", InstallData),
   event("install.finished", InstallData),
   event("install.failed", InstallData),
+  event(
+    "artifact.synced",
+    z.object({
+      name: z.string(),
+      provider: z.string(),
+      providerHead: z.string(),
+      changed: z.boolean(),
+      consumers: z.array(
+        z.object({
+          repo: z.string(),
+          changed: z.boolean(),
+          commit: z.string().optional(),
+          paths: z.array(z.string()),
+        }),
+      ),
+      ...Bounded,
+    }),
+  ),
+  event(
+    "artifact.failed",
+    z.object({
+      name: z.string(),
+      provider: z.string(),
+      command: z.string(),
+      exitCode: z.int().nullable(),
+      reason: z.string(),
+      ...Bounded,
+    }),
+  ),
+  event(
+    "artifact.drift",
+    z.object({ name: z.string(), repo: z.string(), paths: z.array(z.string()), ...Bounded }),
+  ),
   event("question.raised", QuestionData),
   event("question.answered", QuestionData),
   event("approval.pending", z.object({ specHash: z.string(), changeDir: z.string() })),

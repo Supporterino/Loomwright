@@ -78,6 +78,8 @@ function tasksFrom(snapshot: RunSnapshot): TaskState[] {
     gatesPassed: false,
     installed: false,
     history: [],
+    answers: [],
+    gapRounds: 0,
   }));
 }
 
@@ -133,6 +135,8 @@ function runFrom(snapshot: RunSnapshot): RunState {
     contractResults: {},
     pointersBumped: false,
     pointers: [],
+    artifacts: {},
+    toolVersions: {},
   };
 }
 
