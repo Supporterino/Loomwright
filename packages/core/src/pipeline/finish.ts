@@ -21,6 +21,7 @@ import { profilesFor } from "../profiles/index.ts";
 import type { RunSummary } from "../scheduler/scheduler.ts";
 import { releaseActive } from "../state/active.ts";
 import { type RunState, recordTask, TaskState } from "../state/run.ts";
+import { opencodeGlobRegExp } from "../tasks/glob.ts";
 import { setTaskChecked } from "../tasks/parse.ts";
 import { dropAgentSnapshot } from "../update/snapshot.ts";
 import { summarizeUsage, usageReport } from "../usage/usage.ts";
@@ -135,27 +136,46 @@ export async function review(
         if (codeFindings.length > 0) codeFound = true;
         await p.update(id, (d) => {
           d.handoffs[`review:${name}`] = handoff;
+          const testGlobs = profilesFor(repoLanguages(repo)).flatMap((pr) => [...pr.testGlobs]);
+          const isTest = (f: Finding): boolean =>
+            f.file !== undefined && testGlobs.some((g) => opencodeGlobRegExp(g).test(f.file ?? ""));
+          const tests = codeFindings.filter(isTest);
+          // One task per source finding; all test-file findings share one task.
+          const groups: Finding[][] = [
+            ...codeFindings.filter((f) => !isTest(f)).map((f) => [f]),
+            ...(tests.length > 0 ? [tests] : []),
+          ];
           let n = 0;
-          for (const f of codeFindings) {
+          for (const group of groups) {
             n++;
+            const first = group[0];
+            if (first === undefined) continue;
             // Round-scoped: `addTask` drops duplicates, so a fixed id per round would collide.
             const taskId = `fix-${name}-${round}-${n}`;
+            const batch = group.length > 1;
             if (
               addTask(p, d, {
                 id: taskId,
-                title: findingTaskTitle(f),
+                title: batch
+                  ? `Fix ${group.length} test findings in ${name}`
+                  : findingTaskTitle(first),
                 repo: name,
                 deps: [],
                 touches: ["**"],
                 kind: "review-fix",
                 answers: [],
                 gapRounds: 0,
-                finding: f,
+                finding: first,
               })
             )
               added++;
             mkdirSync(join(p.root, ".factory", "context", id), { recursive: true });
-            writeFileSync(packPath(p.root, id, taskId), findingPack(f));
+            writeFileSync(
+              packPath(p.root, id, taskId),
+              batch
+                ? `These review findings all concern test files; fix them together:\n\n${group.map(findingPack).join("\n\n")}`
+                : findingPack(first),
+            );
           }
           // The implementer cannot edit the spec; these wait for `reword`/`reapprove`.
           d.specFindings.push(...specFindings);
