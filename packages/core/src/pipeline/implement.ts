@@ -1037,7 +1037,12 @@ export class PipelineTaskRunner implements TaskRunner {
     const steps = this.#pendingSync.get(task.id);
     if (steps === undefined) return undefined;
     this.#pendingSync.delete(task.id);
-    return this.#syncSteps(steps);
+    try {
+      return await this.#syncSteps(steps);
+    } catch (err: unknown) {
+      // The merge stands: a locked signer or git failure pauses the run instead of failing the task.
+      return err instanceof Error ? err.message : String(err);
+    }
   }
 
   async #merge(task: TaskState): Promise<MergeResult> {
