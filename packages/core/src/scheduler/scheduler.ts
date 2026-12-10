@@ -1,5 +1,5 @@
 import { CommitTimeoutError, TransientError } from "../errors.ts";
-import { MergeQueue } from "../git/merge-queue.ts";
+import { repoMergeQueue } from "../git/merge-queue.ts";
 import { loadRun, type RunState, recordTask, type TaskState, updateRun } from "../state/run.ts";
 import { dependentsOf } from "../tasks/dag.ts";
 import { touchesOverlap } from "../tasks/glob.ts";
@@ -151,7 +151,7 @@ export function retryTask(draft: RunState, taskId: string, amend?: RetryAmendmen
 export class Scheduler {
   readonly #opts: SchedulerOptions;
   readonly #agents: Semaphore;
-  readonly #merges = new MergeQueue();
+  readonly #merges = repoMergeQueue;
   #afterMergeChain: Promise<void> = Promise.resolve();
   readonly #abort = new AbortController();
   /** Tasks dispatched and not yet settled (pending on a slot, running, or merging). */

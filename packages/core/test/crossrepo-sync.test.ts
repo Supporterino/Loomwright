@@ -7,6 +7,7 @@ import { parseConfigText } from "../src/config/load.ts";
 import type { FactoryConfig } from "../src/config/schema.ts";
 import { artifactSteps, type SyncStep, triggeredSteps } from "../src/crossrepo/steps.ts";
 import { applySync, type StepResult, syncStep } from "../src/crossrepo/sync.ts";
+import { repoMergeQueue } from "../src/git/merge-queue.ts";
 import { newRun, type RunState, TaskState } from "../src/state/run.ts";
 
 const M = "anthropic/claude-sonnet-5-5";
@@ -265,6 +266,62 @@ describe("artifact sync engine", () => {
     });
     expect(result.status).toBe("failed");
     expect(result.status === "failed" && result.output).toContain("matched nothing");
+  });
+});
+
+describe("artifact sync under parallel runs", () => {
+  test("A task merge landing during the sync is rebased over, not failed", async () => {
+    const { root, server, run } = await setup();
+    const config = makeConfig();
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // A consumer task merge in flight: the sync's fast-forward has to wait behind it.
+    const merge = repoMergeQueue.run("server", async () => {
+      await held;
+      writeFileSync(join(server, "task.txt"), "task\n");
+      await fixtureGit(server, "add", "-A");
+      await fixtureGit(server, "commit", "-q", "-m", "feat: task merged");
+    });
+    const sync = syncStep({ root, config, id: ID, step: stepOf(config, "engine-tgz"), run });
+    for (let i = 0; i < 200; i++) {
+      const log = await fixtureGit(
+        server,
+        "log",
+        "-1",
+        "--format=%s",
+        "change/x--artifact-engine-tgz",
+      ).catch(() => "");
+      if (log.startsWith("chore(artifacts)")) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    release();
+    await merge;
+    const result = synced(await sync);
+
+    expect(result.consumers[0]?.changed).toBe(true);
+    expect(await fixtureGit(server, "log", "--format=%s", `change/${ID}`)).toBe(
+      [
+        "chore(artifacts): sync engine-tgz from engine",
+        "feat: task merged",
+        "chore: initial commit",
+      ].join("\n"),
+    );
+    expect(readFileSync(join(server, "task.txt"), "utf8")).toBe("task\n");
+  });
+
+  test("Two syncs of one step started together do not delete each other's worktree", async () => {
+    const { root, server, run } = await setup();
+    const config = makeConfig();
+    const step = stepOf(config, "engine-tgz");
+    const [a, b] = await Promise.all([
+      syncStep({ root, config, id: ID, step, run, force: true }),
+      syncStep({ root, config, id: ID, step, run, force: true }),
+    ]);
+    expect(synced(a).changed).toBe(true);
+    expect(synced(b).changed).toBe(false);
+    expect(readFileSync(join(server, "vendor/engine-1.0.0.tgz"), "utf8")).toBe("v1\n");
   });
 });
 

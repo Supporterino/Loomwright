@@ -127,3 +127,6 @@ export class MergeQueue {
     return next;
   }
 }
+
+/** The process-wide per-repo queue: scheduler task merges and artifact syncs share it. */
+export const repoMergeQueue = new MergeQueue();
