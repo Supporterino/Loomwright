@@ -2,6 +2,12 @@
 
 All notable changes per release. `loomwright update` applies them to an installed workspace (see [docs/cli.md](docs/cli.md#update)).
 
+## 1.5.1
+
+### Patch Changes
+
+- dafe235: Reject a task whose `touches` names a path only the factory or a human may edit (`AGENTS.md`, `.opencode/**`, `factory.config.jsonc`, …) before approval, instead of pausing the change when the implementer is blocked.
+
 ## 1.5.0
 
 ### Minor Changes
