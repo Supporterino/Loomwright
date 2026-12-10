@@ -12,6 +12,8 @@ import { join } from "node:path";
 import { checkApprovalHash } from "../approval/approval.ts";
 import { instructionPaths } from "../config/instructions.ts";
 import { type FactoryConfig, repoLanguages } from "../config/schema.ts";
+import { artifactSteps, type SyncStep, triggeredSteps } from "../crossrepo/steps.ts";
+import { applySync, syncStep } from "../crossrepo/sync.ts";
 import { PreconditionError } from "../errors.ts";
 import type { EventType, TruncationRef } from "../events/protocol.ts";
 import { readEventLines } from "../events/reader.ts";
@@ -24,7 +26,7 @@ import { worktreeFiles } from "../gates/targets.ts";
 import { branchSubmodule } from "../git/branching.ts";
 import { commitTask } from "../git/commit.ts";
 import { abortRebase, mergeTask } from "../git/merge-queue.ts";
-import { changeBranch, currentBranch, ensureClean, refExists } from "../git/repo.ts";
+import { changeBranch, currentBranch, ensureClean, refExists, revParse } from "../git/repo.ts";
 import { addTaskWorktree, taskBranch, worktreePath } from "../git/worktrees.ts";
 import { updateGraph } from "../graph/graph.ts";
 import { GraphUpdater } from "../graph/updater.ts";
@@ -587,6 +589,112 @@ export class PipelineTaskRunner implements TaskRunner {
     return violations.map((v) => `${v.path}: ${v.reason}`);
   }
 
+  /** Branches a consumer repo no task touched, so a sync has a `change/<id>` to commit to. */
+  async #branchConsumers(step: SyncStep): Promise<void> {
+    const missing = step.consumers.filter(
+      (c) => this.p.run(this.id).branches[c.repo] === undefined,
+    );
+    if (missing.length === 0) return;
+    const branches: Record<string, { branch: string; base: string }> = {};
+    for (const { repo: name } of missing) {
+      const repo = this.p.repo(name);
+      if (repo.path === ".") {
+        const base = await gitOk(["rev-parse", "HEAD"], { cwd: this.p.root });
+        branches[name] = { branch: changeBranch(this.id), base };
+      } else {
+        const b = await branchSubmodule(this.p.root, repo, this.id);
+        branches[name] = { branch: b.branch, base: b.base };
+      }
+    }
+    const updated = await this.p.update(this.id, (d) => {
+      Object.assign(d.branches, branches);
+    });
+    this.p.emit("run.branches", { branches: updated.branches });
+  }
+
+  /**
+   * Syncs each step, records it in the run and reports it. Returns the first failure's reason
+   * (the later steps stay stale in the run and are retried by `#ensureArtifacts`).
+   */
+  async #syncSteps(steps: readonly SyncStep[]): Promise<string | undefined> {
+    for (const step of steps) {
+      await this.#branchConsumers(step);
+      const result = await syncStep({
+        root: this.p.root,
+        config: this.p.config,
+        id: this.id,
+        step,
+        run: this.p.run(this.id),
+      });
+      if (result.status === "skipped") continue;
+      if (result.status === "failed") {
+        const reason = `artifact ${result.name} failed: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`;
+        this.p.emit("artifact.failed", {
+          name: result.name,
+          provider: result.provider,
+          command: result.command,
+          exitCode: result.exitCode,
+          reason: result.output === "" ? reason : `${reason}\n${result.output}`,
+        });
+        progressLine(this.p, "always", `  ✗ ${reason}`);
+        return reason;
+      }
+      await this.p.update(this.id, (d) => {
+        applySync(d, result);
+      });
+      this.p.emit("artifact.synced", {
+        name: result.name,
+        provider: result.provider,
+        providerHead: result.providerHead,
+        changed: result.changed,
+        consumers: result.consumers.map(({ repo, changed, commit, paths }) => ({
+          repo,
+          changed,
+          ...(commit === undefined ? {} : { commit }),
+          paths,
+        })),
+      });
+      for (const c of result.consumers) {
+        if (!c.changed) continue;
+        progressLine(
+          this.p,
+          "normal",
+          `  ⇉ artifact ${result.name} → ${c.repo} (${c.paths.join(", ")})`,
+        );
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Before a consumer task starts: a provider change that its artifacts or pins have not
+   * caught up with (the merge-time sync failed, or the run was resumed) is synced now. A
+   * failure is transient, so no retry budget is spent and repeats pause the change.
+   */
+  async #ensureArtifacts(repoName: string): Promise<string | undefined> {
+    const stale: SyncStep[] = [];
+    for (const step of artifactSteps(this.p.config)) {
+      if (!step.consumers.some((c) => c.repo === repoName)) continue;
+      const providerDir = this.p.repoDir(this.p.repo(step.provider));
+      const branch = changeBranch(this.id);
+      const run = this.p.run(this.id);
+      if (!(await refExists(providerDir, `refs/heads/${branch}`))) continue;
+      const head = await revParse(providerDir, `refs/heads/${branch}`);
+      const synced = run.artifacts[step.key]?.providerHead;
+      if (synced === head) continue;
+      // Without a sync yet, everything the provider did on this change counts.
+      const from = synced ?? run.branches[step.provider]?.base;
+      if (from === undefined) continue;
+      const changed = (
+        await gitOk(["diff", "--name-only", `${from}..${branch}`], { cwd: providerDir })
+      )
+        .split("\n")
+        .filter((l) => l !== "");
+      if (triggeredSteps([step], step.provider, changed).length > 0) stale.push(step);
+    }
+    return this.#syncSteps(stale);
+  }
+
   async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
     // ADR-0007: the graph this task queries must already contain its dependencies' merges.
     const run = this.p.run(this.id);
@@ -595,6 +703,9 @@ export class PipelineTaskRunner implements TaskRunner {
       ...task.deps.map((d) => run.tasks.find((t) => t.id === d)?.mergeSeq ?? 0),
     );
     await this.graph.waitFor(needed);
+    // Before the worktree exists, so it starts from a branch that has the vendored files.
+    const stale = await this.#ensureArtifacts(task.repo);
+    if (stale !== undefined) return { status: "transient", reason: stale };
     const { dir } = await this.#workdir(task);
     if (this.#serial) await this.#claimCheckout(task, dir);
     else if (!task.installed) {
@@ -714,7 +825,31 @@ export class PipelineTaskRunner implements TaskRunner {
     return { status: "passed", ...(commit ? { commit } : {}) };
   }
 
+  /** Merges the task, then syncs the artifacts and pins its merge triggered (it stays merged on failure). */
   async merge(task: TaskState): Promise<MergeResult> {
+    const repoDir = this.p.repoDir(this.p.repo(task.repo));
+    const branch = changeBranch(this.id);
+    const before = (await refExists(repoDir, `refs/heads/${branch}`))
+      ? await revParse(repoDir, `refs/heads/${branch}`)
+      : undefined;
+    const result = await this.#merge(task);
+    if (result.status !== "merged") return result;
+    // Serial tasks commit straight onto the branch, so the task's own commit is the change.
+    const range =
+      this.#serial && task.commit !== undefined
+        ? [`${task.commit}^`, task.commit]
+        : before === undefined
+          ? undefined
+          : [before, await revParse(repoDir, `refs/heads/${branch}`)];
+    if (range === undefined || range[0] === range[1]) return result;
+    const diff = await git(["diff", "--name-only", ...range], { cwd: repoDir });
+    const changed = diff.stdout.split("\n").filter((l) => l !== "");
+    const steps = triggeredSteps(artifactSteps(this.p.config), task.repo, changed);
+    if (steps.length > 0) await this.#syncSteps(steps);
+    return result;
+  }
+
+  async #merge(task: TaskState): Promise<MergeResult> {
     const repo = this.p.repo(task.repo);
     const repoDir = this.p.repoDir(repo);
     if (this.#serial) {
