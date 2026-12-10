@@ -5,7 +5,7 @@ import type { FactoryConfig, RepoConfig } from "../config/schema.ts";
 import { CommitTimeoutError, PreconditionError } from "../errors.ts";
 import { git, gitOk } from "../exec.ts";
 import { baseBranch, reposFor, targetRef } from "../git/change-repos.ts";
-import { commitPaths } from "../git/commit.ts";
+import { commitPaths, describeCommitTimeout } from "../git/commit.ts";
 import {
   changeBranch,
   currentBranch,
@@ -14,7 +14,7 @@ import {
   refExists,
   revParse,
 } from "../git/repo.ts";
-import { setCommitSigning } from "../git/signing.ts";
+import { commitTimeoutMs, setCommitSigning } from "../git/signing.ts";
 import { driverAlive, readActive, releaseActive } from "../state/active.ts";
 import { factoryDir } from "../state/files.ts";
 import { loadRun } from "../state/run.ts";
@@ -104,7 +104,10 @@ async function mergeBranch(
   const merged = await git(["merge", "--no-edit", "--no-verify", "-m", subject, source], {
     cwd: dir,
     env: { GIT_EDITOR: "true", GIT_MERGE_AUTOEDIT: "no" },
+    timeoutMs: commitTimeoutMs(),
   });
+  // A hanging signer is not a conflict: report it as a commit timeout and clear the stale lock.
+  if (merged.timedOut) throw await describeCommitTimeout(dir);
   if (merged.code !== 0) {
     const files = await rejectionFiles(dir);
     await git(["merge", "--abort"], { cwd: dir });
