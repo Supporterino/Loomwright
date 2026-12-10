@@ -143,7 +143,7 @@ function requireRun(root: string, id: string): RunState {
   return run;
 }
 
-function report(out: (line: string) => void, outcome: RunOutcome): void {
+export function report(out: (line: string) => void, outcome: RunOutcome): void {
   out(`${outcome.id}: ${outcome.phase}${outcome.detail ? ` — ${outcome.detail}` : ""}`);
   if (outcome.phase === "done") {
     out(`review the diff first: \`loomwright diff ${outcome.id}\``);
@@ -224,12 +224,16 @@ async function withPipeline<T>(
       process.off("SIGINT", onSignal);
       process.off("SIGTERM", onSignal);
     }
-    await runtime.close();
-    const active = readOrCorrupt(() => readActive(root)).value;
-    // A second command in this process must not release a change it did not drive.
-    const driven = p.runId ?? changeId;
-    if (active?.pid === process.pid && active.changeId === driven)
-      await releaseDriver(root, driven);
+    try {
+      await runtime.close();
+    } finally {
+      // A close that throws must not leave this pid holding the driver lock for the next command.
+      const active = readOrCorrupt(() => readActive(root)).value;
+      // A second command in this process must not release a change it did not drive.
+      const driven = p.runId ?? changeId;
+      if (active?.pid === process.pid && active.changeId === driven)
+        await releaseDriver(root, driven);
+    }
   }
 }
 

@@ -76,9 +76,13 @@ export async function withPipeline<T>(
     p.progress.stop();
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
-    await runtime.close();
-    const active = readOrCorrupt(() => readActive(root)).value;
-    if (active?.pid === process.pid) await releaseDriver(root, active.changeId);
+    try {
+      await runtime.close();
+    } finally {
+      // A close that throws must not leave this pid holding the driver lock for the next command.
+      const active = readOrCorrupt(() => readActive(root)).value;
+      if (active?.pid === process.pid) await releaseDriver(root, active.changeId);
+    }
   }
 }
 
