@@ -45,7 +45,8 @@ import {
   type TaskRunner,
 } from "../scheduler/scheduler.ts";
 import { claimActive, enqueue, removeFromQueue } from "../state/active.ts";
-import { loadRun, recordTask, type TaskState } from "../state/run.ts";
+import { loadRun, recordTask, TaskState } from "../state/run.ts";
+import { opencodeGlobRegExp } from "../tasks/glob.ts";
 import { agentForTask } from "../tasks/routing.ts";
 import { type GateSnapshot, loadGateSnapshot, snapshotDefinitions } from "../update/snapshot.ts";
 import { loadUsage } from "../usage/usage.ts";
@@ -55,7 +56,14 @@ import { verifyApproval } from "./approve.ts";
 import type { Pipeline } from "./context.ts";
 import { installFor } from "./install.ts";
 import type { TaskCounts } from "./progress.ts";
-import { conflictPrompt, packsPrompt, taskPrompt, testerPrompt } from "./prompts.ts";
+import {
+  conflictPrompt,
+  findingPack,
+  findingTaskTitle,
+  packsPrompt,
+  taskPrompt,
+  testerPrompt,
+} from "./prompts.ts";
 
 const taskRef = (task: TaskState): { id: string; repo: string; title: string } => ({
   id: task.id,
@@ -783,6 +791,75 @@ export class PipelineTaskRunner implements TaskRunner {
     );
   }
 
+  /**
+   * Must/should findings of a test task about non-test files are implementation gaps: each
+   * becomes a `fix-<repo>-gap-<k>` task the test task waits for (at most 2 rounds).
+   */
+  async #testGaps(
+    task: TaskState,
+    findings: readonly Finding[],
+  ): Promise<AttemptResult | undefined> {
+    const globs = profilesFor(repoLanguages(this.p.repo(task.repo))).flatMap((pr) => [
+      ...pr.testGlobs,
+    ]);
+    const gaps = findings.filter(
+      (f) =>
+        f.severity !== "nice" &&
+        f.file !== undefined &&
+        !globs.some((g) => f.file !== undefined && opencodeGlobRegExp(g).test(f.file)),
+    );
+    if (gaps.length === 0) return undefined;
+    if (task.gapRounds >= 2) {
+      const list = gaps
+        .map((f) => `${f.file}${f.line ? `:${f.line}` : ""} ${f.problem.split("\n")[0]}`)
+        .join("; ");
+      return {
+        status: "blocked",
+        reason: `implementation gaps remain after 2 fix rounds: ${list}`,
+      };
+    }
+    const prefix = `fix-${task.repo}-gap-`;
+    const added: { id: string; finding: Finding }[] = [];
+    await this.p.update(this.id, (d) => {
+      let k = Math.max(
+        0,
+        ...d.tasks.map((t) => (t.id.startsWith(prefix) ? Number(t.id.slice(prefix.length)) : 0)),
+      );
+      const self = d.tasks.find((t) => t.id === task.id);
+      if (self === undefined) return;
+      for (const finding of gaps) {
+        const state = TaskState.parse({
+          id: `${prefix}${++k}`,
+          title: findingTaskTitle(finding),
+          repo: task.repo,
+          deps: [],
+          touches: ["**"],
+          kind: "review-fix",
+          finding,
+          status: "pending",
+        });
+        recordTask(state, "added", "review-fix");
+        d.tasks.push(state);
+        self.deps.push(state.id);
+        added.push({ id: state.id, finding });
+      }
+      self.gapRounds += 1;
+    });
+    for (const { id, finding } of added) {
+      const file = packPath(this.p.root, this.id, id);
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, findingPack(finding));
+      this.p.emit("task.queued", {
+        task: { id, repo: task.repo, title: findingTaskTitle(finding) },
+        attempt: 1,
+      });
+    }
+    return {
+      status: "requeued",
+      reason: `implementation gaps: ${added.map((a) => a.id).join(", ")}`,
+    };
+  }
+
   async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
     const begun = await this.#begin(task, ctx);
     if ("transient" in begun) return { status: "transient", reason: begun.transient };
@@ -850,6 +927,10 @@ export class PipelineTaskRunner implements TaskRunner {
     }
     if (res.outcome === "interrupted") return { status: "error", reason: "session interrupted" };
     if (res.handoff === undefined) return { status: "error", reason: res.problem ?? "no handoff" };
+    if (task.kind === "test") {
+      const gap = await this.#testGaps(task, res.handoff.findings ?? []);
+      if (gap !== undefined) return gap;
+    }
     if (res.handoff.status === "blocked") {
       const why =
         [...res.handoff.openQuestions, ...res.handoff.risks].join("; ") || "agent reported blocked";
