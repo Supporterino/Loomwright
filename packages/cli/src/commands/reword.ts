@@ -69,6 +69,11 @@ const REAPPROVE_OPTIONS = {
     default: false,
     description: "Continue the change after re-approving",
   },
+  "allow-plan-change": {
+    type: "boolean",
+    default: false,
+    description: "Re-plan the unmerged tasks from tasks.md; merged tasks must stay unchanged",
+  },
   ...PROGRESS_OPTIONS,
 } satisfies CommandOptions;
 
@@ -140,16 +145,19 @@ export const reapproveCommand: Command = {
   summary: "Accept a spec edit after approval and re-stamp the approval hash",
   options: REAPPROVE_OPTIONS,
   positionals: [{ name: "change-id", complete: "change" }],
-  help: `Usage: loomwright reapprove <change-id> [--dry-run] [--resume] [--verbose|--quiet]
+  help: `Usage: loomwright reapprove <change-id> [--dry-run] [--resume] [--allow-plan-change] [--verbose|--quiet]
 
 Validates the change's current spec, commits it on \`change/<id>\` as \`docs(spec): reword <id>\`
 and records a new approval (new spec commit and hash, same approver). The run's tasks and their
-progress are kept, so the approved task plan (ids, deps, touches) cannot change; start a new
-change for a new plan. Use this after editing the spec by hand; use \`reword\` to let the
+progress are kept, so the approved task plan (ids, deps, touches) cannot change unless you pass
+\`--allow-plan-change\`; otherwise start a new change for a new plan. Use this after editing the spec by hand; use \`reword\` to let the
 architect apply review findings. Continue with \`loomwright resume <id>\`.
 
   --dry-run    Validate and show the diff without committing or re-stamping
   --resume     Continue the change in this command after re-approving (like \`resume\`)
+  --allow-plan-change
+               Replace the unmerged tasks with those in tasks.md and branch repos it adds;
+               merged tasks must stay in tasks.md with the same repo
   --verbose    Also print one line per agent tool call
   --quiet      Only phase banners and the result`,
   async run(args, io) {
@@ -159,7 +167,10 @@ architect apply review findings. Continue with \`loomwright resume <id>\`.
     if (values.resume === true && values["dry-run"] === true)
       throw new UsageError("reapprove: --resume cannot be combined with --dry-run");
     return withPipeline(io, id, { verbosity }, async (p) => {
-      await reapprove(p, id, values["dry-run"] === true ? { dryRun: true } : {});
+      await reapprove(p, id, {
+        ...(values["dry-run"] === true ? { dryRun: true } : {}),
+        ...(values["allow-plan-change"] === true ? { allowPlanChange: true } : {}),
+      });
       if (values.resume !== true) return ExitCode.Ok;
       // Same process, same driver lock: no second command has to win a race against this exit.
       const outcome = await drive(p, id);
