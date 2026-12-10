@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { CommitTimeoutError, ExecError } from "../errors.ts";
 import { git, gitOk } from "../exec.ts";
 import { commitTimeoutMs, SIGNING_KEYS } from "./signing.ts";
@@ -104,7 +104,13 @@ export async function describeCommitTimeout(dir: string): Promise<CommitTimeoutE
     settings[key] = res.code === 0 ? res.stdout.trim() : "(unset)";
   }
   rmSync(await gitPath(dir, "index.lock"), { force: true });
-  return new CommitTimeoutError(basename(dir), settings);
+  return new CommitTimeoutError(repoLabel(dir), settings);
+}
+
+/** The repo name: for a task worktree `.factory/worktrees/<id>/<repo>/<task>` the parent folder. */
+function repoLabel(dir: string): string {
+  const inTaskWorktree = dir.includes(`${sep}.factory${sep}worktrees${sep}`);
+  return basename(inTaskWorktree ? dirname(dir) : dir);
 }
 
 /** Runs `git commit`; a timeout (a hanging signer) becomes a `CommitTimeoutError`. */
