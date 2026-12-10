@@ -290,6 +290,9 @@ export class OpencodeRuntime implements AgentRuntime {
   /** `assistantMessageID\0toolID` → tool name: `session.tool.called` does not repeat it. */
   readonly #toolNames = new Map<string, string>();
 
+  /** The server start in flight, shared by concurrent `start()` callers. */
+  #starting: Promise<void> | undefined;
+
   constructor(opts: OpencodeRuntimeOptions) {
     this.#opts = opts;
   }
@@ -375,7 +378,19 @@ export class OpencodeRuntime implements AgentRuntime {
 
   /** Starts the server, or starts a new one if the previous one died (audit P5). */
   async start(): Promise<void> {
+    if (this.#starting) return this.#starting;
     if (this.#alive()) return;
+    // One shared start: concurrent callers await it instead of each spawning a server.
+    const starting = this.#startServer();
+    this.#starting = starting;
+    try {
+      await starting;
+    } finally {
+      if (this.#starting === starting) this.#starting = undefined;
+    }
+  }
+
+  async #startServer(): Promise<void> {
     if (this.#proc !== undefined) {
       this.#events.abort();
       this.#events = new AbortController();
