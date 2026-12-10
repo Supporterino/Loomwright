@@ -126,11 +126,16 @@ export function findCycle(
   return undefined;
 }
 
-/** Every task that depends on `id`, directly or transitively. */
 export interface ContractRef {
   readonly provider: string;
   readonly path: string;
   readonly consumers: readonly string[];
+  /** Per consumer repo: where it keeps the contract copy (`to`) and what reads it (`reads`). */
+  readonly pin?:
+    | Readonly<
+        Record<string, { readonly to: string; readonly reads?: readonly string[] | undefined }>
+      >
+    | undefined;
 }
 
 /**
@@ -165,6 +170,15 @@ export function contractOrderIssues(
     );
     if (changing.length === 0) continue;
     for (const t of tasks.filter((x) => c.consumers.includes(x.repo))) {
+      const pin = c.pin?.[t.repo];
+      if (pin !== undefined) {
+        // A pinned consumer only waits when the task touches the pinned copy or its readers.
+        const globs = [pin.to, ...(pin.reads ?? [])];
+        const relevant = t.touches.some((g) =>
+          globs.some((p) => globsOverlap(g, p) || matchGlob(g, p) || matchGlob(p, g)),
+        );
+        if (!relevant) continue;
+      }
       const before = ancestors(t.id);
       const missing = changing.filter((x) => !before.has(x.id)).map((x) => x.id);
       if (missing.length > 0)
@@ -177,6 +191,7 @@ export function contractOrderIssues(
   return issues;
 }
 
+/** Every task that depends on `id`, directly or transitively. */
 export function dependentsOf(
   tasks: readonly { id: string; deps: readonly string[] }[],
   id: string,
