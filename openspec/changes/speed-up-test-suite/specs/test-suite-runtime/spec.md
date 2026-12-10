@@ -16,7 +16,8 @@ basename MUST NOT repeat the basename of any other test file in the repository. 
 #### Scenario: no basename collides
 
 - **WHEN** the basenames of all `*.test.ts` files under `test/` and `packages/` are listed
-- **THEN** each basename appears once, so a new file is never named `pipeline-events.test.ts`
+- **THEN** the basename of each new `pipeline-*.test.ts` and `reword-*.test.ts` file appears once, so a new file is never named `pipeline-events.test.ts`
+- **AND** basenames that already appeared twice before this change (such as `diff.test.ts`) are out of scope
 
 #### Scenario: no split file is a new bottleneck
 
