@@ -15,6 +15,7 @@ const EVENTS_OPTIONS = {
     description: "Keep printing new events until Ctrl-C",
   },
   from: { type: "string", description: "Start at this sequence number (default 1)" },
+  task: { type: "string", complete: "task", description: "Only events that name this task" },
   json: {
     type: "boolean",
     default: false,
@@ -32,6 +33,22 @@ function fromSeq(value: string | undefined): number {
   return seq;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+// `step` counts: gate.* payloads name their task only through it.
+function namesTask(data: unknown, id: string): boolean {
+  if (!isRecord(data)) return false;
+  const { task, step, tasks } = data;
+  return (
+    task === id ||
+    (isRecord(task) && task.id === id) ||
+    step === id ||
+    (Array.isArray(tasks) && tasks.some((t: unknown) => t === id || (isRecord(t) && t.id === id)))
+  );
+}
+
 async function root(io: Io): Promise<string> {
   const found = await findWorkspaceRoot(io.cwd);
   if (found === undefined) throw new PreconditionError("not inside a git repository");
@@ -43,7 +60,7 @@ export const eventsCommand: Command = {
   summary: "Print a change's event stream as JSONL",
   options: EVENTS_OPTIONS,
   positionals: [{ name: "change-id", complete: "change" }],
-  help: `Usage: loomwright events <change-id> [--follow] [--from <n>] [--json]
+  help: `Usage: loomwright events <change-id> [--follow] [--from <n>] [--task <id>] [--json]
 
 Prints a change's stored event stream as JSONL, one stored line per line and unchanged.
 The default output is already the canonical JSONL; \`--json\` only makes that explicit.
@@ -51,6 +68,7 @@ Corrupt lines are reported on stderr and do not stop the rest of the stream.
 
   --follow           Keep printing new events until Ctrl-C
   --from <n>         Start at this sequence number (inclusive, default 1)
+  --task <id>        Only events that name this task (task, tasks or gate step)
   --json             Explicit form of the same JSONL output
 
 Exit codes: 0 ok, 2 invalid --from, 4 unknown change.`,
@@ -80,6 +98,9 @@ Exit codes: 0 ok, 2 invalid --from, 4 unknown change.`,
       })) {
         if (item.reason !== undefined)
           io.err(`warning: .factory/events/${id}.jsonl appended line skipped (${item.reason})`);
+        if (values.task !== undefined) {
+          if (item.event === undefined || !namesTask(item.event.data, values.task)) continue;
+        }
         io.out(item.line);
       }
     } finally {
