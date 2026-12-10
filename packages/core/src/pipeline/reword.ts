@@ -28,6 +28,7 @@ import { auditChanges, type SessionContext } from "../policy/scope.ts";
 import { type ActiveLock, claimActive } from "../state/active.ts";
 import { loadRun, now, type RunState } from "../state/run.ts";
 import { type ParsedTask, parseTasks } from "../tasks/parse.ts";
+import { checkTool } from "../tools.ts";
 import { capText } from "../util/cap.ts";
 import type { AgentResult, Pipeline } from "./context.ts";
 import { specDir } from "./design.ts";
@@ -334,6 +335,12 @@ export async function reapprove(
   const { run, dir } = await assertRewordable(p, id);
   const prior = readApproval(p.root, id);
   if (prior === undefined) throw new PreconditionError(`${id} is not approved`);
+  // Before validation, so the warning shows even when validation fails.
+  const approvedWith = run.toolVersions.openspec;
+  const openspec = await checkTool("openspec", p.root);
+  if (approvedWith !== undefined && openspec.ok && openspec.version !== approvedWith) {
+    p.out(`⚠ OpenSpec changed from ${approvedWith} to ${openspec.version} since approval`);
+  }
   await validate(p, dir, id);
   const approved = await approvedDag(dir, id, prior.specCommit);
   if (approved !== undefined && approved !== dagSignature(dag(dir, id))) {

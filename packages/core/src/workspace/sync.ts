@@ -18,6 +18,7 @@ import { executeSync, type PlannedChange, planSync, type SyncAction } from "../m
 import { opencodeRequirement } from "../opencode-features.ts";
 import { OPENSPEC_TOOLS_TEMPLATE } from "../openspec/cli.ts";
 import { type ManagedFile, renderWorkspace } from "../render/workspace.ts";
+import { checkTool } from "../tools.ts";
 import { OPENCODE, PONYTAIL } from "../versions.ts";
 
 /**
@@ -127,6 +128,7 @@ export async function syncWorkspace(
   const { merged, conflicts } = executed;
   const managed = { ...carriedTools(previous, options), ...executed.managed };
   const ponytail = config.addons.ponytail;
+  const openspec = await checkTool("openspec", root);
   const lock = buildLock(
     managed,
     ponytail.enabled
@@ -140,6 +142,7 @@ export async function syncWorkspace(
       : {},
     // The lock records what the config requires, not what is installed (design D3).
     opencodeRequirement(config)?.min ?? OPENCODE.min,
+    openspec.ok ? openspec.version : undefined,
   );
   writeFileSync(join(root, LOCK_FILE), serializeLock(lock));
 

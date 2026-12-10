@@ -312,7 +312,9 @@
           "worktree": "<root>/.factory/worktrees/add-health/backend/test-backend"
         }
       ],
-      "toolVersions": {},
+      "toolVersions": {
+        "openspec": "1.14.3"
+      },
       "updatedAt": "<ts>",
       "usage": {
         "byAgent": {

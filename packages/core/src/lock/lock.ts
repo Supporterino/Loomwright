@@ -34,7 +34,13 @@ export const Lock = z.strictObject({
   lockVersion: z.literal(LOCK_VERSION),
   factoryVersion: z.string(),
   configSchemaVersion: z.int(),
-  tools: z.strictObject({ git: ToolPin, opencode: ToolPin, openspec: ToolPin, graphify: ToolPin }),
+  tools: z.strictObject({
+    git: ToolPin,
+    opencode: ToolPin,
+    // Additive (no LOCK_VERSION bump): the OpenSpec version that was installed at init/update.
+    openspec: ToolPin.extend({ installed: z.string().optional() }),
+    graphify: ToolPin,
+  }),
   graph: z.strictObject({ schemaVersion: z.int() }),
   /** Pinned add-ons with their verified content hash (§10). */
   addons: z
@@ -56,6 +62,7 @@ export function buildLock(
   managed: Readonly<Record<string, LockEntry>>,
   addons: Lock["addons"] = {},
   opencodeMin: string = OPENCODE.min,
+  openspecInstalled?: string,
 ): Lock {
   const sorted = Object.fromEntries(Object.entries(managed).sort(([a], [b]) => a.localeCompare(b)));
   return {
@@ -65,7 +72,12 @@ export function buildLock(
     tools: {
       git: { min: GIT.min, tested: GIT.tested },
       opencode: { min: opencodeMin, maxExclusive: OPENCODE.maxExclusive, tested: OPENCODE.tested },
-      openspec: { min: OPENSPEC.min, maxExclusive: OPENSPEC.maxExclusive, tested: OPENSPEC.tested },
+      openspec: {
+        min: OPENSPEC.min,
+        maxExclusive: OPENSPEC.maxExclusive,
+        tested: OPENSPEC.tested,
+        ...(openspecInstalled === undefined ? {} : { installed: openspecInstalled }),
+      },
       graphify: { min: GRAPHIFY.min, maxExclusive: GRAPHIFY.maxExclusive, tested: GRAPHIFY.tested },
     },
     graph: { schemaVersion: GRAPHIFY.graphSchemaVersion },

@@ -217,6 +217,15 @@ async function checkToolsAndLock(
       continue;
     }
     const pin = lock?.tools[t.tool];
+    const installed = lock?.tools.openspec.installed;
+    if (t.tool === "openspec" && installed !== undefined && installed !== t.version) {
+      c.add(
+        "warn",
+        "openspec version",
+        `${t.version} is installed; the lock records ${installed}`,
+        "loomwright update",
+      );
+    }
     const outsideLock =
       pin !== undefined &&
       (compareVersions(t.version, pin.min) < 0 ||
