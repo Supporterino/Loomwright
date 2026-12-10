@@ -110,4 +110,24 @@ describe("rebaseTaskWorktree", () => {
     expect(readFileSync(join(wt, SUM), "utf8")).toBe("export const fixed = 2;\n");
     expect(await fixtureGit(wt, "stash", "list")).toBe("");
   });
+
+  test("parallel rebases of sibling worktrees never mix up each other's stashed work", async () => {
+    const other = (await addTaskWorktree(fx.root, fx.root, "app", ID, "1.2")).path;
+    const otherPatch = join(fx.base, "stale", "1.2-2.patch");
+    writeFileSync(join(wt, "a.txt"), "work of 1.1\n");
+    writeFileSync(join(other, "b.txt"), "work of 1.2\n");
+    await commitOnChange({ "fix.txt": "fix\n" });
+
+    const [a, b] = await Promise.all([
+      run(),
+      rebaseTaskWorktree({ worktree: other, id: ID, patchFile: otherPatch }),
+    ]);
+
+    expect([a.outcome, b.outcome]).toEqual(["rebased", "rebased"]);
+    expect(readFileSync(join(wt, "a.txt"), "utf8")).toBe("work of 1.1\n");
+    expect(existsSync(join(wt, "b.txt"))).toBe(false);
+    expect(readFileSync(join(other, "b.txt"), "utf8")).toBe("work of 1.2\n");
+    expect(existsSync(join(other, "a.txt"))).toBe(false);
+    expect(await fixtureGit(wt, "stash", "list")).toBe("");
+  });
 });
