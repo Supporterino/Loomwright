@@ -115,6 +115,26 @@ describe("validateDag", () => {
     ]);
   });
 
+  test("rejects touches on paths only the factory or a human may edit", () => {
+    const text = `- [ ] 1.1 Document a variable
+  - repo: backend
+  - deps: none
+  - touches: docs/decisions/0001-x.md, AGENTS.md, pkg/AGENTS.md, .opencode/**, factory.config.jsonc
+- [ ] 1.2 Docs only
+  - repo: backend
+  - deps: none
+  - touches: **/*.md, docs/**
+`;
+    const { tasks, issues } = validateDag(parseTasks(text).tasks, ["backend"]);
+    expect(issues.map((i) => `${i.task ?? "-"}: ${i.message}`)).toEqual(
+      ["AGENTS.md", "pkg/AGENTS.md", ".opencode/**", "factory.config.jsonc"].map(
+        (g) =>
+          `1.1: touches glob "${g}" is managed by the factory: no agent may edit it, so leave that edit to a human`,
+      ),
+    );
+    expect(tasks.map((t) => t.id)).toEqual(["1.2"]);
+  });
+
   test("consumers depend on the tasks that change their contract (audit G9)", () => {
     const tasks = [
       { id: "1.1", title: "API", repo: "backend", deps: [], touches: ["api/openapi.yaml"] },
