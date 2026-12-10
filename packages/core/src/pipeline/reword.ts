@@ -316,7 +316,9 @@ async function validate(p: Pipeline, dir: string, id: string): Promise<void> {
     id,
     p.codeRepos().map((r) => r.name),
     p.config.contracts,
+    { nonBlockingWarnings: p.config.openspec.nonBlockingWarnings },
   );
+  for (const w of check.warnings) p.out(`⚠ openspec warning (non-blocking): ${w}`);
   if (check.issues.length > 0) throw new PreconditionError(`${id} does not validate`, check.issues);
 }
 
@@ -500,6 +502,7 @@ export async function reword(
           id,
           p.codeRepos().map((r) => r.name),
           p.config.contracts,
+          { nonBlockingWarnings: p.config.openspec.nonBlockingWarnings },
         );
         return issues.length === 0 ? undefined : rewordRepairPrompt(issues);
       },

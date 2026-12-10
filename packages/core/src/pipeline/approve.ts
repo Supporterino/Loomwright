@@ -37,7 +37,9 @@ export async function approve(p: Pipeline, id: string): Promise<Approval> {
     id,
     p.codeRepos().map((r) => r.name),
     p.config.contracts,
+    { nonBlockingWarnings: p.config.openspec.nonBlockingWarnings },
   );
+  for (const w of check.warnings) p.out(`⚠ openspec warning (non-blocking): ${w}`);
   if (check.issues.length > 0) throw new PreconditionError(`${id} does not validate`, check.issues);
 
   const approver = (await git(["config", "user.email"], { cwd: p.root })).stdout.trim();
