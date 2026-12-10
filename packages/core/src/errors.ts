@@ -52,3 +52,22 @@ export class TransientError extends Error {
     this.name = "TransientError";
   }
 }
+
+/**
+ * A factory commit (task, merge or rebase) timed out, usually on a locked signer. Not a task
+ * failure: the task stays pending with its gates kept and the run pauses.
+ */
+export class CommitTimeoutError extends FactoryError {
+  constructor(
+    readonly repo: string,
+    readonly settings: Readonly<Record<string, string>>,
+  ) {
+    const shown = Object.entries(settings)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+    super(
+      `commit signing timed out in ${repo} (${shown}); unlock the signer or set "commits": { "sign": false }, then resume`,
+      ExitCode.Paused,
+    );
+  }
+}

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { ExecError } from "./errors.ts";
+import { signingArgs } from "./git/signing.ts";
 
 /**
  * The single place where the factory starts child processes. Node APIs only, so the
@@ -117,9 +118,15 @@ export async function execOk(command: readonly string[], options: ExecOptions): 
 
 /** Runs git with a non-interactive env. */
 export function git(args: readonly string[], options: ExecOptions): Promise<ExecResult> {
-  return exec(["git", ...args], { ...options, env: { ...GIT_ENV, ...options.env } });
+  return exec(["git", ...signingArgs(), ...args], {
+    ...options,
+    env: { ...GIT_ENV, ...options.env },
+  });
 }
 
 export function gitOk(args: readonly string[], options: ExecOptions): Promise<string> {
-  return execOk(["git", ...args], { ...options, env: { ...GIT_ENV, ...options.env } });
+  return execOk(["git", ...signingArgs(), ...args], {
+    ...options,
+    env: { ...GIT_ENV, ...options.env },
+  });
 }

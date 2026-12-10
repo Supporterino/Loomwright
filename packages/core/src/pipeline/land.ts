@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { maybeExport } from "../artifacts/export.ts";
 import type { FactoryConfig, RepoConfig } from "../config/schema.ts";
-import { PreconditionError } from "../errors.ts";
+import { CommitTimeoutError, PreconditionError } from "../errors.ts";
 import { git, gitOk } from "../exec.ts";
 import { baseBranch, reposFor, targetRef } from "../git/change-repos.ts";
 import { commitPaths } from "../git/commit.ts";
@@ -14,6 +14,7 @@ import {
   refExists,
   revParse,
 } from "../git/repo.ts";
+import { setCommitSigning } from "../git/signing.ts";
 import { driverAlive, readActive, releaseActive } from "../state/active.ts";
 import { factoryDir } from "../state/files.ts";
 import { loadRun } from "../state/run.ts";
@@ -298,6 +299,22 @@ export async function landChange(
   config: FactoryConfig,
   id: string,
   options: LandOptions = {},
+): Promise<LandOutcome> {
+  setCommitSigning(config.commits.sign);
+  try {
+    return await landChangeUnsigned(root, config, id, options);
+  } catch (err: unknown) {
+    if (err instanceof CommitTimeoutError)
+      throw new PreconditionError(err.message, ["land is safe to retry once the signer works"]);
+    throw err;
+  }
+}
+
+async function landChangeUnsigned(
+  root: string,
+  config: FactoryConfig,
+  id: string,
+  options: LandOptions,
 ): Promise<LandOutcome> {
   const dryRun = options.dryRun === true;
   const run = loadRun(root, id);

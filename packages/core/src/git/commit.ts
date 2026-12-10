@@ -1,6 +1,8 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { CommitTimeoutError, ExecError } from "../errors.ts";
 import { git, gitOk } from "../exec.ts";
+import { commitTimeoutMs, SIGNING_KEYS } from "./signing.ts";
 
 /**
  * Commits made by the CLI. Messages are Conventional Commits with trailers that `repoint`
@@ -58,6 +60,63 @@ function message(subject: string, trailers: Trailers): string[] {
   return block.length > 0 ? ["-m", subject, "-m", block.join("\n")] : ["-m", subject];
 }
 
+const PENDING_MARKER = "loomwright-pending-commit";
+
+async function gitPath(dir: string, name: string): Promise<string> {
+  return resolve(dir, await gitOk(["rev-parse", "--git-path", name], { cwd: dir }));
+}
+
+export interface PendingCommit {
+  readonly subject: string;
+  readonly trailers: Trailers;
+}
+
+/** The commit a timed-out `commitAll` left to replay, or undefined. */
+export async function readPendingCommit(dir: string): Promise<PendingCommit | undefined> {
+  const file = await gitPath(dir, PENDING_MARKER);
+  if (!existsSync(file)) return undefined;
+  try {
+    const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof raw === "object" && raw !== null && "subject" in raw && "trailers" in raw) {
+      const { subject, trailers } = raw;
+      if (typeof subject === "string" && typeof trailers === "object" && trailers !== null)
+        return {
+          subject,
+          trailers: Object.fromEntries(Object.entries(trailers).map(([k, v]) => [k, String(v)])),
+        };
+    }
+  } catch {
+    // A corrupt marker is dropped; the staged work is committed by the caller's next attempt.
+  }
+  rmSync(file, { force: true });
+  return undefined;
+}
+
+export async function clearPendingCommit(dir: string): Promise<void> {
+  rmSync(await gitPath(dir, PENDING_MARKER), { force: true });
+}
+
+/** Reads the effective signing settings and clears the lock a killed `git` left behind. */
+export async function describeCommitTimeout(dir: string): Promise<CommitTimeoutError> {
+  const settings: Record<string, string> = {};
+  for (const key of SIGNING_KEYS) {
+    const res = await git(["config", "--get", key], { cwd: dir });
+    settings[key] = res.code === 0 ? res.stdout.trim() : "(unset)";
+  }
+  rmSync(await gitPath(dir, "index.lock"), { force: true });
+  return new CommitTimeoutError(basename(dir), settings);
+}
+
+/** Runs `git commit`; a timeout (a hanging signer) becomes a `CommitTimeoutError`. */
+async function runCommit(dir: string, args: readonly string[], pending?: PendingCommit) {
+  const res = await git(args, { cwd: dir, timeoutMs: commitTimeoutMs() });
+  if (res.code === 0) return;
+  if (!res.timedOut) throw new ExecError(`\`git ${args.join(" ")}\` exited with ${res.code}`, res);
+  const error = await describeCommitTimeout(dir);
+  if (pending) writeFileSync(await gitPath(dir, PENDING_MARKER), JSON.stringify(pending), "utf8");
+  throw error;
+}
+
 /**
  * Stages everything in a worktree and commits it. Returns the commit, or undefined when
  * there was nothing to commit.
@@ -69,7 +128,10 @@ export async function commitAll(
 ): Promise<string | undefined> {
   await gitOk(["add", "-A"], { cwd: dir });
   if ((await git(["diff", "--cached", "--quiet"], { cwd: dir })).code === 0) return undefined;
-  await gitOk(["commit", "-q", "--no-verify", ...message(subject, trailers)], { cwd: dir });
+  await runCommit(dir, ["commit", "-q", "--no-verify", ...message(subject, trailers)], {
+    subject,
+    trailers,
+  });
   return gitOk(["rev-parse", "HEAD"], { cwd: dir });
 }
 
@@ -95,9 +157,14 @@ export async function commitPaths(
   await gitOk(["add", "-A", "--", ...usable], { cwd: dir });
   if ((await git(["diff", "--cached", "--quiet", "--", ...usable], { cwd: dir })).code === 0)
     return undefined;
-  await gitOk(["commit", "-q", "--no-verify", ...message(subject, trailers), "--", ...usable], {
-    cwd: dir,
-  });
+  await runCommit(dir, [
+    "commit",
+    "-q",
+    "--no-verify",
+    ...message(subject, trailers),
+    "--",
+    ...usable,
+  ]);
   return gitOk(["rev-parse", "HEAD"], { cwd: dir });
 }
 

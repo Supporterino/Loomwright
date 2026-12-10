@@ -1,4 +1,4 @@
-import { TransientError } from "../errors.ts";
+import { CommitTimeoutError, TransientError } from "../errors.ts";
 import { MergeQueue } from "../git/merge-queue.ts";
 import { loadRun, type RunState, recordTask, type TaskState, updateRun } from "../state/run.ts";
 import { dependentsOf } from "../tasks/dag.ts";
@@ -159,6 +159,8 @@ export class Scheduler {
   /** Consecutive infrastructure failures, and the reason once dispatch stopped for them. */
   #transient = 0;
   #halted: string | undefined;
+  /** A halt with its own complete pause reason (no "N times in a row" suffix). */
+  #haltReason: string | undefined;
   /** Last waiting line emitted, so an unchanged blocked DAG does not repeat it. */
   #lastWaiting = "";
 
@@ -297,6 +299,21 @@ export class Scheduler {
     this.#emit({ type: "requeued", task, reason });
   }
 
+  /**
+   * A commit timed out (a locked signer): not the task's fault. Back to pending with the
+   * gates kept, no budget spent, and the run pauses with the reason.
+   */
+  async #haltOnCommitTimeout(id: string, reason: string): Promise<void> {
+    const task = await this.#mutateTask(id, (t) => {
+      t.status = "pending";
+      t.gatesPassed = true;
+      recordTask(t, "commit timed out", reason);
+    });
+    this.#haltReason ??= reason;
+    this.#halted ??= reason;
+    this.#emit({ type: "transient", task, reason });
+  }
+
   /** Checks the run state for an abort another process requested (`loomwright abort`). */
   #abortRequested(): boolean {
     if (!this.#aborted() && loadRun(this.#opts.root, this.#opts.id)?.abortRequested)
@@ -334,12 +351,15 @@ export class Scheduler {
             });
           } catch (err) {
             const reason = err instanceof Error ? err.message : String(err);
+            if (err instanceof CommitTimeoutError)
+              return { status: "commit-timeout", reason } as const;
             return err instanceof TransientError
               ? ({ status: "transient", reason: `the agent runtime failed (${reason})` } as const)
               : ({ status: "error", reason } as const);
           }
         });
         if (result === undefined || this.#aborted()) return this.#interrupted(id);
+        if (result.status === "commit-timeout") return this.#haltOnCommitTimeout(id, result.reason);
         if (result.status === "transient") {
           // Not the task's fault: back to pending, budget untouched; stop after repeats.
           this.#transient++;
@@ -391,7 +411,13 @@ export class Scheduler {
         });
         this.#emit({ type: "merging", task: merging });
         const task = this.#task(id);
-        const merge = await this.#merges.run(task.repo, () => runner.merge(task));
+        let merge: Awaited<ReturnType<typeof runner.merge>>;
+        try {
+          merge = await this.#merges.run(task.repo, () => runner.merge(task));
+        } catch (err) {
+          if (err instanceof CommitTimeoutError) return this.#haltOnCommitTimeout(id, err.message);
+          throw err;
+        }
         if (merge.status === "merged") {
           const seq = (
             await this.#update((draft) => {
@@ -561,9 +587,11 @@ export class Scheduler {
       await this.#update((draft) => {
         draft.phase = "paused";
         draft.pausedReason =
-          this.#halted !== undefined
-            ? `${this.#halted}, ${MAX_TRANSIENT} times in a row; fix it and resume (no retry budget was spent)`
-            : `failed: ${summary.failed.join(", ") || "none"}; cancelled: ${summary.cancelled.join(", ") || "none"}`;
+          this.#haltReason !== undefined
+            ? this.#haltReason
+            : this.#halted !== undefined
+              ? `${this.#halted}, ${MAX_TRANSIENT} times in a row; fix it and resume (no retry budget was spent)`
+              : `failed: ${summary.failed.join(", ") || "none"}; cancelled: ${summary.cancelled.join(", ") || "none"}`;
       });
     }
     return summary;
