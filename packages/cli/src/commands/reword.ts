@@ -1,6 +1,8 @@
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { report } from "@loomwright/core/factory";
 import type { Finding } from "@loomwright/core/handoff/schema";
+import { drive } from "@loomwright/core/pipeline/drive";
 import { queueReword, reapprove, reword } from "@loomwright/core/pipeline/reword";
 import { loadRun } from "@loomwright/core/state/run";
 import { type Command, type CommandOptions, parseCommandArgs } from "../command.ts";
@@ -61,6 +63,11 @@ const REAPPROVE_OPTIONS = {
     type: "boolean",
     default: false,
     description: "Validate and show the diff without committing or re-stamping",
+  },
+  resume: {
+    type: "boolean",
+    default: false,
+    description: "Continue the change after re-approving",
   },
   ...PROGRESS_OPTIONS,
 } satisfies CommandOptions;
@@ -133,7 +140,7 @@ export const reapproveCommand: Command = {
   summary: "Accept a spec edit after approval and re-stamp the approval hash",
   options: REAPPROVE_OPTIONS,
   positionals: [{ name: "change-id", complete: "change" }],
-  help: `Usage: loomwright reapprove <change-id> [--dry-run] [--verbose|--quiet]
+  help: `Usage: loomwright reapprove <change-id> [--dry-run] [--resume] [--verbose|--quiet]
 
 Validates the change's current spec, commits it on \`change/<id>\` as \`docs(spec): reword <id>\`
 and records a new approval (new spec commit and hash, same approver). The run's tasks and their
@@ -142,15 +149,24 @@ change for a new plan. Use this after editing the spec by hand; use \`reword\` t
 architect apply review findings. Continue with \`loomwright resume <id>\`.
 
   --dry-run    Validate and show the diff without committing or re-stamping
+  --resume     Continue the change in this command after re-approving (like \`resume\`)
   --verbose    Also print one line per agent tool call
   --quiet      Only phase banners and the result`,
   async run(args, io) {
     const { values, positionals } = parseCommandArgs("reapprove", args, REAPPROVE_OPTIONS, true);
     const id = changeIdArg("reapprove", positionals);
     const verbosity = verbosityOf(values);
+    if (values.resume === true && values["dry-run"] === true)
+      throw new UsageError("reapprove: --resume cannot be combined with --dry-run");
     return withPipeline(io, id, { verbosity }, async (p) => {
       await reapprove(p, id, values["dry-run"] === true ? { dryRun: true } : {});
-      return ExitCode.Ok;
+      if (values.resume !== true) return ExitCode.Ok;
+      // Same process, same driver lock: no second command has to win a race against this exit.
+      const outcome = await drive(p, id);
+      report((line) => io.out(line), outcome);
+      return outcome.phase === "paused" || outcome.phase === "aborted"
+        ? ExitCode.Paused
+        : ExitCode.Ok;
     });
   },
 };
