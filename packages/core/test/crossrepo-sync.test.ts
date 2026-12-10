@@ -6,7 +6,7 @@ import { fixtureGit } from "../../../test/fixtures/workspaces.ts";
 import { parseConfigText } from "../src/config/load.ts";
 import type { FactoryConfig } from "../src/config/schema.ts";
 import { artifactSteps, type SyncStep, triggeredSteps } from "../src/crossrepo/steps.ts";
-import { applySync, type StepResult, syncStep } from "../src/crossrepo/sync.ts";
+import { applyMoved, applySync, type StepResult, syncStep } from "../src/crossrepo/sync.ts";
 import { repoMergeQueue } from "../src/git/merge-queue.ts";
 import { newRun, type RunState, TaskState } from "../src/state/run.ts";
 
@@ -252,6 +252,82 @@ describe("artifact sync engine", () => {
     expect(result).toMatchObject({ status: "failed", command: "exit 4", exitCode: 4 });
     expect(await head(server)).toBe(before);
     expect((await fixtureGit(server, "worktree", "list")).split("\n")).toHaveLength(1);
+  });
+
+  test("Two consumers: a conflict on the second reports the first as moved and applyMoved clears it", async () => {
+    const { root, server, run } = await setup();
+    const web = join(root, "repos/web");
+    await initRepo(web, { "README.md": "web\n" });
+    const config = makeConfig({
+      repos: [
+        { name: "ai", path: ".", role: "orchestration", languages: [] },
+        { name: "engine", path: "repos/engine", languages: ["typescript"] },
+        { name: "server", path: "repos/server", languages: ["typescript"] },
+        { name: "web", path: "repos/web", languages: ["typescript"] },
+      ],
+      crossRepoArtifacts: [
+        {
+          ...artifact,
+          consumers: [
+            { repo: "server", to: "vendor" },
+            { repo: "web", to: "vendor" },
+          ],
+        },
+      ],
+    });
+    run.tasks.push(
+      TaskState.parse({
+        id: "1",
+        title: "1",
+        repo: "server",
+        deps: [],
+        touches: [],
+        status: "running",
+        gatesPassed: true,
+      }),
+    );
+    run.fullSuite.server = { passed: true, output: "ok" };
+
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Hold web's merge queue so its fast-forward waits, then land a conflicting vendored file.
+    const merge = repoMergeQueue.run("web", async () => {
+      await held;
+      mkdirSync(join(web, "vendor"), { recursive: true });
+      writeFileSync(join(web, "vendor/engine-1.0.0.tgz"), "other\n");
+      await fixtureGit(web, "add", "-A");
+      await fixtureGit(web, "commit", "-q", "-m", "feat: own vendored file");
+    });
+    const sync = syncStep({ root, config, id: ID, step: stepOf(config, "engine-tgz"), run });
+    for (let i = 0; i < 200; i++) {
+      const log = await fixtureGit(
+        web,
+        "log",
+        "-1",
+        "--format=%s",
+        "change/x--artifact-engine-tgz",
+      ).catch(() => "");
+      if (log.startsWith("chore(artifacts)")) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    release();
+    await merge;
+    const result = await sync;
+
+    if (result.status !== "failed") throw new Error(`expected failed, got ${result.status}`);
+    expect(result.moved?.map((c) => [c.repo, c.changed, c.commit])).toEqual([
+      ["server", true, await head(server)],
+    ]);
+    expect(result.moved?.[0]?.head).toBe(await head(server));
+
+    const cleared = applyMoved(run, result.key, result.moved ?? []);
+    expect(cleared).toEqual(["1"]);
+    expect(run.tasks[0]?.gatesPassed).toBe(false);
+    expect(run.fullSuite.server).toBeUndefined();
+    // Not recorded as synced, so the next sync retries.
+    expect(run.artifacts["engine-tgz"]).toBeUndefined();
   });
 
   test("A build whose output glob matches nothing fails", async () => {

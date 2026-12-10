@@ -6,7 +6,7 @@ import { maybeExport } from "../artifacts/export.ts";
 import { sessionInstructionPaths } from "../config/instructions.ts";
 import { repoLanguages } from "../config/schema.ts";
 import { artifactSteps } from "../crossrepo/steps.ts";
-import { applySync, syncStep } from "../crossrepo/sync.ts";
+import { applyMoved, applySync, syncStep } from "../crossrepo/sync.ts";
 import { PreconditionError } from "../errors.ts";
 import { gitOk } from "../exec.ts";
 import type { InstallStep } from "../gates/install.ts";
@@ -263,6 +263,29 @@ async function checkArtifactDrift(
     });
     if (result.status === "skipped") continue;
     if (result.status === "failed") {
+      const moved = result.moved ?? [];
+      if (moved.length > 0) {
+        await p.update(id, (d) => {
+          applyMoved(d, result.key, moved);
+        });
+        for (const c of moved) {
+          if (!c.changed) continue;
+          drifted.push(c.repo);
+          p.emit("artifact.drift", { name: result.name, repo: c.repo, paths: c.paths });
+        }
+        p.emit("artifact.synced", {
+          name: result.name,
+          provider: result.provider,
+          providerHead: "",
+          changed: true,
+          consumers: moved.map(({ repo, changed, commit, paths }) => ({
+            repo,
+            changed,
+            ...(commit === undefined ? {} : { commit }),
+            paths,
+          })),
+        });
+      }
       const reason = `artifact ${result.name} failed: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`;
       p.emit("artifact.failed", {
         name: result.name,

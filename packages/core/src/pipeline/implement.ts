@@ -13,7 +13,7 @@ import { checkApprovalHash, isSpecPath } from "../approval/approval.ts";
 import { instructionPaths } from "../config/instructions.ts";
 import { type FactoryConfig, repoLanguages } from "../config/schema.ts";
 import { artifactSteps, type SyncStep, triggeredSteps } from "../crossrepo/steps.ts";
-import { applySync, syncStep } from "../crossrepo/sync.ts";
+import { applyMoved, applySync, syncStep } from "../crossrepo/sync.ts";
 import { CommitTimeoutError, PreconditionError } from "../errors.ts";
 import type { EventType, TruncationRef } from "../events/protocol.ts";
 import { readEventLines } from "../events/reader.ts";
@@ -654,6 +654,24 @@ export class PipelineTaskRunner implements TaskRunner {
       });
       if (result.status === "skipped") continue;
       if (result.status === "failed") {
+        const moved = result.moved ?? [];
+        if (moved.length > 0) {
+          await this.p.update(this.id, (d) => {
+            applyMoved(d, result.key, moved);
+          });
+          this.p.emit("artifact.synced", {
+            name: result.name,
+            provider: result.provider,
+            providerHead: "",
+            changed: true,
+            consumers: moved.map(({ repo, changed, commit, paths }) => ({
+              repo,
+              changed,
+              ...(commit === undefined ? {} : { commit }),
+              paths,
+            })),
+          });
+        }
         const reason = `artifact ${result.name} failed: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`;
         this.p.emit("artifact.failed", {
           name: result.name,

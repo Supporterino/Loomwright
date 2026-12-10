@@ -54,6 +54,8 @@ export type StepResult =
       command: string;
       exitCode: number | null;
       output: string;
+      /** Consumers whose change branch already moved before the failure (step 3 only). */
+      moved?: ConsumerSync[];
     };
 
 export interface SyncInput {
@@ -115,7 +117,12 @@ async function runSync(input: SyncInput): Promise<StepResult> {
   const { root, config, id, step } = input;
   const timeoutMs = input.timeoutMs ?? 15 * 60_000;
   const branch = changeBranch(id);
-  const failed = (output: string, command = "", exitCode: number | null = null): StepResult => ({
+  const failed = (
+    output: string,
+    command = "",
+    exitCode: number | null = null,
+    moved: ConsumerSync[] = [],
+  ): StepResult => ({
     status: "failed",
     key: step.key,
     name: step.name,
@@ -123,6 +130,7 @@ async function runSync(input: SyncInput): Promise<StepResult> {
     command,
     exitCode,
     output: tail(output),
+    ...(moved.some((c) => c.changed) ? { moved } : {}),
   });
   const repoDir = (name: string): string | undefined => {
     const repo = config.repos.find((r) => r.name === name);
@@ -279,9 +287,12 @@ async function runSync(input: SyncInput): Promise<StepResult> {
           }),
         );
       } catch (err: unknown) {
+        // Earlier consumers already moved: report them so the caller can clear their results.
         return failed(
           err instanceof Error ? err.message : String(err),
           `git merge --ff-only ${p.branch}`,
+          null,
+          consumers,
         );
       }
     }
@@ -316,13 +327,25 @@ export function applySync(
     syncedAt: now(),
     consumers: Object.fromEntries(result.consumers.map((c) => [c.repo, c.head])),
   };
+  return applyMoved(draft, result.key, result.consumers);
+}
+
+/**
+ * Clears the gate and full-suite results of consumers that got a new commit, without recording
+ * the step as synced (a failed sync stays stale and is retried). Pure; call inside `update`.
+ */
+export function applyMoved(
+  draft: RunState,
+  key: string,
+  consumers: readonly ConsumerSync[],
+): string[] {
   const cleared: string[] = [];
-  for (const consumer of result.consumers) {
+  for (const consumer of consumers) {
     if (!consumer.changed) continue;
     for (const t of draft.tasks) {
       if (t.repo !== consumer.repo || t.status === "merged" || !t.gatesPassed) continue;
       t.gatesPassed = false;
-      recordTask(t, "artifact re-sync", result.key);
+      recordTask(t, "artifact re-sync", key);
       cleared.push(t.id);
     }
     delete draft.fullSuite[consumer.repo];
