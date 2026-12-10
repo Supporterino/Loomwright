@@ -410,6 +410,30 @@ describe("tests follow the packages", () => {
   });
 });
 
+describe("the architecture baseline follows the split", () => {
+  const rows = (prefix: string): number[] =>
+    Object.entries(BASELINE_TEST_CASES)
+      .filter(([file]) => file.startsWith(prefix))
+      .map(([, count]) => count);
+  const sum = (counts: number[]): number => counts.reduce((total, n) => total + n, 0);
+
+  test("the old pipeline and reword rows are replaced by one row per new file", () => {
+    expect(BASELINE_TEST_CASES).not.toHaveProperty("pipeline.test.ts");
+    expect(BASELINE_TEST_CASES).not.toHaveProperty("reword.test.ts");
+    for (const prefix of ["pipeline-", "reword-"]) {
+      const onDisk = readdirSync(join(repoRoot, "packages/cli/test")).filter(
+        (f) => f.startsWith(prefix) && f.endsWith(".test.ts"),
+      );
+      for (const file of onDisk) expect(BASELINE_TEST_CASES, file).toHaveProperty([file]);
+    }
+  });
+
+  test("the new rows add up to at least the old counts", () => {
+    expect(sum(rows("pipeline-"))).toBeGreaterThanOrEqual(28);
+    expect(sum(rows("reword-"))).toBeGreaterThanOrEqual(11);
+  });
+});
+
 describe("the TUI status and control seams", () => {
   const entry = readFileSync(join(repoRoot, "packages/tui/src/entry.tsx"), "utf8");
   const DEFINITIONS = /^\s*(?:export\s+)?(?:async\s+)?(?:function|interface|type|const)\s+(\w+)/gm;
