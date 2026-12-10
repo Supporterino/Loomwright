@@ -59,3 +59,4 @@ Short ADRs for every choice the build prompt did not lock. Format: Context / Dec
 | [0053](0053-full-suite-installs.md)             | Installing dependencies before the full suite                        |
 | [0054](0054-rewords-mode.md)                    | Opt-in rewords mode: flags, run state, queued rewords and TUI toggle |
 | [0055](0055-reword-validator-feedback.md)       | Reword validator feedback in the same architect session              |
+| [0056](0056-opt-in-stress-tests.md)             | Opt-in stress tests behind AI_FACTORY_STRESS=1                       |

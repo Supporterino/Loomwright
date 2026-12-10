@@ -292,6 +292,16 @@ describe("documentation", () => {
     expect(read("docs/tui.md")).toContain("Toggle the rewords mode for the selected run");
   });
 
+  test("ADR-0056 records the opt-in stress tests and is indexed", () => {
+    const adr = read("docs/decisions/0056-opt-in-stress-tests.md");
+    expect(adr.startsWith("# 0056 — ")).toBe(true);
+    for (const s of ["## Context", "## Decision", "## Consequences"]) expect(adr).toContain(s);
+    expect(adr).toContain("AI_FACTORY_STRESS=1");
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain("| [0056](0056-opt-in-stress-tests.md)");
+    expect(read("AGENTS.md").split("<!-- ai-factory:start")[0]).toContain("AI_FACTORY_STRESS=1");
+  });
+
   test("the ADR exists and is indexed (ADR-0049)", () => {
     const adr = read("docs/decisions/0049-package-runner-aliases.md");
     expect(adr.startsWith("# 0049 — ")).toBe(true);
