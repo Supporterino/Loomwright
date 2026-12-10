@@ -125,4 +125,25 @@ describe("buildLock openspec installed version", () => {
     expect(readLock(root)?.tools.openspec.installed).toBeUndefined();
     expect("installed" in buildLock({}).tools.openspec).toBe(false);
   });
+
+  test("a version 1 lock still parses", () => {
+    const { installed: _i, ...pin } = buildLock({}).tools.openspec;
+    const old = {
+      ...buildLock({}),
+      lockVersion: 1,
+      tools: { ...buildLock({}).tools, openspec: pin },
+    };
+    const root = mkdtempSync(join(tmpdir(), "factory-lock-"));
+    dirs.push(root);
+    writeFileSync(join(root, LOCK_FILE), JSON.stringify(old));
+    expect(readLock(root)?.lockVersion).toBe(1);
+    expect(LOCK_VERSION).toBe(2);
+  });
+
+  test("a lock newer than this CLI reads is named, not reported as invalid", () => {
+    const root = mkdtempSync(join(tmpdir(), "factory-lock-"));
+    dirs.push(root);
+    writeFileSync(join(root, LOCK_FILE), JSON.stringify({ lockVersion: 99, extra: true }));
+    expect(() => readLock(root)).toThrow("newer than this CLI reads");
+  });
 });
