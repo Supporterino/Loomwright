@@ -85,6 +85,28 @@ describe("commit signing pause", () => {
     );
   });
 
+  test("Serial-mode commit timeout resume commits the pending task work before marking it merged", async () => {
+    await configure(fx.root, (t) =>
+      t
+        .replace('"overrides": {}', `"overrides": ${JSON.stringify({ app: passAll })}`)
+        .replace('"withinRepo": "worktrees"', '"withinRepo": "serial"'),
+    );
+    const rt = runtime();
+    expect((await cliWith(rt, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
+    expect((await cliWith(rt, fx.root, "approve", ID, "--no-continue")).code).toBe(ExitCode.Ok);
+    await useSigner("gpg-hang");
+    expect((await cliWith(rt, fx.root, "resume", ID)).code).toBe(ExitCode.Paused);
+    const calls = implementerCalls(rt);
+
+    await useSigner("gpg-sign");
+    expect((await cliWith(rt, fx.root, "resume", ID)).code).toBe(ExitCode.Ok);
+    const done = loadRun(fx.root, ID);
+    expect(done?.tasks.find((t) => t.id === "1.1")?.status).toBe("merged");
+    expect(implementerCalls(rt)).toBe(calls);
+    expect(await gitOut(fx.root, "status", "--porcelain")).toBe("");
+    expect(await gitOut(fx.root, "log", `change/${ID}`, "--format=%s%n%b")).toContain("Task: 1.1");
+  });
+
   test("Signing disabled with a hanging signer completes with an unsigned task commit", async () => {
     await configure(fx.root, (t) =>
       t
