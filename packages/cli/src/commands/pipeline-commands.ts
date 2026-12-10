@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { readApproval } from "@loomwright/core/approval/approval";
 import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
@@ -19,6 +20,7 @@ import { OpencodeRuntime } from "@loomwright/core/runtime/opencode";
 import { readActive, releaseDriver } from "@loomwright/core/state/active";
 import { readOrCorrupt } from "@loomwright/core/state/files";
 import { loadRun } from "@loomwright/core/state/run";
+import { gateDrift } from "@loomwright/core/update/snapshot";
 import { type Command, type CommandOptions, type Io, parseCommandArgs } from "../command.ts";
 
 async function setup(
@@ -285,7 +287,7 @@ kept worktrees, finished ones stay; a queued change starts when the workspace is
     const id = changeIdArg("resume", positionals);
     const verbosity = verbosityOf(values);
     // Setup first, so an uninstalled workspace fails the same way it did through `withPipeline`.
-    const { root } = await setup(io);
+    const { root, config } = await setup(io);
     const run = loadRun(root, id);
     if (run === undefined) throw new PreconditionError(`no change ${id}`);
     if (run.phase === "done") {
@@ -294,6 +296,11 @@ kept worktrees, finished ones stay; a queued change starts when the workspace is
       io.out(`next: \`loomwright land ${id}\` merges the finished change into its base branches`);
       return ExitCode.Ok;
     }
+    // Read only: the snapshot is the change's definition, `gates refresh` is the way to update it.
+    if (readApproval(root, id) !== undefined && gateDrift(root, id, config).length > 0)
+      io.out(
+        `⚠ gate settings differ from the snapshot; run \`loomwright gates refresh ${id}\` to use them`,
+      );
     const factory = await openFactory(io, verbosity);
     return exitCodeFor(
       await factory.resume(id, values.rewords === true ? { rewords: true } : undefined),
