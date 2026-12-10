@@ -40,7 +40,7 @@ describe("v3 context config", () => {
     expect(cfg.skills.sources).toEqual([".opencode/skills"]);
     expect(cfg.agents).toEqual([]);
     expect(cfg.routing).toEqual([]);
-    expect(cfg.commits).toEqual({ style: "conventional", scopes: false });
+    expect(cfg.commits).toEqual({ style: "conventional", scopes: false, sign: "inherit" });
     expect(cfg.workflow).toEqual({
       refine: true,
       clarifyRounds: 2,

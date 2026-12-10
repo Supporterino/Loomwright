@@ -198,6 +198,8 @@ export function reduce(events: readonly RunEvent[], from?: RunSnapshot): RunSnap
         upsertTask(event.data.task, "pending");
         break;
       case "task.waiting":
+      case "task.amended":
+      case "task.rebased":
         break;
       case "task.removed":
         delete snapshot.tasks[event.data.task.id];
@@ -246,6 +248,7 @@ export function reduce(events: readonly RunEvent[], from?: RunSnapshot): RunSnap
       case "gate.planned":
       case "gate.started":
       case "gate.report":
+      case "gates.refreshed":
       case "agent.started":
       case "agent.finished":
       case "agent.activity":
@@ -253,6 +256,9 @@ export function reduce(events: readonly RunEvent[], from?: RunSnapshot): RunSnap
       case "install.started":
       case "install.finished":
       case "install.failed":
+      case "artifact.synced":
+      case "artifact.failed":
+      case "artifact.drift":
       case "progress.line":
       case "heartbeat":
         break;

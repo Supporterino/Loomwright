@@ -146,6 +146,8 @@ export async function review(
                 deps: [],
                 touches: ["**"],
                 kind: "review-fix",
+                answers: [],
+                gapRounds: 0,
                 finding: f,
               })
             )
@@ -165,6 +167,8 @@ export async function review(
                 deps: [],
                 touches: ["**"],
                 kind: "test",
+                answers: [],
+                gapRounds: 0,
               })
             )
               added++;
@@ -292,6 +296,8 @@ export async function fullSuite(p: Pipeline, id: string): Promise<FullSuiteResul
         deps: [],
         touches: ["**"],
         kind: "suite-fix",
+        answers: [],
+        gapRounds: 0,
       });
       const t = d.tasks.find((x) => x.id === taskId);
       if (t) t.lastGateOutput = d.fullSuite[name]?.output ?? "";
