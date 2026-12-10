@@ -15,7 +15,15 @@ const FIX =
   'unlock the signer (e.g. gpg-agent / ssh-agent), or set "commits": { "sign": false } in factory.config.jsonc';
 
 /** Keys copied into the temporary repository so it signs the way the workspace would. */
-const COPIED_KEYS = [...SIGNING_KEYS, "user.signingkey", "gpg.ssh.allowedSignersFile"];
+const COPIED_KEYS = [
+  ...SIGNING_KEYS,
+  "user.signingkey",
+  "gpg.ssh.allowedSignersFile",
+  // Without user.signingkey gpg picks the key by committer identity; the "doctor" identity
+  // below is only a fallback when the workspace has none.
+  "user.name",
+  "user.email",
+];
 
 async function configValue(root: string, key: string): Promise<string | undefined> {
   const res = await exec(["git", "-C", root, "config", "--get", key], {
