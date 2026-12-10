@@ -1,3 +1,4 @@
+import { isProtectedPath } from "../policy/paths.ts";
 import { globsOverlap, matchGlob } from "./glob.ts";
 import type { ParsedTask } from "./parse.ts";
 
@@ -33,7 +34,8 @@ function globSyntaxError(glob: string): string | undefined {
 
 /**
  * Validates the task DAG before approval (§11): every task names a known code repo, its
- * deps exist, it has `touches`, ids are unique and there is no cycle.
+ * deps exist, it has `touches` outside the factory's protected paths, ids are unique and
+ * there is no cycle.
  */
 export function validateDag(
   tasks: readonly ParsedTask[],
@@ -67,6 +69,13 @@ export function validateDag(
     for (const glob of t.touches ?? []) {
       if (glob.startsWith("/") || glob.split("/").includes("..")) {
         issues.push({ task: t.id, message: `touches glob "${glob}" must stay inside the repo` });
+      }
+      // The edit scope blocks these for every agent, so the task could never finish.
+      if (isProtectedPath(glob)) {
+        issues.push({
+          task: t.id,
+          message: `touches glob "${glob}" is managed by the factory: no agent may edit it, so leave that edit to a human`,
+        });
       }
       const syntax = globSyntaxError(glob);
       if (syntax !== undefined)

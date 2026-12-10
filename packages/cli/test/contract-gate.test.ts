@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "@loomwright/core/config/load";
@@ -12,11 +12,15 @@ import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
   BACKEND_FILES,
-  createSubmoduleFixture,
+  createInitialisedSubmoduleFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+import { cliWith, gitOut } from "../../../test/helpers.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 const OPENAPI = BACKEND_FILES["api/openapi.yaml"] ?? "";
 
@@ -24,8 +28,7 @@ describe("contract gate (submodule fixture)", () => {
   let fx: Fixture;
   let bases: Record<string, string>;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init"]);
     bases = {};
     for (const repo of ["backend", "deploy"]) {
       const dir = join(fx.root, "repos", repo);
@@ -121,8 +124,7 @@ describe("contract gate (submodule fixture)", () => {
 describe("contract phase in the pipeline", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init"]);
     const file = join(fx.root, "factory.config.jsonc");
     const pass = {
       format: "true",
