@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,12 +15,16 @@ import {
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime, USAGE_PER_TURN } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
   writeFiles,
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, cliWith } from "../../../test/helpers.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 const u = (input: number, cost = 0): Usage => ({
   input,
@@ -104,8 +108,7 @@ describe("usage ledger", () => {
 describe("usage in the pipeline, status and report", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
     const file = join(fx.root, "factory.config.jsonc");
     const gates = {
       format: "true",

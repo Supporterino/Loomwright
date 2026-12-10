@@ -4,16 +4,15 @@ import { join } from "node:path";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+import { cliWith, gitOut } from "../../../test/helpers.ts";
 
 let fx: Fixture;
 beforeEach(async () => {
-  fx = await createSingleRepoFixture();
-  expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+  fx = await createInitialisedSingleRepoFixture(["init"]);
   writeFileSync(
     join(fx.root, "factory.config.jsonc"),
     JSON.stringify({

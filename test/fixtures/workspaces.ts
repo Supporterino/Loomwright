@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ExecError } from "@loomwright/core/errors";
 import { gitOk } from "@loomwright/core/exec";
+import { cli } from "../helpers.ts";
 
 /**
  * Fixture workspaces from §13, created in temp dirs:
@@ -93,23 +94,25 @@ function tempBase(prefix: string): string {
   return mkdtempSync(join(tmpdir(), `ai-factory-${prefix}-`));
 }
 
-type TemplateKind = "single" | "submodules";
+const templates = new Map<string, Promise<string>>();
 
-const templates = new Map<TemplateKind, Promise<string>>();
-
-/** Builds a fixture shape once per process; every test copies the result. */
-function template(kind: TemplateKind, build: (dir: string) => Promise<void>): Promise<string> {
-  const cached = templates.get(kind);
+/** Builds a fixture shape once per process, keyed by `key`; every test copies the result. */
+function template(key: string, build: (dir: string) => Promise<void>): Promise<string> {
+  const cached = templates.get(key);
   if (cached !== undefined) return cached;
   const pending = (async () => {
-    const dir = mkdtempSync(join(tmpdir(), `ai-factory-template-${kind}-`));
+    // Keeps the `ai-factory-template-` prefix: it must never match the single/submodules
+    // temp-dir pattern that the events-golden test forbids.
+    const dir = mkdtempSync(
+      join(tmpdir(), `ai-factory-template-${key.toLowerCase().replace(/[^a-z0-9-]+/g, "-")}-`),
+    );
     process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
     await build(dir);
     return dir;
   })();
-  templates.set(kind, pending);
+  templates.set(key, pending);
   // A failed build must not poison every later test in the file.
-  pending.catch(() => templates.delete(kind));
+  pending.catch(() => templates.delete(key));
   return pending;
 }
 
@@ -154,6 +157,66 @@ async function rewireTemplatePaths(base: string, templateDir: string): Promise<v
   // `.gitmodules` is tracked, so the re-pointed URL must go into the fixture's commit too.
   if (rewrite(join(base, "ai", ".gitmodules"))) {
     await fixtureGit(join(base, "ai"), "commit", "-q", "--amend", "--no-edit", "-a");
+  }
+}
+
+/** True when `dir` is a git dir: its `objects/` hold zlib data that cannot be rewritten in place. */
+function isGitDir(dir: string): boolean {
+  return existsSync(join(dir, "HEAD")) && existsSync(join(dir, "objects"));
+}
+
+/** Every regular file under `dir` (symlinks are left alone), skipping git object stores. */
+function textFiles(dir: string, out: string[] = []): string[] {
+  const skipObjects = isGitDir(dir);
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (skipObjects && entry.name === "objects") continue;
+    const abs = join(dir, entry.name);
+    if (entry.isDirectory()) textFiles(abs, out);
+    else if (entry.isFile()) out.push(abs);
+  }
+  return out;
+}
+
+/** Replaces every `from` prefix in `files` that decode as text (no NUL in the first 8 KB). */
+function rewriteTextFiles(files: readonly string[], from: ReadonlyMap<string, string>): void {
+  // The longer prefix first: `/private/var/x` must not be half-rewritten via `/var/x`.
+  const pairs = [...from].sort(([a], [b]) => b.length - a.length);
+  for (const abs of files) {
+    const buf = readFileSync(abs);
+    if (buf.subarray(0, 8192).includes(0)) continue;
+    const text = buf.toString("utf8");
+    let next = text;
+    for (const [prefix, to] of pairs) next = next.split(prefix).join(to);
+    if (next !== text) writeFileSync(abs, next);
+  }
+}
+
+/**
+ * Re-points every text file of an initialised copy from the template to the copy.
+ * Written by `init` with an absolute path (found by grepping a built template): the
+ * `.git/config` files and reflogs of the repo, its submodules and the bare remotes,
+ * `.gitmodules`, and nothing in `.factory/`, `.opencode/`, `factory.lock.json` or
+ * `graphify-out/` today. The regression test scans every byte of a copy, so a new writer shows up there.
+ * shortcut: binary files and git objects are skipped, so a path inside one is not rewritten;
+ * regenerate that output in the copy when the regression test reports it.
+ */
+async function rewireInitialised(
+  base: string,
+  templateDir: string,
+  gitRoot: string,
+): Promise<void> {
+  const real = realpathSync(templateDir);
+  const from = new Map([[templateDir, base]]);
+  from.set(real, realpathSync(base));
+  rewriteTextFiles(textFiles(base), from);
+  // `.gitmodules` is tracked and was committed with the template's URLs by `init`'s own commit.
+  if ((await fixtureGit(gitRoot, "status", "--porcelain", "--", ".gitmodules")) !== "") {
+    const before = await fixtureGit(gitRoot, "rev-parse", "HEAD");
+    await fixtureGit(gitRoot, "commit", "-q", "--amend", "--no-edit", "--only", ".gitmodules");
+    const after = await fixtureGit(gitRoot, "rev-parse", "HEAD");
+    // Files that `init` wrote with the old commit (`graph.json` built_at_commit) follow the amend.
+    const outside = textFiles(base).filter((f) => !f.includes("/.git/"));
+    rewriteTextFiles(outside, new Map([[before, after]]));
   }
 }
 
@@ -286,4 +349,68 @@ export async function createSubmoduleFixture(): Promise<Fixture> {
     base,
     cleanup: () => rmSync(base, { recursive: true, force: true }),
   };
+}
+
+/**
+ * `createSingleRepoFixture()` after `cli(root, ...argv)` (an `init` command), copied from a
+ * template that is built lazily, at the first call, and once per process per argv.
+ * A template built under one file's environment is reused by later files of a serial run.
+ */
+export async function createInitialisedSingleRepoFixture(
+  argv: readonly string[],
+): Promise<Fixture> {
+  const tmpl = await initialisedTemplate("single", argv, async (dir) => {
+    await initRepo(join(dir, "app"), SINGLE_TS_FILES);
+    return join(dir, "app");
+  });
+  const base = tempBase("single");
+  cpSync(join(tmpl, "app"), join(base, "app"), { recursive: true });
+  await rewireInitialised(base, tmpl, join(base, "app"));
+  return {
+    root: join(base, "app"),
+    base,
+    cleanup: () => rmSync(base, { recursive: true, force: true }),
+  };
+}
+
+/** `createSubmoduleFixture()` after `cli(root, ...argv)`; cached like the single-repo variant. */
+export async function createInitialisedSubmoduleFixture(argv: readonly string[]): Promise<Fixture> {
+  const tmpl = await initialisedTemplate("submodules", argv, async (dir) => {
+    await buildSubmoduleTemplate(dir);
+    return join(dir, "ai");
+  });
+  const base = tempBase("submodules");
+  cpSync(tmpl, base, { recursive: true });
+  await rewireInitialised(base, tmpl, join(base, "ai"));
+  return {
+    root: join(base, "ai"),
+    base,
+    cleanup: () => rmSync(base, { recursive: true, force: true }),
+  };
+}
+
+function initialisedTemplate(
+  kind: "single" | "submodules",
+  argv: readonly string[],
+  seed: (dir: string) => Promise<string>,
+): Promise<string> {
+  return template(initialisedKey(kind, argv), async (dir) => {
+    const root = await seed(dir);
+    const run = await cli(root, ...argv);
+    if (run.code !== 0) {
+      throw new Error(`${argv.join(" ")} exited ${run.code} in the ${kind} template: ${run.err}`);
+    }
+  });
+}
+
+function initialisedKey(kind: "single" | "submodules", argv: readonly string[]): string {
+  return `${kind}:init:${argv.join(" ")}`;
+}
+
+/** The template directory of an initialised variant; undefined until its first call. For tests only. */
+export function initialisedTemplateDir(
+  kind: "single" | "submodules",
+  argv: readonly string[],
+): Promise<string | undefined> {
+  return templates.get(initialisedKey(kind, argv)) ?? Promise.resolve(undefined);
 }

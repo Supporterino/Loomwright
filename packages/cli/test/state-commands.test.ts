@@ -17,7 +17,11 @@ import { open } from "@loomwright/core/factory";
 import { claimActive, enqueue, readActive, readQueue } from "@loomwright/core/state/active";
 import { loadRun, newRun, runFile, saveRun, TaskState } from "@loomwright/core/state/run";
 import { FACTORY_VERSION } from "@loomwright/core/version";
-import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
+import {
+  createInitialisedSingleRepoFixture,
+  createSingleRepoFixture,
+  type Fixture,
+} from "../../../test/fixtures/workspaces.ts";
 import { cli } from "../../../test/helpers.ts";
 import { runCli } from "../src/main.ts";
 
@@ -57,8 +61,7 @@ function snapshotLog(root: string): { text: string; mtimeMs: number; files: stri
 describe("status, retry and abort", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
     const run = newRun("add-x", "Add a health endpoint", "paused");
     run.pausedReason = "failed: 1.1; cancelled: 1.2";
     run.branches = { ".": { branch: "change/add-x", base: "0123456789abcdef" } };
