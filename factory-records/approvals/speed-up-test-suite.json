@@ -1,0 +1,15 @@
+{
+  "changeId": "speed-up-test-suite",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "ee1639073807dbb8b3742270d10ec8589e68b054",
+  "hash": "5a0f63148feaf451ec6080aa8f91489a705e649ee2b14657b6d5a4f3fc14ead9",
+  "approvedAt": "2026-12-10T09:08:59.664Z",
+  "history": [
+    {
+      "hash": "fba58afb6978dee6b9db1a993dae736f0e5922436c338cb68a013674f4a12641",
+      "specCommit": "a9d462f1c5ab712f7bfb96b043a1de26f8540e1f",
+      "at": "2026-12-09T13:26:59.503Z",
+      "reason": "manual re-approval"
+    }
+  ]
+}
