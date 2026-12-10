@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CommitTimeoutError, TransientError } from "../src/errors.ts";
+import { repoMergeQueue } from "../src/git/merge-queue.ts";
 import { taskEventPayload } from "../src/pipeline/implement.ts";
 import {
   type AttemptContext,
@@ -68,6 +69,8 @@ class FakeRunner implements TaskRunner {
   afterMerges: number[] = [];
   afterMergeRunning = 0;
   afterMergeMax = 0;
+  syncHalt = new Map<string, string>();
+  onSync?: (task: TaskState) => Promise<void>;
   onAttempt?: (task: TaskState) => Promise<void> | void;
 
   async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
@@ -87,6 +90,11 @@ class FakeRunner implements TaskRunner {
   async merge(task: TaskState): Promise<MergeResult> {
     this.log.push(`merge ${task.id}`);
     return this.merges.get(task.id)?.shift() ?? { status: "merged", commit: `m-${task.id}` };
+  }
+
+  async syncAfterMerge(task: TaskState): Promise<string | undefined> {
+    await this.onSync?.(task);
+    return this.syncHalt.get(task.id);
   }
 
   async resolveConflict(task: TaskState): Promise<boolean> {
@@ -361,6 +369,30 @@ describe("Scheduler", () => {
     runner.merges.set("1.1", [{ status: "merged", commit: "m-1.1", halt: "artifact sdk failed" }]);
     expect((await schedule(runner)).status).toBe("paused");
     expect(task("1.1")).toMatchObject({ status: "merged" });
+  });
+
+  test("a sync failure after the merge halts the run with its reason", async () => {
+    seed([{ id: "1.1" }, { id: "1.2", deps: ["1.1"] }]);
+    const runner = new FakeRunner();
+    runner.syncHalt.set("1.1", "artifact sdk failed");
+    expect((await schedule(runner)).status).toBe("paused");
+    expect(runner.log).not.toContain("start 1.2");
+    expect(task("1.1")).toMatchObject({ status: "merged" });
+    expect(loadRun(root, "add-x")?.pausedReason).toBe("artifact sdk failed");
+  });
+
+  test("the sync runs outside the repo's merge queue so repos that feed each other cannot deadlock", async () => {
+    seed([{ id: "1.1", repo: "a" }]);
+    const runner = new FakeRunner();
+    let reached = false;
+    runner.onSync = async (t) => {
+      // A sync takes the consumer's queue; it would wait forever if the merge still held it.
+      await repoMergeQueue.run(t.repo, async () => {
+        reached = true;
+      });
+    };
+    expect((await schedule(runner)).status).toBe("complete");
+    expect(reached).toBe(true);
   });
 
   test("graph updates after merges run one at a time in merge order", async () => {
