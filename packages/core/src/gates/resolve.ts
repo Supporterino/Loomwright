@@ -260,6 +260,8 @@ export function resolveGates(input: ResolveInput): GatePlan {
 
   for (const extra of input.config.gates.extra) {
     if (!extra.phases.includes(input.mode)) continue;
+    // Scoped to other repos: not this repo's gate, so it is not recorded as skipped either.
+    if (extra.repos !== undefined && !extra.repos.includes(input.repo.name)) continue;
     const wanted = extra.when.changed;
     if (
       wanted.length > 0 &&
