@@ -97,6 +97,7 @@ describe("commit signing", () => {
     const message = error instanceof Error ? error.message : "";
     expect(message).toContain("commit signing timed out");
     expect(message).toContain(hang);
+    expect(message).toContain("timed out in app (");
     const lock = await git(worktree.path, "rev-parse", "--absolute-git-dir");
     expect(existsSync(join(lock, "index.lock"))).toBe(false);
     expect(await readPendingCommit(worktree.path)).toEqual({
