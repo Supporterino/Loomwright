@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -340,6 +341,65 @@ describe("status, retry and abort", () => {
     expect(out).toContain(
       "  pointers: fedcba987654 (provisional; repos/backend: 111111111111 → 222222222222)",
     );
+  });
+
+  test("status --task prints the blocked task detail in full", async () => {
+    const reason = `blocked: ${"x".repeat(891)}`;
+    const run = loadRun(fx.root, "add-x");
+    if (run === undefined) throw new Error("missing run");
+    run.tasks.push(
+      TaskState.parse({
+        id: "2.1",
+        title: "Server task",
+        repo: "server",
+        deps: ["1.3"],
+        touches: ["server/**"],
+        status: "failed",
+        failures: 1,
+        lastError: reason,
+        // The CLI reports paths against the real workspace root (/var is a symlink on macOS).
+        worktree: join(realpathSync(fx.root), ".factory", "worktrees", "add-x", "server", "2.1"),
+        branch: "change/add-x--2.1",
+        base: "abc123def456",
+        answers: ["Use v2"],
+        history: Array.from({ length: 7 }, (_, i) => ({ at: ISO, event: `event-${i}` })),
+      }),
+    );
+    run.handoffs["2.1"] = {
+      status: "blocked",
+      risks: ["risk one"],
+      openQuestions: ["question one"],
+    };
+    saveRun(fx.root, run);
+    const result = await cli(fx.root, "status", "add-x", "--task", "2.1");
+    expect(result.code).toBe(ExitCode.Ok);
+    expect(reason).toHaveLength(900);
+    expect(result.out).toContain(reason);
+    for (const text of [
+      "task 2.1 — Server task",
+      "risk one",
+      "question one",
+      "server/**",
+      "worktree: .factory/worktrees/add-x/server/2.1",
+      "branch: change/add-x--2.1",
+      "base: abc123def456",
+      "Use v2",
+      "event-6",
+      "event-2",
+    ])
+      expect(result.out).toContain(text);
+    expect(result.out).not.toContain("event-1");
+    expect(result.out).not.toContain("event-0");
+  });
+
+  test("status --task reports an unknown task", async () => {
+    const result = await cli(fx.root, "status", "add-x", "--task", "9.9");
+    expect(result.code).toBe(ExitCode.Usage);
+    expect(result.err).toContain("9.9");
+  });
+
+  test("status --task without a change id is a usage error", async () => {
+    expect((await cli(fx.root, "status", "--task", "2.1")).code).toBe(ExitCode.Usage);
   });
 
   test("retry requeues a failed task and its cancelled dependents", async () => {
