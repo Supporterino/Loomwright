@@ -179,6 +179,74 @@ describe("resolution order", () => {
   });
 });
 
+describe("repo-scoped extra gates", () => {
+  const prisma = (more: Record<string, unknown>) => ({
+    name: "prisma-drift",
+    command: "bunx prisma migrate diff",
+    ...more,
+  });
+
+  /** The gate plan of `repoName` in a two-code-repo workspace with one extra gate. */
+  function planFor(repoName: "server" | "client", mode: "task" | "full", gate: object): GatePlan {
+    writeFiles(dir, { "package.json": "{}" });
+    const cfg = FactoryConfig.parse({
+      schemaVersion: 2,
+      layout: "submodules",
+      repos: [
+        { name: "root", path: ".", role: "orchestration", languages: [] },
+        { name: "server", path: "server", languages: ["typescript"] },
+        { name: "client", path: "client", languages: ["typescript"] },
+      ],
+      models: {
+        orchestrator: M,
+        architect: M,
+        reviewer: M,
+        implementer: M,
+        tester: M,
+        explorer: M,
+      },
+      gates: { extra: [gate] },
+    });
+    const repo = cfg.repos.find((r) => r.name === repoName);
+    if (repo === undefined) throw new Error("no repo");
+    return resolveGates({
+      config: cfg,
+      repo,
+      worktree: dir,
+      mode,
+      base: "abc123",
+      changed: ["prisma/schema.prisma"],
+      files: worktreeFiles(dir),
+    });
+  }
+  const names = (p: GatePlan) => p.gates.map((g) => g.name);
+
+  test("Prisma gate only in server: full mode plans it for server, not client", () => {
+    const gate = prisma({ phases: ["full"], repos: ["server"] });
+    const server = planFor("server", "full", gate);
+    const client = planFor("client", "full", gate);
+    expect(names(server)).toContain("prisma-drift");
+    expect(names(client)).not.toContain("prisma-drift");
+    expect(client.skipped).toEqual([]);
+  });
+
+  test("Prisma gate only in server: task mode honours repos and when.changed", () => {
+    const gate = prisma({
+      phases: ["task", "full"],
+      repos: ["server"],
+      when: { changed: ["prisma/**"] },
+    });
+    expect(names(planFor("server", "task", gate))).toContain("prisma-drift");
+    expect(names(planFor("client", "task", gate))).not.toContain("prisma-drift");
+  });
+
+  test("an extra gate without repos still runs in every repo", () => {
+    const gate = prisma({ phases: ["full"] });
+    expect(names(planFor("server", "full", gate))).toContain("prisma-drift");
+    expect(names(planFor("client", "full", gate))).toContain("prisma-drift");
+  });
+});
+
 describe("task mode", () => {
   test("only touched targets run, with file-scoped commands", () => {
     const p = plan(
