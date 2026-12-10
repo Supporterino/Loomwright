@@ -27,6 +27,7 @@ import { branchSubmodule } from "../git/branching.ts";
 import { commitTask } from "../git/commit.ts";
 import { abortRebase, mergeTask } from "../git/merge-queue.ts";
 import { changeBranch, currentBranch, ensureClean, refExists, revParse } from "../git/repo.ts";
+import { rebaseTaskWorktree } from "../git/task-rebase.ts";
 import { addTaskWorktree, taskBranch, worktreePath } from "../git/worktrees.ts";
 import { updateGraph } from "../graph/graph.ts";
 import { GraphUpdater } from "../graph/updater.ts";
@@ -44,7 +45,7 @@ import {
   type TaskRunner,
 } from "../scheduler/scheduler.ts";
 import { claimActive, enqueue, removeFromQueue } from "../state/active.ts";
-import { loadRun, type TaskState } from "../state/run.ts";
+import { loadRun, recordTask, type TaskState } from "../state/run.ts";
 import { agentForTask } from "../tasks/routing.ts";
 import { type GateSnapshot, loadGateSnapshot, snapshotDefinitions } from "../update/snapshot.ts";
 import { loadUsage } from "../usage/usage.ts";
@@ -69,7 +70,14 @@ export function taskEventPayload(event: TaskEvent): {
 } {
   switch (event.type) {
     case "started":
-      return { type: "task.started", data: { task: taskRef(event.task), attempt: event.attempt } };
+      return {
+        type: "task.started",
+        data: {
+          task: taskRef(event.task),
+          attempt: event.attempt,
+          ...(event.task.base === undefined ? {} : { base: event.task.base }),
+        },
+      };
     case "retry":
       return {
         type: "task.retried",
@@ -695,18 +703,90 @@ export class PipelineTaskRunner implements TaskRunner {
     return this.#syncSteps(stale);
   }
 
-  async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
-    // ADR-0007: the graph this task queries must already contain its dependencies' merges.
-    const run = this.p.run(this.id);
-    const needed = Math.max(
-      0,
-      ...task.deps.map((d) => run.tasks.find((t) => t.id === d)?.mergeSeq ?? 0),
+  /** Emits `task.started`; the scheduler's own event is skipped once bound (see `implement`). */
+  #announceStarted(task: TaskState, ctx: AttemptContext, base?: string): void {
+    this.p.emit("task.started", {
+      task: taskRef(task),
+      attempt: ctx.attempt,
+      ...(base === undefined ? {} : { base }),
+    });
+  }
+
+  /**
+   * Everything before the agent runs: waits for the graph, vendors artifacts, finds the
+   * worktree, brings a kept one up to the change-branch head and records the base. Every
+   * path, also a failure, ends in one `task.started`.
+   */
+  async #begin(
+    task: TaskState,
+    ctx: AttemptContext,
+  ): Promise<{ readonly dir: string } | { readonly transient: string }> {
+    let begun: { readonly dir: string } | { readonly transient: string };
+    let base: string | undefined;
+    try {
+      // ADR-0007: the graph this task queries must already contain its dependencies' merges.
+      const run = this.p.run(this.id);
+      const needed = Math.max(
+        0,
+        ...task.deps.map((d) => run.tasks.find((t) => t.id === d)?.mergeSeq ?? 0),
+      );
+      await this.graph.waitFor(needed);
+      // Before the worktree exists, so it starts from a branch that has the vendored files.
+      const stale = await this.#ensureArtifacts(task.repo);
+      if (stale !== undefined) {
+        begun = { transient: stale };
+      } else {
+        const { dir, created } = await this.#workdir(task);
+        if (!created && !this.#serial) await this.#rebaseKept(task, ctx, dir);
+        base = await this.#base(dir);
+        const recorded = base;
+        await this.p.update(this.id, (d) => {
+          const t = d.tasks.find((x) => x.id === task.id);
+          if (t) {
+            t.base = recorded;
+            recordTask(t, "base", recorded);
+          }
+        });
+        begun = { dir };
+      }
+    } catch (err: unknown) {
+      this.#announceStarted(task, ctx);
+      throw err;
+    }
+    this.#announceStarted(task, ctx, base);
+    return begun;
+  }
+
+  /** A kept worktree starts the attempt on the current `change/<id>` head (task-recovery). */
+  async #rebaseKept(task: TaskState, ctx: AttemptContext, dir: string): Promise<void> {
+    const patchFile = join(
+      this.p.root,
+      ".factory/runs",
+      this.id,
+      "stale",
+      `${task.id}-${ctx.attempt}.patch`,
     );
-    await this.graph.waitFor(needed);
-    // Before the worktree exists, so it starts from a branch that has the vendored files.
-    const stale = await this.#ensureArtifacts(task.repo);
-    if (stale !== undefined) return { status: "transient", reason: stale };
-    const { dir } = await this.#workdir(task);
+    const res = await rebaseTaskWorktree({ worktree: dir, id: this.id, patchFile });
+    if (res.outcome === "current") return;
+    this.p.emit("task.rebased", {
+      task: taskRef(task),
+      from: res.from,
+      onto: res.onto,
+      outcome: res.outcome,
+      ...(res.patch === undefined ? {} : { patch: res.patch }),
+    });
+    const short = res.onto.slice(0, 7);
+    this.p.out(
+      res.patch === undefined
+        ? `  ↺ [${task.id}] rebased onto ${short}`
+        : `  ↺ [${task.id}] reset to ${short}; stale work saved to ${res.patch}`,
+    );
+  }
+
+  async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
+    const begun = await this.#begin(task, ctx);
+    if ("transient" in begun) return { status: "transient", reason: begun.transient };
+    const { dir } = begun;
     if (this.#serial) await this.#claimCheckout(task, dir);
     else if (!task.installed) {
       // Until it succeeds, also in a kept worktree. A failure (registry down) is not the
@@ -1053,7 +1133,10 @@ export async function implement(p: Pipeline, id: string): Promise<RunSummary> {
       : {}),
     runner,
     signal: p.deps.signal,
-    observe: (event) => emitTaskEvent(p, event),
+    // Once bound, `attempt()` emits `task.started` itself, after it knows the base.
+    observe: (event) => {
+      if (!(p.bound && event.type === "started")) emitTaskEvent(p, event);
+    },
     onSkipped: (task, reason) => p.emit("task.skipped", { task: taskRef(task), reason }),
   });
   const summary = await scheduler.run();

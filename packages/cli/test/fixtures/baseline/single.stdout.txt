@@ -246,6 +246,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
       "tasks": [
         {
           "answers": [],
+          "base": "<sha>",
           "branch": "change/add-health--1.1",
           "commit": "<sha>",
           "deps": [],
@@ -261,6 +262,11 @@ next: `loomwright land add-health` merges the finished change into its base bran
               "at": "<ts>",
               "detail": "attempt 1",
               "event": "attempt"
+            },
+            {
+              "at": "<ts>",
+              "detail": "<sha>",
+              "event": "base"
             },
             {
               "at": "<ts>",
@@ -288,6 +294,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
         },
         {
           "answers": [],
+          "base": "<sha>",
           "branch": "change/add-health--1.2",
           "commit": "<sha>",
           "deps": [
@@ -305,6 +312,11 @@ next: `loomwright land add-health` merges the finished change into its base bran
               "at": "<ts>",
               "detail": "attempt 1",
               "event": "attempt"
+            },
+            {
+              "at": "<ts>",
+              "detail": "<sha>",
+              "event": "base"
             },
             {
               "at": "<ts>",
@@ -332,6 +344,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
         },
         {
           "answers": [],
+          "base": "<sha>",
           "branch": "change/add-health--test-app",
           "commit": "<sha>",
           "deps": [],
@@ -348,6 +361,11 @@ next: `loomwright land add-health` merges the finished change into its base bran
               "at": "<ts>",
               "detail": "attempt 1",
               "event": "attempt"
+            },
+            {
+              "at": "<ts>",
+              "detail": "<sha>",
+              "event": "base"
             },
             {
               "at": "<ts>",
@@ -703,6 +721,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
       "tasks": [
         {
           "answers": [],
+          "base": "<sha>",
           "branch": "change/add-health--1.1",
           "commit": "<sha>",
           "deps": [],
@@ -718,6 +737,11 @@ next: `loomwright land add-health` merges the finished change into its base bran
               "at": "<ts>",
               "detail": "attempt 1",
               "event": "attempt"
+            },
+            {
+              "at": "<ts>",
+              "detail": "<sha>",
+              "event": "base"
             },
             {
               "at": "<ts>",
@@ -745,6 +769,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
         },
         {
           "answers": [],
+          "base": "<sha>",
           "branch": "change/add-health--1.2",
           "commit": "<sha>",
           "deps": [
@@ -762,6 +787,11 @@ next: `loomwright land add-health` merges the finished change into its base bran
               "at": "<ts>",
               "detail": "attempt 1",
               "event": "attempt"
+            },
+            {
+              "at": "<ts>",
+              "detail": "<sha>",
+              "event": "base"
             },
             {
               "at": "<ts>",
@@ -789,6 +819,7 @@ next: `loomwright land add-health` merges the finished change into its base bran
         },
         {
           "answers": [],
+          "base": "<sha>",
           "branch": "change/add-health--test-app",
           "commit": "<sha>",
           "deps": [],
@@ -805,6 +836,11 @@ next: `loomwright land add-health` merges the finished change into its base bran
               "at": "<ts>",
               "detail": "attempt 1",
               "event": "attempt"
+            },
+            {
+              "at": "<ts>",
+              "detail": "<sha>",
+              "event": "base"
             },
             {
               "at": "<ts>",

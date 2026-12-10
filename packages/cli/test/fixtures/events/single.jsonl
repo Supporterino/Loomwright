@@ -25,7 +25,7 @@
 {"v":1,"runId":"add-health","seq":25,"ts":"1970-01-01T00:00:00.000Z","type":"agent.finished","data":{"step":"context-packs","role":"architect","outcome":"succeeded","durationMs":0,"usage":{"input":1000,"output":100,"reasoning":0,"cacheRead":600,"cacheWrite":200,"cost":0.01},"sessionId":"<session>"}}
 {"v":1,"runId":"add-health","seq":26,"ts":"1970-01-01T00:00:00.000Z","type":"usage.delta","data":{"step":"intake","agent":"orchestrator","model":"anthropic/claude-sonnet-5-5","usage":{"input":1000,"output":100,"reasoning":0,"cacheRead":600,"cacheWrite":200,"cost":0.01}}}
 {"v":1,"runId":"add-health","seq":27,"ts":"1970-01-01T00:00:00.000Z","type":"progress.line","data":{"level":"always","text":"▶ implement: 2 tasks (max 1 agents)"}}
-{"v":1,"runId":"add-health","seq":28,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.1","repo":"app","title":"Add a multiply helper"},"attempt":1}}
+{"v":1,"runId":"add-health","seq":28,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.1","repo":"app","title":"Add a multiply helper"},"attempt":1,"base":"<sha>"}}
 {"v":1,"runId":"add-health","seq":29,"ts":"1970-01-01T00:00:00.000Z","type":"install.started","data":{"step":"1.1","repo":"app"}}
 {"v":1,"runId":"add-health","seq":30,"ts":"1970-01-01T00:00:00.000Z","type":"install.finished","data":{"step":"1.1","repo":"app","durationMs":0}}
 {"v":1,"runId":"add-health","seq":31,"ts":"1970-01-01T00:00:00.000Z","type":"agent.started","data":{"step":"1.1","agent":"implementer-app","model":"anthropic/claude-sonnet-5-5","label":"Add a multiply helper","attempt":1}}
@@ -54,7 +54,7 @@
 {"v":1,"runId":"add-health","seq":54,"ts":"1970-01-01T00:00:00.000Z","type":"gate.finished","data":{"name":"testAffected","type":"testAffected","status":"pass","durationMs":0,"step":"1.1","outputRef":{"path":".factory/logs/add-health/<date>.jsonl","offset":0,"bytes":0}}}
 {"v":1,"runId":"add-health","seq":55,"ts":"1970-01-01T00:00:00.000Z","type":"gate.report","data":{"passed":true,"results":[{"name":"format","type":"format","status":"pass","durationMs":0},{"name":"lint","type":"lint","status":"pass","durationMs":0},{"name":"types","type":"types","status":"pass","durationMs":0},{"name":"testAffected","type":"testAffected","status":"pass","durationMs":0}],"durationMs":0,"step":"1.1","stage":"gates after rebase"}}
 {"v":1,"runId":"add-health","seq":56,"ts":"1970-01-01T00:00:00.000Z","type":"task.merged","data":{"task":{"id":"1.1","repo":"app","title":"Add a multiply helper"},"commit":"<sha>"}}
-{"v":1,"runId":"add-health","seq":57,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.2","repo":"app","title":"Add a divide helper"},"attempt":1}}
+{"v":1,"runId":"add-health","seq":57,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.2","repo":"app","title":"Add a divide helper"},"attempt":1,"base":"<sha>"}}
 {"v":1,"runId":"add-health","seq":58,"ts":"1970-01-01T00:00:00.000Z","type":"install.started","data":{"step":"1.2","repo":"app"}}
 {"v":1,"runId":"add-health","seq":59,"ts":"1970-01-01T00:00:00.000Z","type":"install.finished","data":{"step":"1.2","repo":"app","durationMs":0}}
 {"v":1,"runId":"add-health","seq":60,"ts":"1970-01-01T00:00:00.000Z","type":"agent.started","data":{"step":"1.2","agent":"implementer-app","model":"anthropic/claude-sonnet-5-5","label":"Add a divide helper","attempt":1}}
@@ -92,7 +92,7 @@
 {"v":1,"runId":"add-health","seq":92,"ts":"1970-01-01T00:00:00.000Z","type":"task.queued","data":{"task":{"id":"test-app","repo":"app","title":"Ensure every scenario of app has a test"},"attempt":1}}
 {"v":1,"runId":"add-health","seq":93,"ts":"1970-01-01T00:00:00.000Z","type":"phase.changed","data":{"from":"reviewing","to":"implementing"}}
 {"v":1,"runId":"add-health","seq":94,"ts":"1970-01-01T00:00:00.000Z","type":"progress.line","data":{"level":"always","text":"▶ implement: 1 task (max 1 agents)"}}
-{"v":1,"runId":"add-health","seq":95,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"test-app","repo":"app","title":"Ensure every scenario of app has a test"},"attempt":1}}
+{"v":1,"runId":"add-health","seq":95,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"test-app","repo":"app","title":"Ensure every scenario of app has a test"},"attempt":1,"base":"<sha>"}}
 {"v":1,"runId":"add-health","seq":96,"ts":"1970-01-01T00:00:00.000Z","type":"install.started","data":{"step":"test-app","repo":"app"}}
 {"v":1,"runId":"add-health","seq":97,"ts":"1970-01-01T00:00:00.000Z","type":"install.finished","data":{"step":"test-app","repo":"app","durationMs":0}}
 {"v":1,"runId":"add-health","seq":98,"ts":"1970-01-01T00:00:00.000Z","type":"agent.started","data":{"step":"test-app","agent":"tester","model":"anthropic/claude-sonnet-5-5","label":"Ensure every scenario of app has a test","attempt":1}}
