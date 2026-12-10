@@ -5,6 +5,8 @@ import { isSpecPath } from "../approval/approval.ts";
 import { maybeExport } from "../artifacts/export.ts";
 import { sessionInstructionPaths } from "../config/instructions.ts";
 import { repoLanguages } from "../config/schema.ts";
+import { artifactSteps } from "../crossrepo/steps.ts";
+import { applySync, syncStep } from "../crossrepo/sync.ts";
 import { PreconditionError } from "../errors.ts";
 import { gitOk } from "../exec.ts";
 import type { InstallStep } from "../gates/install.ts";
@@ -213,13 +215,92 @@ export interface FullSuiteResult {
 }
 
 /**
+ * Re-runs every artifact and pin step against the current provider heads. A consumer that
+ * differs from what the provider produces (a hand-edited vendored file) gets a sync commit,
+ * an `artifact.drift` event and a warning. A failing step is reported as an infrastructure
+ * failure (shown by `drive.ts` as a dependency install failure; no round is spent).
+ */
+async function checkArtifactDrift(
+  p: Pipeline,
+  id: string,
+): Promise<{
+  readonly drifted: readonly string[];
+  readonly failure?: { readonly repo: string; readonly detail: string };
+}> {
+  const drifted: string[] = [];
+  for (const full of artifactSteps(p.config)) {
+    // A consumer no task or sync branched has nothing to drift.
+    const consumers = full.consumers.filter((c) => p.run(id).branches[c.repo] !== undefined);
+    if (consumers.length === 0) continue;
+    const step = { ...full, consumers };
+    const result = await syncStep({
+      root: p.root,
+      config: p.config,
+      id,
+      step,
+      run: p.run(id),
+      force: true,
+    });
+    if (result.status === "skipped") continue;
+    if (result.status === "failed") {
+      const reason = `artifact ${result.name} failed: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`;
+      p.emit("artifact.failed", {
+        name: result.name,
+        provider: result.provider,
+        command: result.command,
+        exitCode: result.exitCode,
+        reason: result.output === "" ? reason : `${reason}\n${result.output}`,
+      });
+      return {
+        drifted,
+        failure: {
+          repo: result.provider,
+          detail: `artifact ${result.name}: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`,
+        },
+      };
+    }
+    if (!result.changed) continue;
+    await p.update(id, (d) => {
+      applySync(d, result);
+    });
+    for (const c of result.consumers) {
+      if (!c.changed) continue;
+      drifted.push(c.repo);
+      p.emit("artifact.drift", { name: result.name, repo: c.repo, paths: c.paths });
+      p.out(`⚠ artifact ${result.name} drifted in ${c.repo}`);
+    }
+    p.emit("artifact.synced", {
+      name: result.name,
+      provider: result.provider,
+      providerHead: result.providerHead,
+      changed: true,
+      consumers: result.consumers.map(({ repo, changed, commit, paths }) => ({
+        repo,
+        changed,
+        ...(commit === undefined ? {} : { commit }),
+        paths,
+      })),
+    });
+  }
+  return { drifted };
+}
+
+/**
  * §7 step 10: every touched repo installs its lockfile in the checkout it gates, then runs its
  * full gate set on `change/<id>`. A failure becomes a fix task (at most two rounds). An install
  * failure is infrastructure: no gates, no fix task, no round spent. Returns both outcomes.
  */
 export async function fullSuite(p: Pipeline, id: string): Promise<FullSuiteResult> {
+  const drift = await checkArtifactDrift(p, id);
+  if (drift.failure !== undefined) return { failing: [], installFailures: [drift.failure] };
   const run = p.run(id);
-  const repos = touchedRepos(run);
+  const repos = [
+    ...new Set([
+      ...touchedRepos(run),
+      ...drift.drifted,
+      ...Object.values(run.artifacts).flatMap((a) => Object.keys(a.consumers)),
+    ]),
+  ];
   p.out(`▶ full suite: ${repos.join(", ")}`);
   const failing: string[] = [];
   const installFailures: { repo: string; detail: string }[] = [];
