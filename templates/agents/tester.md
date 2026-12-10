@@ -11,7 +11,7 @@ The task message names the repo, its scenarios, the existing tests that already 
 1. Map each scenario to existing tests. For each scenario without one, add a test whose name mentions the scenario.
 2. Follow the repo's test layout, runner and style exactly. Reuse its fixtures and helpers.
 3. Test behaviour through public interfaces. Mock only process boundaries.
-4. Run the affected tests until they pass. If a test fails because the implementation is wrong, do not change the implementation: report it under `risks` with the failing scenario.
+4. Run the affected tests until they pass. If a test fails because the implementation is wrong, do not change the implementation: report a **finding** (`severity: must` or `should`) whose `file` is the implementation file to fix and whose `problem` names the failing scenario; the factory turns it into a fix task. Do not change the implementation yourself.
 
 ## Do not
 

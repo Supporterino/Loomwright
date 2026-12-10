@@ -30,7 +30,9 @@ export type AttemptResult =
    * Infrastructure failed (agent server down, rate-limited too long, dependency install):
    * retried without spending the budget; the change pauses after repeats.
    */
-  | { status: "transient"; reason: string };
+  | { status: "transient"; reason: string }
+  /** Back to pending, budget untouched; the attempt changed the task's dependencies. */
+  | { status: "requeued"; reason: string };
 
 /** Consecutive infrastructure failures after which the change pauses instead of looping. */
 const MAX_TRANSIENT = 3;
@@ -352,6 +354,16 @@ export class Scheduler {
           }
           await new Promise((r) => setTimeout(r, 1000));
           continue;
+        }
+        if (result.status === "requeued") {
+          const task = await this.#mutateTask(id, (t) => {
+            t.status = "pending";
+            t.gatesPassed = false;
+            recordTask(t, "requeued", result.reason);
+          });
+          this.#transient = 0;
+          this.#emit({ type: "requeued", task, reason: result.reason });
+          return; // #dispatch re-checks the dependencies (the new tasks) on the next loop
         }
         if (result.status === "passed") {
           passed = true;
