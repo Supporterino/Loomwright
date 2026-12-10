@@ -485,11 +485,12 @@ export async function reapprove(
     }
     return { changed: false, approval: prior, specCommit: prior.specCommit };
   }
+  // Before the re-stamp: if this stops midway the approval still differs, so a retry re-plans.
+  if (plan !== undefined) await applyReplan(p, id, run, plan, branches);
   const approval = await restamp(p, id, dir, specCommit, "manual re-approval");
   await p.update(id, (d) => {
     d.specFindings = [];
   });
-  if (plan !== undefined) await applyReplan(p, id, run, plan, branches);
   appendLog(p.root, id, {
     kind: "reapprove",
     approver: approval.approver,

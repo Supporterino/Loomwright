@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { replanTasks } from "@loomwright/core/pipeline/replan";
 import { loadRun, TaskState } from "@loomwright/core/state/run";
@@ -135,6 +135,26 @@ describe("reapprove --allow-plan-change", () => {
     expect(await fixtureGit(backend, "branch", "--list", branch)).toBe("");
     const patch = join(fx.root, ".factory/runs", ID, "stale", "1.2-replanned.patch");
     expect(readFileSync(patch, "utf8")).toContain("BROKEN");
+  });
+
+  test("Interrupted re-plan: the approval is not re-stamped, so a retry re-plans", async () => {
+    await pausedChange();
+    const approvalBytes = readFileSync(approvalFile());
+    writePlan([T11, { ...T12, touches: ["internal/other/**"] }]);
+    // A file where the stale-patch directory belongs makes dropTaskWork fail midway.
+    const stale = join(fx.root, ".factory/runs", ID, "stale");
+    mkdirSync(dirname(stale), { recursive: true });
+    writeFileSync(stale, "blocked");
+
+    const failed = await cli(fx.root, "reapprove", ID, "--allow-plan-change");
+    expect(failed.code).not.toBe(ExitCode.Ok);
+    expect(readFileSync(approvalFile()).equals(approvalBytes)).toBe(true);
+
+    rmSync(stale);
+    const retry = await cli(fx.root, "reapprove", ID, "--allow-plan-change");
+    expect(retry.code).toBe(ExitCode.Ok);
+    expect(task("1.2")?.touches).toEqual(["internal/other/**"]);
+    expect(readFileSync(approvalFile()).equals(approvalBytes)).toBe(false);
   });
 
   test("Merged task removed: exit 4, names the task and changes nothing", async () => {
