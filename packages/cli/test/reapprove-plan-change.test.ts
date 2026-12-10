@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { replanTasks } from "@loomwright/core/pipeline/replan";
-import { loadRun } from "@loomwright/core/state/run";
+import { loadRun, TaskState } from "@loomwright/core/state/run";
 import {
   factoryScript,
   type ScriptedTask,
@@ -179,5 +179,27 @@ describe("reapprove --allow-plan-change", () => {
 
     const removed = replanTasks(run, plan([T11]));
     expect(removed.ok && removed.removed).toEqual(["1.2"]);
+  });
+
+  test("replanTasks drops removed task ids from kept follow-up tasks' deps", async () => {
+    await pausedChange();
+    const run = loadRun(fx.root, ID);
+    if (run === undefined) throw new Error("no run");
+    const followUp = TaskState.parse({
+      id: "1.2-test",
+      title: "Test 1.2",
+      repo: SERVER,
+      deps: ["1.1", "1.2"],
+      touches: [],
+      kind: "test",
+      status: "pending",
+    });
+    const withFollowUp = { ...run, tasks: [...run.tasks, followUp] };
+    const res = replanTasks(withFollowUp, [
+      { id: T11.id, title: T11.title, repo: T11.repo, deps: [], touches: T11.touches },
+    ]);
+    expect(res.ok && res.removed).toEqual(["1.2"]);
+    if (!res.ok) return;
+    expect(res.tasks.find((t) => t.id === "1.2-test")?.deps).toEqual(["1.1"]);
   });
 });

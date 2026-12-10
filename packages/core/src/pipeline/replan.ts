@@ -51,10 +51,19 @@ export function replanTasks(run: RunState, plan: readonly DagTask[]): Replan {
     return fresh;
   });
   const removed: string[] = [];
+  const followUps: TaskState[] = [];
   for (const task of run.tasks) {
     if (planned.has(task.id)) continue;
     if (task.kind === "task" && task.status !== "merged") removed.push(task.id);
-    else if (task.kind !== "task") tasks.push(task);
+    else if (task.kind !== "task") followUps.push(task);
+  }
+  // A dep on a removed task would never be satisfied, so the follow-up would wait forever.
+  for (const task of followUps) {
+    tasks.push(
+      task.deps.some((d) => removed.includes(d))
+        ? { ...task, deps: task.deps.filter((d) => !removed.includes(d)) }
+        : task,
+    );
   }
   const newRepos = [...new Set(plan.map((t) => t.repo))].filter(
     (r) => run.branches[r] === undefined,
