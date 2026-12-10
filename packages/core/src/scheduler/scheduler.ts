@@ -311,10 +311,11 @@ export class Scheduler {
    * A commit timed out (a locked signer): not the task's fault. Back to pending with the
    * gates kept, no budget spent, and the run pauses with the reason.
    */
-  async #haltOnCommitTimeout(id: string, reason: string): Promise<void> {
+  async #haltOnCommitTimeout(id: string, reason: string, gatesPassed: boolean): Promise<void> {
     const task = await this.#mutateTask(id, (t) => {
       t.status = "pending";
-      t.gatesPassed = true;
+      // A timeout before the gates (rebase, artifact commit) must not mark them passed.
+      if (gatesPassed) t.gatesPassed = true;
       recordTask(t, "commit timed out", reason);
     });
     this.#haltReason ??= reason;
@@ -360,7 +361,7 @@ export class Scheduler {
           } catch (err) {
             const reason = err instanceof Error ? err.message : String(err);
             if (err instanceof CommitTimeoutError)
-              return { status: "commit-timeout", reason } as const;
+              return { status: "commit-timeout", reason, afterGates: err.afterGates } as const;
             return err instanceof TransientError
               ? ({ status: "transient", reason: `the agent runtime failed (${reason})` } as const)
               : ({
@@ -370,7 +371,8 @@ export class Scheduler {
           }
         });
         if (result === undefined || this.#aborted()) return this.#interrupted(id);
-        if (result.status === "commit-timeout") return this.#haltOnCommitTimeout(id, result.reason);
+        if (result.status === "commit-timeout")
+          return this.#haltOnCommitTimeout(id, result.reason, result.afterGates);
         if (result.status === "transient") {
           // Not the task's fault: back to pending, budget untouched; stop after repeats.
           this.#transient++;
@@ -426,7 +428,8 @@ export class Scheduler {
         try {
           merge = await this.#merges.run(task.repo, () => runner.merge(task));
         } catch (err) {
-          if (err instanceof CommitTimeoutError) return this.#haltOnCommitTimeout(id, err.message);
+          if (err instanceof CommitTimeoutError)
+            return this.#haltOnCommitTimeout(id, err.message, true);
           throw err;
         }
         if (merge.status === "merged") {

@@ -58,6 +58,9 @@ export class TransientError extends Error {
  * failure: the task stays pending with its gates kept and the run pauses.
  */
 export class CommitTimeoutError extends FactoryError {
+  /** Set by the implementer when the timed-out commit came after the task's gates passed. */
+  afterGates = false;
+
   constructor(
     readonly repo: string,
     readonly settings: Readonly<Record<string, string>>,
