@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { findWorkspaceRoot } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { eventLogPath, lastCompleteSeq } from "@loomwright/core/events/jsonl";
@@ -390,6 +391,17 @@ the aborted change (or another one) when you are ready.`,
 
 const RETRY_OPTIONS = {
   task: { type: "string", complete: "task", description: "The failed task id to requeue" },
+  "add-touch": {
+    type: "string",
+    multiple: true,
+    description: "Add a glob to the task's touches (repeatable; must stay inside the repo)",
+  },
+  answer: { type: "string", description: "Operator answer shown to the next attempt" },
+  "answer-file": {
+    type: "string",
+    complete: "file",
+    description: "Read the operator answer from a file (trimmed)",
+  },
 } satisfies CommandOptions;
 
 export const retryCommand: Command = {
@@ -397,16 +409,42 @@ export const retryCommand: Command = {
   summary: "Reset a failed task's retry budget after a human fix",
   options: RETRY_OPTIONS,
   positionals: [{ name: "change-id", complete: "change" }],
-  help: `Usage: loomwright retry <change-id> --task <id>
+  help: `Usage: loomwright retry <change-id> --task <id> [--add-touch <glob>]... [--answer <text> | --answer-file <path>]
 
 Puts a failed task back in the queue with a fresh retry budget and un-cancels the tasks
-that were cancelled because of it. Continue the change with \`loomwright resume <id>\`.`,
+that were cancelled because of it. Continue the change with \`loomwright resume <id>\`.
+
+  --add-touch <glob>      Append a glob to the task's touches (repeatable; no absolute
+                          paths, backslashes or \`..\` segments)
+  --answer <text>         Operator answer, shown to the next attempt
+  --answer-file <path>    Like --answer, read from a file (relative to the current directory)
+
+Only after \`approve\`: before that, openspec/changes/<id>/tasks.md is the task plan.`,
   async run(args, io) {
     const { values, positionals } = parseCommandArgs("retry", args, RETRY_OPTIONS, true);
     const id = changeId("retry", positionals);
     if (values.task === undefined) throw new UsageError("retry: --task <id> is required");
+    if (values.answer !== undefined && values["answer-file"] !== undefined)
+      throw new UsageError("retry: use either --answer or --answer-file, not both");
+    const addTouches = values["add-touch"] ?? [];
+    for (const glob of addTouches) {
+      if (glob.startsWith("/") || glob.includes("\\") || glob.split("/").includes(".."))
+        throw new UsageError(`retry: --add-touch "${glob}" must stay inside the repo`);
+    }
+    const answerFile = values["answer-file"];
+    const answer =
+      answerFile === undefined
+        ? values.answer
+        : (
+            await readFile(resolve(io.cwd, answerFile), "utf8").catch(() => {
+              throw new UsageError(`retry: cannot read --answer-file "${answerFile}"`);
+            })
+          ).trim();
     const factory = await openReadOnlyFactory(io);
-    await factory.retry(id, values.task);
+    await factory.retry(id, values.task, {
+      addTouches,
+      ...(answer === undefined ? {} : { answer }),
+    });
     return ExitCode.Ok;
   },
 };

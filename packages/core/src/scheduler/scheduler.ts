@@ -108,10 +108,28 @@ export interface RunSummary {
 
 const TERMINAL = new Set(["merged", "failed", "cancelled"]);
 
-/** Puts a failed task back in the queue with a fresh budget and un-cancels its dependents. */
-export function retryTask(draft: RunState, taskId: string): void {
+export interface RetryAmendment {
+  readonly addTouches?: readonly string[];
+  readonly answer?: string;
+}
+
+/**
+ * Puts a failed task back in the queue with a fresh budget and un-cancels its dependents.
+ * Returns the touches that were actually added (those not already present).
+ */
+export function retryTask(draft: RunState, taskId: string, amend?: RetryAmendment): string[] {
   const task = draft.tasks.find((t) => t.id === taskId);
   if (task === undefined) throw new Error(`no task ${taskId}`);
+  const added: string[] = [];
+  for (const glob of amend?.addTouches ?? []) {
+    if (!task.touches.includes(glob) && !added.includes(glob)) added.push(glob);
+  }
+  task.touches.push(...added);
+  if (added.length > 0) recordTask(task, "amended", `touches: ${added.join(", ")}`);
+  if (amend?.answer !== undefined) {
+    task.answers.push(amend.answer);
+    recordTask(task, "amended", "answer added");
+  }
   task.status = "pending";
   task.failures = 0;
   delete task.lastError;
@@ -123,6 +141,7 @@ export function retryTask(draft: RunState, taskId: string): void {
       if (t && t.status === "pending") t.status = "cancelled";
     }
   }
+  return added;
 }
 
 export class Scheduler {
