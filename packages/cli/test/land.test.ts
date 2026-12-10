@@ -317,3 +317,81 @@ describe("land with submodules", () => {
     ).toBe("");
   });
 });
+
+describe("land commits matching pointer bumps", () => {
+  let fx: Fixture;
+  beforeEach(async () => {
+    fx = await createInitialisedSubmoduleFixture(["init"]);
+  });
+  afterEach(() => fx.cleanup());
+
+  /** A done change whose submodule has a commit the AI repo does not point at yet. */
+  async function dirtyPointerChange(): Promise<string> {
+    const backend = loadConfig(fx.root).config.repos.find((repo) => repo.name === "backend");
+    if (backend === undefined) throw new Error("backend repo missing");
+    const aiBase = await gitOut(fx.root, "rev-parse", "HEAD");
+    await branchAiRepo(fx.root, ID);
+    const sub = await branchSubmodule(fx.root, backend, ID);
+    const dir = join(fx.root, "repos/backend");
+    const run = newRun(ID, "Land backend", "done");
+    run.tasks = [
+      TaskState.parse({
+        id: "1.1",
+        title: "Land backend",
+        repo: "backend",
+        deps: [],
+        touches: ["**"],
+        status: "merged",
+      }),
+    ];
+    run.branches = {
+      backend: { branch: changeBranch(ID), base: sub.base },
+      ".": { branch: changeBranch(ID), base: aiBase },
+    };
+    saveRun(fx.root, run);
+    return dir;
+  }
+
+  test("Operator fix left the pointer dirty: commits the bump and lands", async () => {
+    const dir = await dirtyPointerChange();
+    writeFileSync(join(dir, "fix.txt"), "operator fix\n");
+    await fixtureGit(dir, "add", "-A");
+    await fixtureGit(dir, "commit", "-q", "-m", "fix: operator fix");
+    const tip = await gitOut(dir, "rev-parse", "HEAD");
+
+    const out = await cli(fx.root, "land", ID, "--yes");
+    expect(out.code).toBe(ExitCode.Ok);
+    expect(out.out).toContain(`landed ${ID}`);
+    expect(out.out).toContain("pointer bumps:");
+    expect(await gitOut(fx.root, "branch", "--show-current")).toBe("main");
+    expect(await gitOut(fx.root, "rev-parse", "HEAD:repos/backend")).toBe(tip);
+    const log = await gitOut(fx.root, "log", "--format=%B");
+    expect(log).toContain(`chore(submodules): point to change/${ID} heads`);
+    expect(log).toContain(`Change-Id: ${ID}`);
+  });
+
+  test("Pointer differs from the change branch: exits 4 and commits nothing", async () => {
+    const dir = await dirtyPointerChange();
+    await fixtureGit(dir, "switch", "-q", "--detach");
+    await fixtureGit(dir, "commit", "-q", "--allow-empty", "-m", "chore: elsewhere");
+    const head = await gitOut(fx.root, "rev-parse", "HEAD");
+
+    const out = await cli(fx.root, "land", ID, "--yes");
+    expect(out.code).toBe(ExitCode.Precondition);
+    expect(out.err).toContain("repos/backend");
+    expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(head);
+  });
+
+  test("No TTY and no --yes: exits 4 and suggests --yes", async () => {
+    const dir = await dirtyPointerChange();
+    writeFileSync(join(dir, "fix.txt"), "operator fix\n");
+    await fixtureGit(dir, "add", "-A");
+    await fixtureGit(dir, "commit", "-q", "-m", "fix: operator fix");
+    const head = await gitOut(fx.root, "rev-parse", "HEAD");
+
+    const out = await cli(fx.root, "land", ID);
+    expect(out.code).toBe(ExitCode.Precondition);
+    expect(out.err).toContain("--yes");
+    expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(head);
+  });
+});

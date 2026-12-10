@@ -36,6 +36,8 @@ export interface LandOutcome {
   readonly dryRun: boolean;
   readonly repos: readonly LandRepoResult[];
   readonly pointerCommit?: string;
+  /** The commit that recorded operator-left submodule pointers matching the change heads. */
+  readonly pointerBump?: string;
   readonly deletedBranches: readonly string[];
   readonly keptBranches: readonly string[];
   readonly cleaned: readonly string[];
@@ -48,6 +50,10 @@ export interface LandOutcome {
 
 export interface LandOptions {
   readonly dryRun?: boolean;
+  /** Commit matching submodule pointer bumps without asking. */
+  readonly yes?: boolean;
+  /** Asks the operator; absent when there is no TTY. */
+  readonly confirm?: (question: string) => Promise<boolean>;
 }
 
 const refs = {
@@ -289,6 +295,57 @@ function removeSessions(root: string, id: string): string[] {
 }
 
 /**
+ * When the AI repo is dirty only in submodule gitlinks that each equal the head of the
+ * submodule's change branch, commit them on the AI change branch (after confirmation). Any other
+ * dirt is left for `ensureClean` to report. Returns the commit, or undefined when nothing applies.
+ */
+async function commitMatchingPointers(
+  root: string,
+  id: string,
+  repos: readonly RepoConfig[],
+  options: LandOptions,
+): Promise<string | undefined> {
+  const dirty = await dirtyPaths(root);
+  if (dirty.length === 0) return undefined;
+  const subPaths = repos.filter((repo) => repo.path !== ".").map((repo) => repo.path);
+  if (dirty.some((path) => !subPaths.includes(path))) return undefined;
+
+  const mismatches: string[] = [];
+  for (const path of dirty) {
+    const dir = join(root, path);
+    if ((await dirtyPaths(dir)).length > 0) return undefined;
+    const tip = await branchTip(dir, changeBranch(id));
+    if (tip === undefined || (await revParse(dir, "HEAD")) !== tip) mismatches.push(path);
+  }
+  if (mismatches.length > 0)
+    throw new PreconditionError(
+      `the submodule pointer of ${mismatches.join(", ")} does not match ${changeBranch(id)}'s head`,
+      ["check out change/<id> in the submodule, or commit or revert the pointer yourself"],
+    );
+
+  const subject = `chore(submodules): point to ${changeBranch(id)} heads`;
+  if (options.yes !== true) {
+    if (options.confirm === undefined)
+      throw new PreconditionError(
+        `${root} has uncommitted submodule pointers that match ${changeBranch(id)}`,
+        [`re-run with --yes to commit them as "${subject}"`],
+      );
+    if (
+      !(await options.confirm(`commit the pointer bumps of ${dirty.join(", ")} as "${subject}"?`))
+    )
+      throw new PreconditionError(
+        `the submodule pointers of ${dirty.join(", ")} were left uncommitted`,
+        ["commit or revert them, or re-run with --yes"],
+      );
+  }
+
+  const branch = changeBranch(id);
+  if ((await refExists(root, refs.local(branch))) && (await currentBranch(root)) !== branch)
+    await gitOk(["switch", "-q", branch], { cwd: root });
+  return commitPaths(root, dirty, subject, { "Change-Id": id });
+}
+
+/**
  * Land a finished change: merge its change branches into the base branches, update submodule
  * pointers, delete local branches and remove ephemeral state. Reports, usage ledgers and logs
  * are kept. On any branch that cannot be deleted, the run and approval stay so `land` can be
@@ -334,6 +391,10 @@ async function landChangeUnsigned(
 
   const repos = reposFor(config, run);
   if (repos.length === 0) throw new PreconditionError(`no repos found for ${id}`);
+  const pointerBump =
+    !dryRun && config.layout === "submodules"
+      ? await commitMatchingPointers(root, id, repos, options)
+      : undefined;
   for (const repo of repos) {
     const dir = join(root, repo.path);
     await ensureClean(dir, repo.path === "." ? "the AI repo" : `submodule ${repo.path}`);
@@ -478,6 +539,7 @@ async function landChangeUnsigned(
     dryRun,
     repos: results,
     ...(pointerCommit === undefined ? {} : { pointerCommit }),
+    ...(pointerBump === undefined ? {} : { pointerBump }),
     deletedBranches: branches.deleted,
     keptBranches: branches.kept,
     cleaned,

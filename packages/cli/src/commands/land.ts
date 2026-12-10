@@ -12,9 +12,14 @@ const OPTIONS = {
     description: "Show the merges and cleanup without changing anything",
   },
   json: { type: "boolean", default: false, description: "Print the result as JSON" },
+  yes: {
+    type: "boolean",
+    default: false,
+    description: "Commit matching submodule pointer bumps without asking",
+  },
 } satisfies CommandOptions;
 
-const HELP = `Usage: loomwright land <change-id> [--dry-run] [--json]
+const HELP = `Usage: loomwright land <change-id> [--dry-run] [--yes] [--json]
 
 Merges a finished change back into its base branches and removes what it no longer needs.
 The factory still never pushes: every merge stays local.
@@ -30,10 +35,13 @@ under factory-records/ before cleanup; otherwise a successful land hints how to 
 them later with \`loomwright artifacts sync <id>\`.
 
   --dry-run   Print the plan only; merge and delete nothing
+  --yes       Commit submodule pointer bumps that match the change branches' heads without asking
   --json      Machine-readable result
 
 The change must be done. The workspace and the change's worktrees must be clean; a merge
-conflict aborts that merge and leaves the change branches in place.`;
+conflict aborts that merge and leaves the change branches in place. The one exception: when
+the AI repo is dirty only in submodule pointers that each equal the head of that submodule's
+\`change/<id>\`, land offers to commit them first (refused without a TTY or --yes).`;
 
 export const landCommand: Command = {
   name: "land",
@@ -51,7 +59,11 @@ export const landCommand: Command = {
     if (root === undefined) throw new PreconditionError("not inside a git repository");
     const { config } = loadConfig(root);
 
-    const outcome = await landChange(root, config, id, { dryRun: values["dry-run"] });
+    const outcome = await landChange(root, config, id, {
+      dryRun: values["dry-run"],
+      yes: values.yes,
+      ...(io.confirm ? { confirm: io.confirm } : {}),
+    });
     if (values.json) {
       io.out(JSON.stringify(outcome, null, 2));
       return outcome.keptBranches.length > 0 ? ExitCode.Precondition : ExitCode.Ok;
@@ -65,6 +77,8 @@ export const landCommand: Command = {
         `  ${repo.status === "missing" ? "…" : "✓"} ${where}: ${repo.target} <- ${repo.branch} (${repo.status}${commit})`,
       );
     }
+    if (outcome.pointerBump !== undefined)
+      io.out(`  ✓ pointer bumps: ${outcome.pointerBump.slice(0, 12)}`);
     if (outcome.pointerCommit !== undefined)
       io.out(`  ✓ submodule pointers: ${outcome.pointerCommit.slice(0, 12)}`);
     if (outcome.dryRun) {
