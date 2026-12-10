@@ -14,7 +14,7 @@ import { instructionPaths } from "../config/instructions.ts";
 import { type FactoryConfig, repoLanguages } from "../config/schema.ts";
 import { artifactSteps, type SyncStep, triggeredSteps } from "../crossrepo/steps.ts";
 import { applySync, syncStep } from "../crossrepo/sync.ts";
-import { PreconditionError } from "../errors.ts";
+import { CommitTimeoutError, PreconditionError } from "../errors.ts";
 import type { EventType, TruncationRef } from "../events/protocol.ts";
 import { readEventLines } from "../events/reader.ts";
 import { git, gitOk } from "../exec.ts";
@@ -982,10 +982,17 @@ export class PipelineTaskRunner implements TaskRunner {
     }
     // Follow-up kinds have a fixed commit type; spec tasks derive it from the title.
     const type = task.kind === "test" ? "test" : task.kind === "task" ? undefined : "fix";
-    const commit = await commitTask(dir, this.id, task.id, task.title, type, {
-      style: this.p.config.commits.style,
-      ...(this.p.config.commits.scopes ? { scope: task.repo } : {}),
-    });
+    let commit: string | undefined;
+    try {
+      commit = await commitTask(dir, this.id, task.id, task.title, type, {
+        style: this.p.config.commits.style,
+        ...(this.p.config.commits.scopes ? { scope: task.repo } : {}),
+      });
+    } catch (err: unknown) {
+      // Only a timeout here follows the gates; one in #begin must not mark them passed.
+      if (err instanceof CommitTimeoutError) err.afterGates = true;
+      throw err;
+    }
     this.p.emit("task.passed", {
       task: taskRef(task),
       attempt: ctx.attempt,

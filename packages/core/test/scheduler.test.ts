@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TransientError } from "../src/errors.ts";
+import { CommitTimeoutError, TransientError } from "../src/errors.ts";
 import { taskEventPayload } from "../src/pipeline/implement.ts";
 import {
   type AttemptContext,
@@ -372,6 +372,32 @@ describe("Scheduler", () => {
     expect((await schedule(runner)).status).toBe("complete");
     expect(runner.log.filter((l) => l.endsWith(" 1.1"))).toEqual(["merge 1.1"]);
     expect(runner.log).toContain("start 1.2");
+  });
+
+  test("a commit timeout before the gates (begin) does not mark the gates passed", async () => {
+    seed([{ id: "1.1" }]);
+    const runner = new FakeRunner();
+    runner.attempt = async () => {
+      throw new CommitTimeoutError("loomwright", { "commit.gpgsign": "true" });
+    };
+    expect((await schedule(runner)).status).not.toBe("complete");
+    expect(task("1.1")).toMatchObject({ status: "pending", failures: 0, gatesPassed: false });
+    // Resumed: the agent runs again instead of the task merging straight away.
+    const again = new FakeRunner();
+    expect((await schedule(again)).status).toBe("complete");
+    expect(again.log).toContain("start 1.1");
+  });
+
+  test("a commit timeout after the gates keeps the gates passed", async () => {
+    seed([{ id: "1.1" }]);
+    const runner = new FakeRunner();
+    runner.attempt = async () => {
+      const err = new CommitTimeoutError("loomwright", { "commit.gpgsign": "true" });
+      err.afterGates = true;
+      throw err;
+    };
+    await schedule(runner);
+    expect(task("1.1")).toMatchObject({ status: "pending", failures: 0, gatesPassed: true });
   });
 
   test("an interrupt during the re-gate spends nothing (audit P7)", async () => {
