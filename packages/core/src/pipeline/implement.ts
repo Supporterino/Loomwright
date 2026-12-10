@@ -24,7 +24,7 @@ import { resolveGates } from "../gates/resolve.ts";
 import { type GateEvent, type GateInfo, type GateReport, runGates } from "../gates/run.ts";
 import { worktreeFiles } from "../gates/targets.ts";
 import { branchSubmodule } from "../git/branching.ts";
-import { commitTask } from "../git/commit.ts";
+import { clearPendingCommit, commitAll, commitTask, readPendingCommit } from "../git/commit.ts";
 import { abortRebase, mergeTask } from "../git/merge-queue.ts";
 import { changeBranch, currentBranch, ensureClean, refExists, revParse } from "../git/repo.ts";
 import { rebaseTaskWorktree } from "../git/task-rebase.ts";
@@ -1067,6 +1067,13 @@ export class PipelineTaskRunner implements TaskRunner {
     const repo = this.p.repo(task.repo);
     const repoDir = this.p.repoDir(repo);
     if (this.#serial) {
+      // A task commit that timed out on its signer: replay it (a second timeout throws again
+      // and keeps the marker) so the work is not left uncommitted for the next task.
+      const pending = await readPendingCommit(repoDir);
+      if (pending) {
+        await commitAll(repoDir, pending.subject, pending.trailers);
+        await clearPendingCommit(repoDir);
+      }
       await this.p.update(this.id, (d) => {
         if (d.serialOwner[task.repo] === task.id) delete d.serialOwner[task.repo];
       });
