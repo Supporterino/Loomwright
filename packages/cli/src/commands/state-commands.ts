@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { findWorkspaceRoot } from "@loomwright/core/config/load";
+import { join, relative, resolve } from "node:path";
+import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { eventLogPath, lastCompleteSeq } from "@loomwright/core/events/jsonl";
 import { ExitCode } from "@loomwright/core/exit-codes";
@@ -199,10 +199,65 @@ function printRun(
   }
 }
 
+/** Reads `key` from an untyped handoff as a list of strings; anything else is empty. */
+function handoffList(handoff: unknown, key: string): string[] {
+  if (typeof handoff !== "object" || handoff === null) return [];
+  const value: unknown = Reflect.get(handoff, key);
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}
+
+/** `status <id> --task <n>`: one task, every field, nothing truncated. */
+function printTaskDetail(io: Io, root: string, run: RunState, task: TaskState): void {
+  const block = (label: string, text: string): void => {
+    io.out(`${label}:`);
+    for (const line of text.split("\n")) io.out(`  ${line}`);
+  };
+  const list = (label: string, items: readonly string[]): void => {
+    io.out(`${label}: ${items.length === 0 ? "none" : ""}`.trimEnd());
+    for (const item of items) io.out(`  - ${item}`);
+  };
+  let budget: number | undefined;
+  try {
+    budget = loadConfig(root).config.gates.maxRetries + 1;
+  } catch {
+    // An unreadable config only costs the "of N" part of the failure count.
+  }
+  const computed = `.factory/worktrees/${run.id}/${task.repo}/${task.id}`;
+  const worktree =
+    task.worktree !== undefined
+      ? relative(root, task.worktree)
+      : existsSync(join(root, computed))
+        ? computed
+        : undefined;
+  const handoff = run.handoffs[task.id];
+  io.out(`task ${task.id} — ${task.title}`);
+  io.out(`repo: ${task.repo}`);
+  io.out(`kind: ${task.kind}`);
+  io.out(`status: ${task.status}`);
+  io.out(`failures: ${budget === undefined ? task.failures : `${task.failures} of ${budget}`}`);
+  if (task.lastError !== undefined) block("last error", task.lastError);
+  if (task.lastGateOutput) block("last gate output", task.lastGateOutput);
+  list("risks", handoffList(handoff, "risks"));
+  list("open questions", handoffList(handoff, "openQuestions"));
+  list("touches", task.touches);
+  list("deps", task.deps);
+  if (worktree !== undefined) io.out(`worktree: ${worktree}`);
+  if (task.branch !== undefined) io.out(`branch: ${task.branch}`);
+  if (task.base !== undefined) io.out(`base: ${task.base}`);
+  list("answers", task.answers);
+  list(
+    "history",
+    task.history
+      .slice(-5)
+      .map((h) => `${h.at} ${h.event}${h.detail === undefined ? "" : ` ${h.detail}`}`),
+  );
+}
+
 const STATUS_OPTIONS = {
   json: { type: "boolean", default: false, description: "Print the state as JSON" },
   watch: { type: "boolean", default: false, description: "Reprint the view until Ctrl-C" },
   interval: { type: "string", description: "Heartbeat seconds with --watch (default 2)" },
+  task: { type: "string", complete: "task", description: "Print one task's full detail" },
 } satisfies CommandOptions;
 
 export const statusCommand: Command = {
@@ -210,11 +265,15 @@ export const statusCommand: Command = {
   summary: "Show the active change, the queue, task states and branches",
   options: STATUS_OPTIONS,
   positionals: [{ name: "change-id", optional: true, complete: "change" }],
-  help: `Usage: loomwright status [<change-id>] [--json] [--watch [--interval <seconds>]]
+  help: `Usage: loomwright status [<change-id>] [--json] [--watch [--interval <seconds>]] [--task <id>]
 
 Without an id: the active change (if any), the queue and every known change.
 With an id: that change's phase, branches, task DAG with states, retries and worktrees.
 
+  --task <id>        Print one task's full detail (needs a change id; not with --json or
+                     --watch): status, failures, the whole last error, handoff risks and
+                     open questions, touches, deps, worktree, branch, base, operator
+                     answers and the last five history entries
   --watch            Reprint the same view after each event, at least once per interval,
                      until Ctrl-C (a second terminal is the easiest way to watch a long run)
   --interval <s>     Heartbeat seconds with --watch (default 2) and the fallback poll period;
@@ -223,8 +282,20 @@ With an id: that change's phase, branches, task DAG with states, retries and wor
     const { values, positionals } = parseCommandArgs("status", args, STATUS_OPTIONS, true);
     if (values.watch && values.json)
       throw new UsageError("status: --watch and --json exclude each other");
+    if (values.task !== undefined) {
+      if (positionals.length === 0) throw new UsageError("status: --task needs a <change-id>");
+      if (values.watch || values.json)
+        throw new UsageError("status: --task cannot be combined with --watch or --json");
+    }
     const root = await workspace(io);
     const id = positionals.length > 0 ? changeId("status", positionals) : undefined;
+    if (values.task !== undefined && id !== undefined) {
+      const run = requireRun(root, id);
+      const task = run.tasks.find((t) => t.id === values.task);
+      if (task === undefined) throw new UsageError(`status: ${id} has no task ${values.task}`);
+      printTaskDetail(io, root, run, task);
+      return ExitCode.Ok;
+    }
     if (values.watch) {
       const seconds = values.interval === undefined ? 2 : Number(values.interval);
       if (!Number.isFinite(seconds) || seconds <= 0)
