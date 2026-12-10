@@ -11,21 +11,26 @@ function tail(text: string, limit = 2_000): string {
 }
 
 describe("the status --watch suite is deterministic", () => {
-  test(`repeated parallel runs stay green (${REPETITIONS} repetitions)`, () => {
-    const failures: string[] = [];
-    for (let repetition = 1; repetition <= REPETITIONS; repetition += 1) {
-      // No `-t` filter: every watch test must repeat, including the ones that do not mention watch.
-      const run = spawnSync(
-        process.execPath,
-        ["test", WATCH_SUITE, "--parallel", "--timeout", "60000"],
-        { cwd: ROOT, encoding: "utf8" },
-      );
-      if (run.status !== 0) {
-        failures.push(
-          `repetition ${repetition} exited ${String(run.status)}\n${tail(run.stdout)}${tail(run.stderr)}`,
+  // Opt-in stress test (ADR-0056): AI_FACTORY_STRESS=1 runs it.
+  test.skipIf(process.env.AI_FACTORY_STRESS !== "1")(
+    `repeated parallel runs stay green (${REPETITIONS} repetitions)`,
+    () => {
+      const failures: string[] = [];
+      for (let repetition = 1; repetition <= REPETITIONS; repetition += 1) {
+        // No `-t` filter: every watch test must repeat, including the ones that do not mention watch.
+        const run = spawnSync(
+          process.execPath,
+          ["test", WATCH_SUITE, "--parallel", "--timeout", "60000"],
+          { cwd: ROOT, encoding: "utf8" },
         );
+        if (run.status !== 0) {
+          failures.push(
+            `repetition ${repetition} exited ${String(run.status)}\n${tail(run.stdout)}${tail(run.stderr)}`,
+          );
+        }
       }
-    }
-    expect(failures).toEqual([]);
-  }, 180_000);
+      expect(failures).toEqual([]);
+    },
+    180_000,
+  );
 });

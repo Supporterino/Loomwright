@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
-  createSingleRepoFixture,
-  createSubmoduleFixture,
+  createInitialisedSingleRepoFixture,
+  createInitialisedSubmoduleFixture,
   type Fixture,
   fixtureGit,
   writeFiles,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, gitOut } from "../../../test/helpers.ts";
+import { gitOut } from "../../../test/helpers.ts";
 import { loadConfig } from "../src/config/load.ts";
 import { PreconditionError } from "../src/errors.ts";
 import { ExitCode } from "../src/exit-codes.ts";
@@ -65,8 +65,7 @@ async function commitOnChange(
 describe("change diff", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
   });
   afterEach(() => fx.cleanup());
 
@@ -175,8 +174,7 @@ describe("change diff", () => {
 describe("change diff with submodules", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init", "--no-graph"]);
   });
   afterEach(() => fx.cleanup());
 

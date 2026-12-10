@@ -9,11 +9,11 @@ import {
 } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith } from "../../../test/helpers.ts";
+import { cliWith } from "../../../test/helpers.ts";
 import { readApproval } from "../src/approval/approval.ts";
 import { loadConfig } from "../src/config/load.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
@@ -84,8 +84,7 @@ describe("pipeline event wiring", () => {
   const out: string[] = [];
 
   beforeAll(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
     const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
       runtime: new ScriptedRuntime(script()),
       out: (line) => out.push(line),
@@ -129,9 +128,8 @@ describe("pipeline event wiring", () => {
   });
 
   test("a queued reword replays byte-identically and prints its progress", async () => {
-    const local = await createSingleRepoFixture();
+    const local = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(local.root, "init")).code).toBe(ExitCode.Ok);
       const configFile = join(local.root, "factory.config.jsonc");
       writeFileSync(
         configFile,
@@ -207,9 +205,8 @@ describe("pipeline event wiring", () => {
 
 describe("intake clarifications", () => {
   test("intake questions are replayed as question.raised so the reduced snapshot matches", async () => {
-    const fx = await createSingleRepoFixture();
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
       const runtime = new ScriptedRuntime(async (call) =>
         call.agent === "orchestrator"
           ? {
@@ -248,9 +245,8 @@ describe("intake clarifications", () => {
 
 describe("logless runs", () => {
   test("a run with no event log resumes at seq 1 with run.started carrying its phase", async () => {
-    const fx = await createSingleRepoFixture();
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
       // A run created before the event stream existed (or killed before `run.started`).
       saveRun(fx.root, newRun(ID, "Add math helpers", "awaiting-approval"));
       const sink = new MemorySink();
@@ -278,9 +274,8 @@ describe("logless runs", () => {
 
 describe("landed change ids", () => {
   test("a landed change's kept event log does not absorb a later change's stream", async () => {
-    const fx = await createSingleRepoFixture();
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
       // `land` removes the run state and the spec but keeps the stream for replay.
       const landedLog = eventLogPath(fx.root, ID);
       mkdirSync(dirname(landedLog), { recursive: true });
@@ -453,9 +448,8 @@ describe("heartbeats in the event stream", () => {
 
 describe("approval events", () => {
   test("approval events carry the hash and the approver", async () => {
-    const fx = await createSingleRepoFixture();
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
       const runtime = new ScriptedRuntime(script());
       expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
 
@@ -490,9 +484,8 @@ describe("approval events", () => {
   });
 
   test("design announces the gate with the hash", async () => {
-    const fx = await createSingleRepoFixture();
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
       const sink = new MemorySink();
       const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
         runtime: new ScriptedRuntime(script()),
@@ -522,9 +515,8 @@ describe("approval events", () => {
   }, 120_000);
 
   test("no gate is announced for an invalid spec", async () => {
-    const fx = await createSingleRepoFixture();
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
       const base = script();
       const runtime = new ScriptedRuntime(async (call) => {
         if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change")) {
@@ -575,9 +567,8 @@ describe("approval events", () => {
 
 describe("failed-task pauses", () => {
   test("a failed-task pause keeps reduce(events) equal to projectRunState(run)", async () => {
-    const fx = await createSingleRepoFixture();
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
       const runtime = new ScriptedRuntime(
         factoryScript({
           changeId: ID,
@@ -626,9 +617,8 @@ describe("failed-task pauses", () => {
 
 describe("gate events", () => {
   test("gate.finished carries an output reference, never the output text", async () => {
-    const fx = await createSingleRepoFixture();
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
-      expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
       const configFile = join(fx.root, "factory.config.jsonc");
       writeFileSync(
         configFile,

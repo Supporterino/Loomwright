@@ -6,6 +6,8 @@ import { gateExecutables } from "@loomwright/core/doctor/doctor";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { claimActive } from "@loomwright/core/state/active";
 import {
+  createInitialisedSingleRepoFixture,
+  createInitialisedSubmoduleFixture,
   createSingleRepoFixture,
   createSubmoduleFixture,
   type Fixture,
@@ -45,8 +47,10 @@ describe("doctor", () => {
     make: () => Promise<Fixture>,
     overrides: Record<string, unknown>,
   ): Promise<string> {
-    fx = await make();
-    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    // The initialised variants replace create-then-init; the config edit below runs after init as before.
+    fx = await (make === createSubmoduleFixture
+      ? createInitialisedSubmoduleFixture(["init", "--no-graph"])
+      : createInitialisedSingleRepoFixture(["init", "--no-graph"]));
     const file = join(fx.root, "factory.config.jsonc");
     writeFileSync(
       file,

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventLogPath } from "@loomwright/core/events/jsonl";
@@ -9,12 +9,16 @@ import { loadRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
-  createSubmoduleFixture,
+  createInitialisedSingleRepoFixture,
+  createInitialisedSubmoduleFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith } from "../../../test/helpers.ts";
+import { cliWith } from "../../../test/helpers.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 const ID = "add-loop";
 const passAll = { format: "true", lint: "true", types: "true", test: "true", testAffected: "true" };
@@ -103,8 +107,7 @@ function looped(
 describe("review loop: single repo", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init"]);
     await configure(fx.root, { reviewRounds: 3, gates: { app: passAll } });
   });
   afterEach(() => fx.cleanup());
@@ -262,8 +265,7 @@ describe("review loop: every touched repo", () => {
   ];
 
   beforeEach(async () => {
-    fx = await createSubmoduleFixture();
-    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSubmoduleFixture(["init"]);
     await configure(fx.root, {
       reviewRounds: 2,
       gates: { backend: passAll, frontend: passAll },

@@ -16,7 +16,10 @@ import { projectRunState } from "@loomwright/core/events/project";
 import { type EventType, RunEvent, reduce } from "@loomwright/core/events/protocol";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { loadRun, newRun, saveRun, TaskState } from "@loomwright/core/state/run";
-import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
+import {
+  createInitialisedSingleRepoFixture,
+  type Fixture,
+} from "../../../test/fixtures/workspaces.ts";
 import { cli } from "../../../test/helpers.ts";
 import { completeWords } from "../src/completion/engine.ts";
 import { runCli } from "../src/main.ts";
@@ -27,8 +30,7 @@ const ISO = "2026-11-17T10:00:00.000Z";
 let fx: Fixture;
 
 beforeEach(async () => {
-  fx = await createSingleRepoFixture();
-  expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+  fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
 });
 
 afterEach(() => fx.cleanup());
