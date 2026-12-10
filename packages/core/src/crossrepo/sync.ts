@@ -5,7 +5,13 @@ import type { FactoryConfig } from "../config/schema.ts";
 import { exec, git, gitOk } from "../exec.ts";
 import { cacheEnv, QUIET_ENV } from "../gates/install.ts";
 import { commitAll } from "../git/commit.ts";
-import { fastForward } from "../git/merge-queue.ts";
+import {
+  abortRebase,
+  fastForward,
+  MergeQueue,
+  rebaseOnto,
+  repoMergeQueue,
+} from "../git/merge-queue.ts";
 import { changeBranch, currentBranch, refExists, revParse } from "../git/repo.ts";
 import { addTaskWorktree, taskBranch, worktreePath } from "../git/worktrees.ts";
 import { agentProcessEnv } from "../runtime/credentials.ts";
@@ -92,11 +98,19 @@ async function dropWorktree(repoDir: string, path: string, branch: string): Prom
 interface Prepared {
   readonly repo: string;
   readonly dir: string;
+  readonly path: string;
   readonly branch: string;
   readonly commit?: string;
 }
 
-export async function syncStep(input: SyncInput): Promise<StepResult> {
+/** One sync of a step at a time: its scratch worktrees have fixed paths. */
+const stepQueue = new MergeQueue();
+
+export function syncStep(input: SyncInput): Promise<StepResult> {
+  return stepQueue.run(`${input.root}\0${input.id}\0${input.step.key}`, () => runSync(input));
+}
+
+async function runSync(input: SyncInput): Promise<StepResult> {
   const { root, config, id, step, run } = input;
   const timeoutMs = input.timeoutMs ?? 15 * 60_000;
   const branch = changeBranch(id);
@@ -226,6 +240,7 @@ export async function syncStep(input: SyncInput): Promise<StepResult> {
       prepared.push({
         repo: consumer.repo,
         dir,
+        path: wt.path,
         branch: wt.branch,
         ...(commit === undefined ? {} : { commit }),
       });
@@ -234,28 +249,39 @@ export async function syncStep(input: SyncInput): Promise<StepResult> {
     // 3. Fast-forward the change branches, the same way task merges do.
     const consumers: ConsumerSync[] = [];
     for (const p of prepared) {
-      const before = await revParse(p.dir, `refs/heads/${branch}`);
       if (p.commit === undefined) {
-        consumers.push({ repo: p.repo, changed: false, head: before, paths: [] });
+        const head = await revParse(p.dir, `refs/heads/${branch}`);
+        consumers.push({ repo: p.repo, changed: false, head, paths: [] });
         continue;
       }
-      let head: string;
       try {
-        head = await fastForward(p.dir, id, p.branch);
+        // Through the consumer's merge queue: a task merge may have moved the change branch
+        // since this commit was made, so catch up before the fast-forward.
+        consumers.push(
+          await repoMergeQueue.run(p.repo, async () => {
+            const rebased = await rebaseOnto(p.path, branch);
+            if (!rebased.ok) {
+              await abortRebase(p.path);
+              throw new Error(`rebase onto ${branch} conflicts in ${rebased.conflicts.join(", ")}`);
+            }
+            const before = await revParse(p.dir, `refs/heads/${branch}`);
+            const head = await fastForward(p.dir, id, p.branch);
+            const diff = await gitOk(["diff", "--name-only", before, head], { cwd: p.dir });
+            return {
+              repo: p.repo,
+              changed: true,
+              head,
+              commit: head,
+              paths: diff.split("\n").filter((l) => l !== ""),
+            };
+          }),
+        );
       } catch (err: unknown) {
         return failed(
           err instanceof Error ? err.message : String(err),
           `git merge --ff-only ${p.branch}`,
         );
       }
-      const diff = await gitOk(["diff", "--name-only", before, head], { cwd: p.dir });
-      consumers.push({
-        repo: p.repo,
-        changed: true,
-        head,
-        commit: p.commit,
-        paths: diff.split("\n").filter((l) => l !== ""),
-      });
     }
     return {
       status: "synced",
