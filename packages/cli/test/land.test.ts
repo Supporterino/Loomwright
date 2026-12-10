@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "@loomwright/core/config/load";
 import { ExitCode } from "@loomwright/core/exit-codes";
@@ -209,6 +209,34 @@ describe("land", () => {
       await gitOut(fx.root, "rev-parse", "--verify", "--quiet", `refs/heads/${changeBranch(ID)}`),
     ).not.toBe("");
     expect(existsSync(join(fx.root, ".factory/runs/add-land.json"))).toBe(true);
+  });
+
+  test("a hanging signer during the merge is a commit timeout, not a conflict", async () => {
+    await singleRepoChange(fx);
+    writeFileSync(join(fx.root, "other.txt"), "main moved\n");
+    await fixtureGit(fx.root, "add", "-A");
+    await fixtureGit(fx.root, "commit", "-q", "-m", "chore: main moves on");
+    const stub = join(fx.base, "gpg-hang");
+    copyFileSync(join(import.meta.dir, "../../../test/fixtures/bin/gpg-hang"), stub);
+    chmodSync(stub, 0o755);
+    await fixtureGit(fx.root, "config", "commit.gpgsign", "true");
+    await fixtureGit(fx.root, "config", "user.signingkey", "STUBKEY");
+    await fixtureGit(fx.root, "config", "gpg.program", stub);
+
+    const timeoutBefore = process.env.AI_FACTORY_COMMIT_TIMEOUT_MS;
+    process.env.AI_FACTORY_COMMIT_TIMEOUT_MS = "1500";
+    try {
+      const run = await cli(fx.root, "land", ID);
+      expect(run.code).toBe(ExitCode.Precondition);
+      expect(run.err).toContain("commit signing timed out");
+      expect(run.err).not.toContain("conflicted");
+      const gitDir = await gitOut(fx.root, "rev-parse", "--absolute-git-dir");
+      expect(existsSync(join(gitDir, "index.lock"))).toBe(false);
+      expect(existsSync(join(fx.root, ".factory/runs/add-land.json"))).toBe(true);
+    } finally {
+      if (timeoutBefore === undefined) delete process.env.AI_FACTORY_COMMIT_TIMEOUT_MS;
+      else process.env.AI_FACTORY_COMMIT_TIMEOUT_MS = timeoutBefore;
+    }
   });
 
   test("refuses a change that is not done", async () => {
