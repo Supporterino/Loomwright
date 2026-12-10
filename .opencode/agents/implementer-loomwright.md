@@ -1,7 +1,7 @@
 ---
 description: Loomwright implementer for loomwright (.; typescript, react).
 mode: primary
-model: opencode-go/deepseek-v4.1-flash
+model: anthropic/claude-sonnet-5-5
 permissions:
   - { action: read, resource: "*", effect: deny }
   - { action: glob, resource: "*", effect: deny }

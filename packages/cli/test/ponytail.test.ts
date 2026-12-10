@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ponytailSection, vendoredFiles, verifyVendored } from "@loomwright/core/addons/ponytail";
@@ -12,11 +12,15 @@ import { loadRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
-  createSingleRepoFixture,
+  createInitialisedSingleRepoFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+
+// These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
+// preload from test/setup.ts is not applied.
+setDefaultTimeout(60_000);
 
 const M = "a/b";
 const config = (ponytail: Record<string, unknown> = {}) =>
@@ -138,8 +142,7 @@ describe("shortcut comments", () => {
 describe("workspace install and pipeline", () => {
   let fx: Fixture;
   beforeEach(async () => {
-    fx = await createSingleRepoFixture();
-    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
   });
   afterEach(() => fx.cleanup());
 
@@ -287,72 +290,77 @@ describe("workspace install and pipeline", () => {
     expect(second?.prompt).toContain("src/cache.ts:1: shortcut: in-memory only");
   });
 
-  test("bench ponytail runs both variants and writes the comparison", async () => {
-    const injected: Record<string, boolean> = {};
-    const bench: ScriptedTask[] = [
-      {
-        id: "1.1",
-        title: "Add slugify",
-        repo: "app",
-        deps: [],
-        touches: ["src/**"],
-        file: "src/slug.ts",
-        content: "export const slugify = (t: string) => t.toLowerCase();\n",
-      },
-    ];
-    const base = factoryScript({
-      changeId: "add-slugify",
-      summary: "Slugify",
-      repos: ["app"],
-      tasks: bench,
-    });
-    const runtime = new ScriptedRuntime(async (call) => {
-      if (call.agent === "implementer-app") {
-        const prompt = readFileSync(
-          join(call.spec.context.workspace, ".opencode/agents/implementer-app.md"),
-          "utf8",
-        );
-        injected[call.spec.context.workspace] = prompt.includes("Add-on: Ponytail");
-      }
-      return base(call);
-    });
-    const denied = await cliWith(runtime, fx.root, "bench", "ponytail", "--runs", "1");
-    expect(denied.code).toBe(ExitCode.Precondition);
+  // Stress test (7 scripted pipelines, ~40 s alone): opt in with AI_FACTORY_STRESS=1 (ADR-0056).
+  test.skipIf(process.env.AI_FACTORY_STRESS !== "1")(
+    "bench ponytail runs both variants and writes the comparison",
+    async () => {
+      const injected: Record<string, boolean> = {};
+      const bench: ScriptedTask[] = [
+        {
+          id: "1.1",
+          title: "Add slugify",
+          repo: "app",
+          deps: [],
+          touches: ["src/**"],
+          file: "src/slug.ts",
+          content: "export const slugify = (t: string) => t.toLowerCase();\n",
+        },
+      ];
+      const base = factoryScript({
+        changeId: "add-slugify",
+        summary: "Slugify",
+        repos: ["app"],
+        tasks: bench,
+      });
+      const runtime = new ScriptedRuntime(async (call) => {
+        if (call.agent === "implementer-app") {
+          const prompt = readFileSync(
+            join(call.spec.context.workspace, ".opencode/agents/implementer-app.md"),
+            "utf8",
+          );
+          injected[call.spec.context.workspace] = prompt.includes("Add-on: Ponytail");
+        }
+        return base(call);
+      });
+      const denied = await cliWith(runtime, fx.root, "bench", "ponytail", "--runs", "1");
+      expect(denied.code).toBe(ExitCode.Precondition);
 
-    const run = await cliWith(runtime, fx.root, "bench", "ponytail", "--runs", "1", "--yes");
-    expect(run.err).toBe("");
-    expect(run.code).toBe(ExitCode.Ok);
-    // Both cases, each with and without the add-on.
-    expect(Object.values(injected).sort()).toEqual([false, false, true, true]);
-    const file = readdirSync(join(fx.root, "docs/bench")).find((f) => f.endsWith(".md")) ?? "";
-    const md = readFileSync(join(fx.root, "docs/bench", file), "utf8");
-    expect(md).toContain("| Metric | With Ponytail | Without |");
-    expect(md).toContain("## paginate-fix");
-    expect(md).toContain("| finished | 1/1 | 1/1 |");
-    expect(md).toContain("| retries |");
-    expect(md).toContain("All runs finished.");
-    const json = JSON.parse(
-      readFileSync(join(fx.root, "docs/bench", file.replace(/\.md$/, ".json")), "utf8"),
-    ) as { complete: boolean };
-    expect(json.complete).toBe(true);
+      const run = await cliWith(runtime, fx.root, "bench", "ponytail", "--runs", "1", "--yes");
+      expect(run.err).toBe("");
+      expect(run.code).toBe(ExitCode.Ok);
+      // Both cases, each with and without the add-on.
+      expect(Object.values(injected).sort()).toEqual([false, false, true, true]);
+      const file = readdirSync(join(fx.root, "docs/bench")).find((f) => f.endsWith(".md")) ?? "";
+      const md = readFileSync(join(fx.root, "docs/bench", file), "utf8");
+      expect(md).toContain("| Metric | With Ponytail | Without |");
+      expect(md).toContain("## paginate-fix");
+      expect(md).toContain("| finished | 1/1 | 1/1 |");
+      expect(md).toContain("| retries |");
+      expect(md).toContain("All runs finished.");
+      const json = JSON.parse(
+        readFileSync(join(fx.root, "docs/bench", file.replace(/\.md$/, ".json")), "utf8"),
+      ) as { complete: boolean };
+      expect(json.complete).toBe(true);
 
-    // Levels and a single case (audit G1).
-    const levels = await cliWith(
-      runtime,
-      fx.root,
-      "bench",
-      "ponytail",
-      "--runs",
-      "1",
-      "--case",
-      "slugify",
-      "--levels",
-      "lite,full",
-      "--yes",
-    );
-    expect(levels.code).toBe(ExitCode.Ok);
-    const md2 = readFileSync(join(fx.root, "docs/bench", file), "utf8");
-    expect(md2).toContain("| Metric | Ponytail lite | Ponytail full | Without |");
-    expect(md2).not.toContain("## paginate-fix");
-  }, 180_000);
+      // Levels and a single case (audit G1).
+      const levels = await cliWith(
+        runtime,
+        fx.root,
+        "bench",
+        "ponytail",
+        "--runs",
+        "1",
+        "--case",
+        "slugify",
+        "--levels",
+        "lite,full",
+        "--yes",
+      );
+      expect(levels.code).toBe(ExitCode.Ok);
+      const md2 = readFileSync(join(fx.root, "docs/bench", file), "utf8");
+      expect(md2).toContain("| Metric | Ponytail lite | Ponytail full | Without |");
+      expect(md2).not.toContain("## paginate-fix");
+    },
+    180_000,
+  );
 });

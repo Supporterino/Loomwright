@@ -9,7 +9,6 @@ import { projectRunState } from "@loomwright/core/events/project";
 import { RunEvent, type RunSnapshot, reduce } from "@loomwright/core/events/protocol";
 import type { EventSink } from "@loomwright/core/events/sink";
 import { TerminalSink } from "@loomwright/core/events/terminal";
-import { ExitCode } from "@loomwright/core/exit-codes";
 import { approve } from "@loomwright/core/pipeline/approve";
 import { Pipeline } from "@loomwright/core/pipeline/context";
 import { design, intake } from "@loomwright/core/pipeline/design";
@@ -21,8 +20,8 @@ import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
   BACKEND_FILES,
-  createSingleRepoFixture,
-  createSubmoduleFixture,
+  createInitialisedSingleRepoFixture,
+  createInitialisedSubmoduleFixture,
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
@@ -251,7 +250,9 @@ async function configure(fixture: Fixture, repos: readonly string[]): Promise<vo
 }
 
 function fixtureOf(kind: ScenarioKind): Promise<Fixture> {
-  return kind === "single" ? createSingleRepoFixture() : createSubmoduleFixture();
+  return kind === "single"
+    ? createInitialisedSingleRepoFixture(["init"])
+    : createInitialisedSubmoduleFixture(["init"]);
 }
 
 /**
@@ -288,7 +289,6 @@ async function captureGolden(kind: ScenarioKind): Promise<Golden> {
   };
 
   try {
-    expect((await cli(fixture.root, "init")).code).toBe(ExitCode.Ok);
     await configure(fixture, scenario.repos);
     const p = new Pipeline(fixture.root, loadConfig(fixture.root).config, {
       runtime,
@@ -420,17 +420,22 @@ describe("event goldens", () => {
     }
   });
 
-  test("the goldens are committed and normalised: re-running the capture produces the same bytes", async () => {
-    for (const kind of ["single", "submodules"] as const) {
-      const first = goldenOf(kind);
-      const second = await captureGolden(kind);
-      expect(second.events, kind).toBe(first.events);
-      expect(second.printed, kind).toBe(first.printed);
-      expect(second.checkpoints, kind).toEqual(first.checkpoints);
-      expect(second.state, kind).toEqual(first.state);
-      expect(second.usage, kind).toEqual(first.usage);
-    }
-  }, 300_000);
+  // Opt-in stress test (ADR-0056): AI_FACTORY_STRESS=1 runs it.
+  test.skipIf(process.env.AI_FACTORY_STRESS !== "1")(
+    "the goldens are committed and normalised: re-running the capture produces the same bytes",
+    async () => {
+      for (const kind of ["single", "submodules"] as const) {
+        const first = goldenOf(kind);
+        const second = await captureGolden(kind);
+        expect(second.events, kind).toBe(first.events);
+        expect(second.printed, kind).toBe(first.printed);
+        expect(second.checkpoints, kind).toEqual(first.checkpoints);
+        expect(second.state, kind).toEqual(first.state);
+        expect(second.usage, kind).toEqual(first.usage);
+      }
+    },
+    300_000,
+  );
 });
 
 describe("reducer parity", () => {

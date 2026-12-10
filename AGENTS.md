@@ -24,6 +24,7 @@ workspaces monorepo: `packages/protocol`, `packages/core` and `packages/cli`.
 | Run from source | `bun run dev <command>` |
 | Changeset | `bun run changeset` |
 | Real-opencode E2E (opt-in) | `AI_FACTORY_E2E=1 bun test packages/cli/test/opencode-runtime.e2e.test.ts` |
+| Stress tests (opt-in, see ADR 0056) | `AI_FACTORY_STRESS=1 bun test packages/cli/test/watch-parallel.test.ts packages/cli/test/events-golden.test.ts packages/cli/test/ponytail.test.ts` |
 | Re-record an E2E transcript | `bun scripts/e2e-transcript.ts single` (or `submodules`) |
 
 `bun run check` is the factory's gate. CI additionally runs `bun run build` and fails if the

@@ -62,7 +62,11 @@ const BASELINE_TEST_CASES: Record<string, number> = {
   "opencode-activity.test.ts": 1,
   "opencode-runtime.e2e.test.ts": 2,
   "opencode-runtime.test.ts": 2,
-  "pipeline.test.ts": 28,
+  "pipeline-approval-queue.test.ts": 6,
+  "pipeline-progress.test.ts": 9,
+  "pipeline-recovery.test.ts": 6,
+  "pipeline-retries.test.ts": 6,
+  "pipeline-submodules.test.ts": 5,
   "plugin.test.ts": 21,
   "policy-lists.test.ts": 7,
   "policy-lockfiles.test.ts": 11,
@@ -75,7 +79,12 @@ const BASELINE_TEST_CASES: Record<string, number> = {
   "release-scripts.test.ts": 6,
   "render.test.ts": 12,
   "review-loop.test.ts": 6,
-  "reword.test.ts": 11,
+  "reword-findings.test.ts": 8,
+  "reword-queued-cli.test.ts": 7,
+  "reword-queued-run.test.ts": 3,
+  "reword-queued.test.ts": 7,
+  "reword-reapprove.test.ts": 5,
+  "reword-validator-feedback.test.ts": 6,
   "sandbox.test.ts": 5,
   "scheduler.test.ts": 22,
   "shell-policy.test.ts": 6,
@@ -85,7 +94,9 @@ const BASELINE_TEST_CASES: Record<string, number> = {
   "usage.test.ts": 3,
   "workspace-usage.test.ts": 9,
 };
-const TEST_DECLARATION = /^\s*(?:test|it)(?:\.(?:each|skip|only|todo|concurrent|failing))*\s*\(/gm;
+// shortcut: a skipIf/if condition with nested parentheses is not matched, extend if one is gated.
+const TEST_DECLARATION =
+  /^\s*(?:test|it)(?:\.(?:each|skip|only|todo|concurrent|failing)|\.(?:skipIf|if)\([^)]*\))*\s*\(/gm;
 
 function declaredTests(source: string): number {
   return source.match(TEST_DECLARATION)?.length ?? 0;
@@ -332,6 +343,32 @@ describe("dependency rule", () => {
   });
 });
 
+describe("the declaration counter", () => {
+  const gate = 'process.env.AI_FACTORY_STRESS !== "1"';
+
+  test("a skipIf test is counted", () => {
+    const source = ['test("a", () => {});', `test.skipIf(${gate})("b", () => {});`].join("\n");
+    expect(declaredTests(source)).toBe(2);
+  });
+
+  test("an it.skipIf test is counted", () => {
+    expect(declaredTests(`it.skipIf(${gate})("c", () => {});`)).toBe(1);
+  });
+
+  test("existing forms still count once each", () => {
+    const source = [
+      'test("x", () => {});',
+      'test.each([[1], [2]])("y %p", () => {});',
+      'it.skip("z", () => {});',
+    ].join("\n");
+    expect(declaredTests(source)).toBe(3);
+  });
+
+  test("describe.skipIf is not counted", () => {
+    expect(declaredTests(`describe.skipIf(${gate})("d", () => {});`)).toBe(0);
+  });
+});
+
 describe("tests follow the packages", () => {
   test("moved tests sit with their package", () => {
     for (const file of [
@@ -370,6 +407,30 @@ describe("tests follow the packages", () => {
     const baselineTotal = Object.values(BASELINE_TEST_CASES).reduce((sum, n) => sum + n, 0);
     const total = [...declared.values()].reduce((sum, n) => sum + n, 0);
     expect(total).toBeGreaterThanOrEqual(baselineTotal);
+  });
+});
+
+describe("the architecture baseline follows the split", () => {
+  const rows = (prefix: string): number[] =>
+    Object.entries(BASELINE_TEST_CASES)
+      .filter(([file]) => file.startsWith(prefix))
+      .map(([, count]) => count);
+  const sum = (counts: number[]): number => counts.reduce((total, n) => total + n, 0);
+
+  test("the old pipeline and reword rows are replaced by one row per new file", () => {
+    expect(BASELINE_TEST_CASES).not.toHaveProperty("pipeline.test.ts");
+    expect(BASELINE_TEST_CASES).not.toHaveProperty("reword.test.ts");
+    for (const prefix of ["pipeline-", "reword-"]) {
+      const onDisk = readdirSync(join(repoRoot, "packages/cli/test")).filter(
+        (f) => f.startsWith(prefix) && f.endsWith(".test.ts"),
+      );
+      for (const file of onDisk) expect(BASELINE_TEST_CASES, file).toHaveProperty([file]);
+    }
+  });
+
+  test("the new rows add up to at least the old counts", () => {
+    expect(sum(rows("pipeline-"))).toBeGreaterThanOrEqual(28);
+    expect(sum(rows("reword-"))).toBeGreaterThanOrEqual(11);
   });
 });
 

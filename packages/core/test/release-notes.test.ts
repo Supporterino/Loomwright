@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 const ROOT = join(import.meta.dir, "../../..");
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/;
+// The frontmatter body is optional: an empty changeset is `---\n---\n`.
+const FRONTMATTER = /^---\r?\n(?:([\s\S]*?)\r?\n)?---\r?\n([\s\S]*)$/;
 
 interface Changeset {
   readonly name: string;
@@ -27,7 +28,7 @@ function readChangesets(): Changeset[] {
     .filter((name) => name.endsWith(".md"))
     .map((name) => {
       const match = FRONTMATTER.exec(readFileSync(join(dir, name), "utf8"));
-      const frontmatter = match?.[1] === undefined ? null : parse(match[1]);
+      const frontmatter = match === null ? null : match[1] === undefined ? {} : parse(match[1]);
       if (match === null || !isRecord(frontmatter)) {
         throw new Error(`${name} has no frontmatter mapping`);
       }

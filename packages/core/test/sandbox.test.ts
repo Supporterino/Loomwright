@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -44,7 +44,12 @@ describe("sandboxEnabled", () => {
   });
 });
 
-const onMac = process.platform === "darwin" && sandboxEnabled("auto");
+// The preload defaults the marker to "off"; only a real outer profile ("wrapped") disables this suite.
+const onMac =
+  process.platform === "darwin" &&
+  sandboxEnabled("auto", process.platform, existsSync, {
+    ...(process.env.AI_FACTORY_SANDBOX === "wrapped" ? { AI_FACTORY_SANDBOX: "wrapped" } : {}),
+  });
 
 describe.skipIf(!onMac)("Seatbelt profile (macOS)", () => {
   let ws: string;

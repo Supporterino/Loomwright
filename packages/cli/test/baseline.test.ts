@@ -220,6 +220,10 @@ describe("baseline: the test count is fixed before the first edit", () => {
     for (const [file, minimum] of Object.entries(thresholds.declaredMinimums)) {
       expect(minimums[file]).toBe(minimum);
     }
-    expect(minimums["pipeline.test.ts"]).toBe(28);
+    // pipeline.test.ts was split into themed files; together they keep its 28 cases.
+    const pipelineCases = Object.entries(minimums)
+      .filter(([file]) => file.startsWith("pipeline-"))
+      .reduce((sum, [, count]) => sum + count, 0);
+    expect(pipelineCases).toBeGreaterThanOrEqual(28);
   });
 });
