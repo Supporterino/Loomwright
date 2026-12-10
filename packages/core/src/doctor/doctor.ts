@@ -41,6 +41,7 @@ import { checkTools, compareVersions, type ToolName, toolBin, toolEnv } from "..
 import { FACTORY_VERSION, runVersion } from "../version.ts";
 import { GRAPHIFY, OPENCODE } from "../versions.ts";
 import { INSTALL_PATHS, planWorkspace } from "../workspace/sync.ts";
+import { prismaTypedSqlWarnings } from "./prisma.ts";
 import { checkCommitSigning } from "./signing.ts";
 
 /**
@@ -970,6 +971,9 @@ export async function runDoctor(root: string): Promise<DoctorReport> {
   const repos = await checkRepos(c, root, config, uninitialised);
   checkWriteModeScripts(c, root, config, repos);
   const gates = checkGates(c, root, config, repos);
+  c.in("gates");
+  for (const w of prismaTypedSqlWarnings(root, config))
+    c.add("warn", `${w.repo} prisma`, w.detail, w.fix);
   checkContext(c, root, config);
   checkRelease(c, root, config);
   await checkArtifacts(c, root, config);
