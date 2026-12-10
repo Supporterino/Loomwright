@@ -38,7 +38,8 @@ export type AttemptResult =
 const MAX_TRANSIENT = 3;
 
 export type MergeResult =
-  | { status: "merged"; commit: string }
+  /** `halt`: the merge stands but its artifact sync failed; the run pauses with this reason. */
+  | { status: "merged"; commit: string; halt?: string }
   | { status: "conflict"; conflicts: string[] }
   | { status: "gates-failed"; output: string };
 
@@ -453,6 +454,10 @@ export class Scheduler {
             );
             await this.#afterMergeChain;
           }
+          if (merge.halt !== undefined) {
+            this.#haltReason ??= merge.halt;
+            this.#halted ??= merge.halt;
+          }
           return;
         }
         // An interrupt kills the re-gate or the rebase: nothing is spent, the work stays
@@ -589,7 +594,7 @@ export class Scheduler {
     const summary: RunSummary = {
       status: this.#aborted()
         ? "aborted"
-        : ids("merged").length === tasks.length
+        : ids("merged").length === tasks.length && this.#haltReason === undefined
           ? "complete"
           : "paused",
       merged: ids("merged"),

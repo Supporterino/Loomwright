@@ -1022,8 +1022,8 @@ export class PipelineTaskRunner implements TaskRunner {
     const diff = await git(["diff", "--name-only", ...range], { cwd: repoDir });
     const changed = diff.stdout.split("\n").filter((l) => l !== "");
     const steps = triggeredSteps(artifactSteps(this.p.config), task.repo, changed);
-    if (steps.length > 0) await this.#syncSteps(steps);
-    return result;
+    const failure = steps.length > 0 ? await this.#syncSteps(steps) : undefined;
+    return failure === undefined ? result : { ...result, halt: failure };
   }
 
   async #merge(task: TaskState): Promise<MergeResult> {

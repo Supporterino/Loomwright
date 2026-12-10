@@ -335,6 +335,34 @@ describe("Scheduler", () => {
     expect(runner.feedback["1.1"]).toEqual([undefined, "types: broke after rebase"]);
   });
 
+  test("a merge whose artifact sync failed halts the run at once with its reason", async () => {
+    seed([{ id: "1.1" }, { id: "1.2", deps: ["1.1"] }]);
+    const runner = new FakeRunner();
+    runner.merges.set("1.1", [
+      { status: "merged", commit: "m-1.1", halt: "artifact sdk failed: `make sdk` exited with 2" },
+    ]);
+    const summary = await schedule(runner);
+    expect(summary).toEqual({
+      status: "paused",
+      merged: ["1.1"],
+      failed: [],
+      cancelled: [],
+      pending: ["1.2"],
+    });
+    expect(runner.log).not.toContain("start 1.2");
+    expect(loadRun(root, "add-x")?.pausedReason).toBe(
+      "artifact sdk failed: `make sdk` exited with 2",
+    );
+  });
+
+  test("a merge whose artifact sync failed pauses even when it was the last task", async () => {
+    seed([{ id: "1.1" }]);
+    const runner = new FakeRunner();
+    runner.merges.set("1.1", [{ status: "merged", commit: "m-1.1", halt: "artifact sdk failed" }]);
+    expect((await schedule(runner)).status).toBe("paused");
+    expect(task("1.1")).toMatchObject({ status: "merged" });
+  });
+
   test("graph updates after merges run one at a time in merge order", async () => {
     seed(["1.1", "2.1", "3.1", "4.1"].map((id) => ({ id, repo: `r${id[0]}` })));
     const runner = new FakeRunner();
