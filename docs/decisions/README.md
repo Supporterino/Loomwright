@@ -60,3 +60,4 @@ Short ADRs for every choice the build prompt did not lock. Format: Context / Dec
 | [0054](0054-rewords-mode.md)                    | Opt-in rewords mode: flags, run state, queued rewords and TUI toggle |
 | [0055](0055-reword-validator-feedback.md)       | Reword validator feedback in the same architect session              |
 | [0056](0056-opt-in-stress-tests.md)             | Opt-in stress tests behind AI_FACTORY_STRESS=1                       |
+| [0057](0057-multi-repo-operator-fixes.md)       | Multi-repo operator fixes: artifact sync, attempt rebase, timeouts   |

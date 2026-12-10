@@ -302,6 +302,43 @@ describe("documentation", () => {
     expect(read("AGENTS.md").split("<!-- ai-factory:start")[0]).toContain("AI_FACTORY_STRESS=1");
   });
 
+  test("ADR-0057 records the multi-repo operator fixes and is indexed", () => {
+    const adr = read("docs/decisions/0057-multi-repo-operator-fixes.md");
+    expect(adr.startsWith("# 0057 — ")).toBe(true);
+    for (const s of ["## Context", "## Decision", "## Consequences"]) expect(adr).toContain(s);
+    for (const s of ["crossRepoArtifacts", "CommitTimeoutError", "stash"]) expect(adr).toContain(s);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain(
+      "| [0057](0057-multi-repo-operator-fixes.md)",
+    );
+  });
+
+  test("the CLI reference documents the multi-repo operator workflow", () => {
+    const cli = read("docs/cli.md");
+    for (const s of [
+      "loomwright discard",
+      "gates refresh",
+      "--add-touch",
+      "--answer-file",
+      "--allow-plan-change",
+      "--request-file",
+      "crossRepoArtifacts",
+      "pin",
+      "direction",
+      "commits.sign",
+      "nonBlockingWarnings",
+      "retry <id> --task <n> --answer",
+      "repos/<repo>",
+      "change/<id>",
+      'phases: ["full"]',
+      "tasks.md",
+    ])
+      expect(cli).toContain(s);
+    // The extra e2e gate example carries both the phase and the repo limit.
+    expect(cli).toMatch(/phases: \["full"\], repos: \["client"\]/);
+    expect(cli).toContain("Which file holds the task plan");
+  });
+
   test("the ADR exists and is indexed (ADR-0049)", () => {
     const adr = read("docs/decisions/0049-package-runner-aliases.md");
     expect(adr.startsWith("# 0049 — ")).toBe(true);
