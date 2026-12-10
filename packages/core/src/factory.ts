@@ -119,7 +119,11 @@ export interface Factory {
   run(request: string, options?: RunCommandOptions): Promise<RunOutcome>;
   resume(changeId: string, options?: { rewords?: boolean }): Promise<RunOutcome>;
   approve(changeId: string, options?: { continue?: boolean }): Promise<Approval>;
-  retry(changeId: string, taskId: string): Promise<void>;
+  retry(
+    changeId: string,
+    taskId: string,
+    amend?: { addTouches?: readonly string[]; answer?: string },
+  ): Promise<void>;
   abort(changeId: string): Promise<void>;
   setRewords(changeId: string, enabled: boolean): Promise<void>;
   answer(changeId: string, answer: string, question?: string): Promise<void>;
@@ -384,15 +388,43 @@ function createFactory(
       });
     },
 
-    async retry(changeId: string, taskId: string): Promise<void> {
+    async retry(
+      changeId: string,
+      taskId: string,
+      amend?: { addTouches?: readonly string[]; answer?: string },
+    ): Promise<void> {
       const { runId } = Command.parse({ command: "retry", runId: changeId, task: taskId });
-      const task = requireRun(root, runId).tasks.find((t) => t.id === taskId);
+      const run = requireRun(root, runId);
+      if (["intake", "design", "awaiting-approval"].includes(run.phase) || run.tasks.length === 0) {
+        throw new PreconditionError(`retry: ${runId} is not approved yet`, [
+          `until \`loomwright approve ${runId}\` the task plan is openspec/changes/${runId}/tasks.md; edit it there`,
+          "after approval the run state's tasks are the plan (use retry --add-touch / --answer)",
+        ]);
+      }
+      const task = run.tasks.find((t) => t.id === taskId);
       if (task === undefined) throw new UsageError(`retry: ${runId} has no task ${taskId}`);
       if (task.status !== "failed")
         throw new PreconditionError(`task ${task.id} is ${task.status}, not failed`);
-      const next = await updateRun(root, runId, (draft) => retryTask(draft, task.id));
+      let added: string[] = [];
+      const next = await updateRun(root, runId, (draft) => {
+        added = retryTask(draft, task.id, amend);
+      });
+      if (added.length > 0 || amend?.answer !== undefined) {
+        const events = openStandaloneEvents(root, runId, run.phase);
+        try {
+          events.emit("task.amended", {
+            task: { id: task.id, repo: task.repo, title: task.title },
+            touches: added,
+            ...(amend?.answer === undefined ? {} : { answer: amend.answer }),
+          });
+        } finally {
+          events.close();
+        }
+      }
       const revived = next.tasks.filter((t) => t.status === "pending").map((t) => t.id);
       out(`requeued ${task.id} with a fresh retry budget (pending: ${revived.join(", ")})`);
+      if (added.length > 0) out(`added touches to ${task.id}: ${added.join(", ")}`);
+      if (amend?.answer !== undefined) out(`recorded an operator answer for ${task.id}`);
       out(`continue with \`loomwright resume ${runId}\``);
     },
 
