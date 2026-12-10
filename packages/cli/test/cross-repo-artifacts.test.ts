@@ -136,7 +136,8 @@ describe("cross-repo artifacts in the pipeline", () => {
       expect(attempts(runtime, "2.1")).toBe(0);
       expect(await gitOut(repo("frontend"), "rev-parse", BRANCH)).toBe(frontendBase);
       const failed = events().flatMap((e) => (e.type === "artifact.failed" ? [e.data] : []));
-      expect(failed.length).toBeGreaterThan(0);
+      // The merge-time failure pauses at once: no consumer task re-runs the slow build.
+      expect(failed).toHaveLength(1);
       expect(failed[0]).toMatchObject({ name: ARTIFACT, provider: "backend", exitCode: 3 });
       expect(events().some((e) => e.type === "artifact.synced")).toBe(false);
     });
