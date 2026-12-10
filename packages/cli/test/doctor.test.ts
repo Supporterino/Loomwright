@@ -551,5 +551,6 @@ esac
     // Its hooks live in .git/modules and survived the deinit.
     expect(code).toBe(ExitCode.Ok);
     expect(out.join("\n")).toContain("✓ deploy pre-push hook: installed");
-  });
+    // Init now also asks openspec for its version, so the submodule fixture needs headroom over 5s.
+  }, 30_000);
 });

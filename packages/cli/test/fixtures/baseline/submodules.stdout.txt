@@ -473,7 +473,9 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/test-backend"
         }
       ],
-      "toolVersions": {},
+      "toolVersions": {
+        "openspec": "1.14.3"
+      },
       "updatedAt": "<ts>",
       "usage": {
         "byAgent": {
@@ -1037,7 +1039,9 @@ next: `loomwright land add-health` merges the finished change into its base bran
           "worktree": "<root>/.factory/worktrees/add-health/backend/test-backend"
         }
       ],
-      "toolVersions": {},
+      "toolVersions": {
+        "openspec": "1.14.3"
+      },
       "updatedAt": "<ts>",
       "usage": {
         "byAgent": {
