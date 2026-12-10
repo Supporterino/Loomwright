@@ -1,0 +1,476 @@
+{
+  "version": 1,
+  "changeId": "speed-up-test-suite",
+  "entries": [
+    {
+      "at": "2026-12-09T13:21:22.326Z",
+      "sessionId": "ses_da508efa4ffeCoAYI1ysXxQRL4",
+      "agent": "orchestrator",
+      "model": "anthropic/claude-opus-5-5",
+      "step": "intake",
+      "kind": "step",
+      "usage": {
+        "input": 4,
+        "output": 936,
+        "reasoning": 134,
+        "cacheRead": 0,
+        "cacheWrite": 55124,
+        "cost": 0.297036
+      }
+    },
+    {
+      "at": "2026-12-09T13:22:44.082Z",
+      "sessionId": "ses_da508ac98ffe6j8C5vDnvGEDxe",
+      "agent": "explorer",
+      "model": "anthropic/claude-haiku-5-5",
+      "step": "explore:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 24,
+        "output": 7625,
+        "reasoning": 6550,
+        "cacheRead": 1259370,
+        "cacheWrite": 178864,
+        "cost": 0.15782714
+      }
+    },
+    {
+      "at": "2026-12-09T13:26:44.005Z",
+      "sessionId": "ses_da50780f2ffeyDzcrwmd2SULiZ",
+      "agent": "architect",
+      "model": "anthropic/claude-opus-5-5",
+      "step": "design",
+      "kind": "step",
+      "usage": {
+        "input": 32,
+        "output": 20742,
+        "reasoning": 6549,
+        "cacheRead": 1082856,
+        "cacheWrite": 109187,
+        "cost": 1.3084542
+      }
+    },
+    {
+      "at": "2026-12-09T13:38:14.883Z",
+      "sessionId": "ses_da50399e3ffeJClGU49Mq4tsTF",
+      "agent": "architect",
+      "model": "anthropic/claude-opus-5-5",
+      "step": "context-packs",
+      "kind": "step",
+      "usage": {
+        "input": 124,
+        "output": 55854,
+        "reasoning": 14731,
+        "cacheRead": 10113024,
+        "cacheWrite": 211422,
+        "cost": 4.491910800000001
+      }
+    },
+    {
+      "at": "2026-12-09T13:38:40.147Z",
+      "sessionId": "ses_da4f93354ffejNk2A5IQHRLQTg",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 10,
+        "output": 1929,
+        "reasoning": 54,
+        "cacheRead": 195946,
+        "cacheWrite": 67612,
+        "cost": 0.20847459999999998
+      }
+    },
+    {
+      "at": "2026-12-09T13:39:15.481Z",
+      "sessionId": "ses_da4f9350dffey68YDk2a0KK8X6",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.4",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 16,
+        "output": 2205,
+        "reasoning": 32,
+        "cacheRead": 399194,
+        "cacheWrite": 69470,
+        "cost": 0.23599640000000002
+      }
+    },
+    {
+      "at": "2026-12-09T13:39:50.969Z",
+      "sessionId": "ses_da4f9321fffeofjayIZ5eIjaKs",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.7",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 18,
+        "output": 4217,
+        "reasoning": 305,
+        "cacheRead": 516048,
+        "cacheWrite": 77710,
+        "cost": 0.29113580000000006
+      }
+    },
+    {
+      "at": "2026-12-09T13:40:47.482Z",
+      "sessionId": "ses_da4f8be5effeNtJw0SLFAUzRnb",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.5",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 14,
+        "output": 2691,
+        "reasoning": 49,
+        "cacheRead": 407594,
+        "cacheWrite": 17876,
+        "cost": 0.1128774
+      }
+    },
+    {
+      "at": "2026-12-09T13:41:35.306Z",
+      "sessionId": "ses_da4f932bdffeNKeYSU2Hq4Izm2",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.8",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 24,
+        "output": 9572,
+        "reasoning": 4269,
+        "cacheRead": 836907,
+        "cacheWrite": 91349,
+        "cost": 0.4505212
+      }
+    },
+    {
+      "at": "2026-12-09T13:41:53.748Z",
+      "sessionId": "ses_da4f65ab9ffevyO9QOwEMRFvAC",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.6",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 10,
+        "output": 2815,
+        "reasoning": 82,
+        "cacheRead": 257887,
+        "cacheWrite": 16270,
+        "cost": 0.0954537
+      }
+    },
+    {
+      "at": "2026-12-09T13:42:12.744Z",
+      "sessionId": "ses_da4f5f706ffenENjLP6R6Upw32",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.6",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 12,
+        "output": 1830,
+        "reasoning": 571,
+        "cacheRead": 323941,
+        "cacheWrite": 13678,
+        "cost": 0.0906231
+      }
+    },
+    {
+      "at": "2026-12-09T13:55:47.707Z",
+      "sessionId": "ses_da4f8be92ffenPP92SlJ0jqvbs",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 62,
+        "output": 13726,
+        "reasoning": 5989,
+        "cacheRead": 3060791,
+        "cacheWrite": 129794,
+        "cost": 0.8278381000000001
+      }
+    },
+    {
+      "at": "2026-12-09T14:05:13.803Z",
+      "sessionId": "ses_da4e68c4effeFspIbs0ox5FNHt",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.2",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 20,
+        "output": 3196,
+        "reasoning": 816,
+        "cacheRead": 672569,
+        "cacheWrite": 17482,
+        "cost": 0.1511219
+      }
+    },
+    {
+      "at": "2026-12-09T14:22:15.020Z",
+      "sessionId": "ses_da4dad279ffesw3zvK36lF89fA",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.3",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 36,
+        "output": 15342,
+        "reasoning": 6863,
+        "cacheRead": 1712677,
+        "cacheWrite": 64346,
+        "cost": 0.5542547
+      }
+    },
+    {
+      "at": "2026-12-09T14:55:11.880Z",
+      "sessionId": "ses_da4eb521bffevQqJTeKOlszlEO",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.8",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 46,
+        "output": 5886,
+        "reasoning": 4316,
+        "cacheRead": 1580660,
+        "cacheWrite": 309454,
+        "cost": 1.033813
+      }
+    },
+    {
+      "at": "2026-12-09T15:05:04.148Z",
+      "sessionId": "ses_da4aa3648ffeE2mOmBYNsQ7BTI",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.8",
+      "kind": "conflict",
+      "usage": {
+        "input": 18,
+        "output": 1394,
+        "reasoning": 587,
+        "cacheRead": 461363,
+        "cacheWrite": 71849,
+        "cost": 0.24560480000000004
+      }
+    },
+    {
+      "at": "2026-12-09T15:19:38.010Z",
+      "sessionId": "ses_da49fb3cbffeqmEYe59TuJK6PV",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.12",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 24,
+        "output": 3769,
+        "reasoning": 286,
+        "cacheRead": 685530,
+        "cacheWrite": 105156,
+        "cost": 0.37204099999999996
+      }
+    },
+    {
+      "at": "2026-12-09T15:21:13.094Z",
+      "sessionId": "ses_da49fb419ffeuThNGS1yiQg7br",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.11",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 46,
+        "output": 8655,
+        "reasoning": 1078,
+        "cacheRead": 1751428,
+        "cacheWrite": 64000,
+        "cost": 0.4325648000000001
+      }
+    },
+    {
+      "at": "2026-12-09T15:21:29.035Z",
+      "sessionId": "ses_da49fb3ceffeRU8OKBG0Cwa82i",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.10",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 26,
+        "output": 6887,
+        "reasoning": 438,
+        "cacheRead": 847675,
+        "cacheWrite": 54013,
+        "cost": 0.293102
+      }
+    },
+    {
+      "at": "2026-12-09T15:22:25.190Z",
+      "sessionId": "ses_da49b3d6cffejaPGQtOQ0z6eG8",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.12",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 12,
+        "output": 1165,
+        "reasoning": 179,
+        "cacheRead": 323331,
+        "cacheWrite": 10573,
+        "cost": 0.0722296
+      }
+    },
+    {
+      "at": "2026-12-09T15:24:43.360Z",
+      "sessionId": "ses_da49963e3ffeZa7yDKpCkm88KL",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.11",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 12,
+        "output": 1708,
+        "reasoning": 311,
+        "cacheRead": 327586,
+        "cacheWrite": 11936,
+        "cost": 0.08281260000000001
+      }
+    },
+    {
+      "at": "2026-12-09T15:34:41.543Z",
+      "sessionId": "ses_da49fb5b8ffe4Gl05xggFCTyjS",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.9",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 52,
+        "output": 8095,
+        "reasoning": 1328,
+        "cacheRead": 1747513,
+        "cacheWrite": 116376,
+        "cost": 0.5600253000000001
+      }
+    },
+    {
+      "at": "2026-12-09T15:54:11.380Z",
+      "sessionId": "ses_da4857cb8ffeCun1pV5CXDW5kf",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.13",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 40,
+        "output": 10722,
+        "reasoning": 1645,
+        "cacheRead": 1638190,
+        "cacheWrite": 101477,
+        "cost": 0.5412615000000001
+      }
+    },
+    {
+      "at": "2026-12-10T08:05:07.305Z",
+      "sessionId": "ses_da104399fffezXBnErb5VETeFQ",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.6",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 10,
+        "output": 1461,
+        "reasoning": 297,
+        "cacheRead": 204170,
+        "cacheWrite": 70756,
+        "cost": 0.21490700000000001
+      }
+    },
+    {
+      "at": "2026-12-10T09:02:04.960Z",
+      "sessionId": "ses_da103b004ffeWDIXByLaFk2r1R",
+      "agent": "implementer-loomwright",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "1.14",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 82,
+        "output": 15157,
+        "reasoning": 5079,
+        "cacheRead": 3027002,
+        "cacheWrite": 312695,
+        "cost": 1.2869617000000002
+      }
+    },
+    {
+      "at": "2026-12-10T09:04:46.804Z",
+      "sessionId": "ses_da0cf8c38ffe6lfC6PGIflzLtm",
+      "agent": "reviewer",
+      "model": "anthropic/claude-opus-5-5",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-10T09:08:39.273Z",
+      "sessionId": "ses_da0cd2520ffeA5NVGgu11kOW5a",
+      "agent": "reviewer",
+      "model": "anthropic/claude-opus-5-5",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 90,
+        "output": 7962,
+        "reasoning": 10466,
+        "cacheRead": 4670589,
+        "cacheWrite": 85334,
+        "cost": 1.7297077999999997
+      }
+    },
+    {
+      "at": "2026-12-10T09:13:43.237Z",
+      "sessionId": "ses_da0c96316ffewWYCQ10yb6AG3K",
+      "agent": "tester",
+      "model": "anthropic/claude-sonnet-5-5",
+      "step": "test-loomwright",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 32,
+        "output": 14590,
+        "reasoning": 4305,
+        "cacheRead": 1202665,
+        "cacheWrite": 102440,
+        "cost": 0.5653805000000001
+      }
+    }
+  ],
+  "wastedReads": 34
+}
