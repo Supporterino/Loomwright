@@ -1,5 +1,12 @@
 import { git, gitOk } from "../exec.ts";
+import {
+  clearPendingCommit,
+  commitAll,
+  describeCommitTimeout,
+  readPendingCommit,
+} from "./commit.ts";
 import { changeBranch, currentBranch } from "./repo.ts";
+import { commitTimeoutMs } from "./signing.ts";
 import { removeTaskWorktree, type TaskWorktree } from "./worktrees.ts";
 
 /**
@@ -23,7 +30,12 @@ async function rebaseInProgress(worktree: string): Promise<boolean> {
 
 /** Rebases the task branch onto `onto`. On conflict the rebase stays in progress for resolution. */
 export async function rebaseOnto(worktree: string, onto: string): Promise<RebaseResult> {
-  const res = await git(["rebase", "-q", onto], { cwd: worktree, env: NON_INTERACTIVE });
+  const res = await git(["rebase", "-q", onto], {
+    cwd: worktree,
+    env: NON_INTERACTIVE,
+    timeoutMs: commitTimeoutMs(),
+  });
+  if (res.timedOut) throw await describeCommitTimeout(worktree);
   if (res.code === 0) return { ok: true };
   if (await rebaseInProgress(worktree))
     return { ok: false, conflicts: await conflictedFiles(worktree) };
@@ -33,7 +45,12 @@ export async function rebaseOnto(worktree: string, onto: string): Promise<Rebase
 /** After an agent resolved conflicts: stage and continue. Further conflicts are reported. */
 export async function continueRebase(worktree: string): Promise<RebaseResult> {
   await gitOk(["add", "-A"], { cwd: worktree });
-  const res = await git(["rebase", "--continue"], { cwd: worktree, env: NON_INTERACTIVE });
+  const res = await git(["rebase", "--continue"], {
+    cwd: worktree,
+    env: NON_INTERACTIVE,
+    timeoutMs: commitTimeoutMs(),
+  });
+  if (res.timedOut) throw await describeCommitTimeout(worktree);
   if (res.code === 0) return { ok: true };
   if (await rebaseInProgress(worktree))
     return { ok: false, conflicts: await conflictedFiles(worktree) };
@@ -76,6 +93,13 @@ export interface MergeTaskInput {
  */
 export async function mergeTask(input: MergeTaskInput): Promise<MergeOutcome> {
   const wt = input.worktree.path;
+  // A task commit that timed out on its signer: replay it before rebasing (a second timeout
+  // throws again and keeps the marker).
+  const pending = await readPendingCommit(wt);
+  if (pending) {
+    await commitAll(wt, pending.subject, pending.trailers);
+    await clearPendingCommit(wt);
+  }
   const resumed = await rebaseInProgress(wt);
   let rebased = resumed ? await continueRebase(wt) : await rebaseOnto(wt, changeBranch(input.id));
   // While the conflict was being resolved, other tasks may have merged: catch up (a no-op if

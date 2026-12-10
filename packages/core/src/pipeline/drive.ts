@@ -1,4 +1,4 @@
-import { PreconditionError, TransientError } from "../errors.ts";
+import { CommitTimeoutError, PreconditionError, TransientError } from "../errors.ts";
 import { readCommands, removeCommand, reportCommandProblem } from "../events/inbox.ts";
 import type { Finding } from "../handoff/schema.ts";
 import { checkDesign } from "../openspec/cli.ts";
@@ -272,6 +272,11 @@ export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome>
         return { id, phase: "paused", detail: PAUSE_REASON };
     } catch (err) {
       if (err instanceof ChangeAborted) return stopAborted(p, err.changeId);
+      if (err instanceof CommitTimeoutError) {
+        // Spec, artifact, pointer and close commits: pause with the reason, nothing is spent.
+        await setPhase(p, id, "paused", err.message);
+        return { id, phase: "paused", detail: err.message };
+      }
       if (err instanceof TransientError) {
         // Outside the scheduler (design, review, contracts): pause, nothing is spent.
         const reason = `the agent runtime failed (${err.message}); fix it and resume`;
