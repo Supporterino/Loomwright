@@ -356,12 +356,30 @@ async function branchNewRepos(
   return out;
 }
 
-/** Drops a replaced or removed task's worktree and branch; both may already be gone. */
+/**
+ * Drops a replaced or removed task's worktree and branch; both may already be gone. Commits and
+ * uncommitted work are first saved to `.factory/runs/<id>/stale/<task>-replanned.patch`.
+ */
 async function dropTaskWork(p: Pipeline, id: string, task: TaskState): Promise<void> {
   const repo = p.repo(task.repo);
   const repoDir = p.repoDir(repo);
   const path = worktreePath(p.root, id, repo.name, task.id);
-  if (existsSync(path)) await git(["worktree", "remove", "--force", path], { cwd: repoDir });
+  if (existsSync(path)) {
+    // Raw stdout (not `gitOk`): trimming would eat the last line of a patch.
+    const commits = await git(["format-patch", "--stdout", `${changeBranch(id)}..HEAD`], {
+      cwd: path,
+    });
+    await git(["add", "-A"], { cwd: path });
+    const pending = await git(["diff", "--cached", "--binary", "HEAD"], { cwd: path });
+    const saved = `${commits.code === 0 ? commits.stdout : ""}${pending.code === 0 ? pending.stdout : ""}`;
+    if (saved !== "") {
+      const file = join(p.root, ".factory/runs", id, "stale", `${task.id}-replanned.patch`);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, saved);
+      p.out(`  ↺ [${task.id}] work of the replaced task saved to ${file}`);
+    }
+    await git(["worktree", "remove", "--force", path], { cwd: repoDir });
+  }
   await git(["worktree", "prune"], { cwd: repoDir });
   await git(["branch", "-q", "-D", taskBranch(id, task.id)], { cwd: repoDir });
 }
