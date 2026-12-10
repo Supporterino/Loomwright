@@ -170,6 +170,11 @@ const RUN_OPTIONS = {
     complete: "file",
     description: "Read the request from a file",
   },
+  "request-file": {
+    type: "string",
+    complete: "file",
+    description: "Read the request from a file (use it for requests with backticks or quotes)",
+  },
   "no-interactive": {
     type: "boolean",
     default: false,
@@ -189,7 +194,7 @@ export const runCommand: Command = {
   summary: "Start a change from a request and run it up to spec approval",
   options: RUN_OPTIONS,
   positionals: [{ name: "request", variadic: true }],
-  help: `Usage: loomwright run "<request>" [--request <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
+  help: `Usage: loomwright run "<request>" [--request <file>] [--request-file <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
 
 Intake (change id and summary), a change branch in the AI repo, explorers per likely repo,
 then the architect writes the OpenSpec change. Stops at spec approval: review
@@ -201,6 +206,9 @@ terminal, the CLI asks them, sends the answers back to the same session, and rec
 in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
 
   --request <file>   Read the request from a file (e.g. one written by \`loomwright refine\`)
+  --request-file <file>
+                     Read the request from a file instead of the command line; use it for
+                     requests with backticks or quotes (not with a positional request)
   --no-interactive   Do not ask; record the questions and continue
   --rewords          Accept rewords while this change is running (default: off)
   --verbose          Also print one line per agent tool call and per gate
@@ -215,7 +223,18 @@ in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
     }
     const { values, positionals } = parseCommandArgs("run", args, RUN_OPTIONS, true);
     let request = positionals.join(" ").trim();
-    if (values.request !== undefined) {
+    const requestFile = values["request-file"];
+    if (requestFile !== undefined) {
+      if (request !== "")
+        throw new UsageError(
+          "run: pass the request either as text or with --request-file, not both",
+        );
+      if (values.request !== undefined)
+        throw new UsageError("run: --request and --request-file exclude each other");
+      const path = resolve(io.cwd, requestFile);
+      if (!existsSync(path)) throw new PreconditionError(`run: cannot read ${requestFile}`);
+      request = readFileSync(path, "utf8").trim();
+    } else if (values.request !== undefined) {
       request = readFileSync(resolve(io.cwd, values.request), "utf8").trim();
     }
     if (request === "")
