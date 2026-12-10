@@ -53,6 +53,8 @@ export type TaskEvent =
       readonly task: TaskState;
       readonly attempt: number;
       readonly reason: string;
+      /** The full failure message; the event and console truncate it. */
+      readonly error?: string;
     }
   | { readonly type: "failed"; readonly task: TaskState; readonly reason: string }
   | { readonly type: "merging"; readonly task: TaskState }
@@ -271,7 +273,13 @@ export class Scheduler {
       await this.#fail(id, `${event}; retry budget (${this.#opts.maxRetries}) exhausted`);
       return false;
     }
-    this.#emit({ type: "retry", task, attempt: task.failures + 1, reason: event });
+    this.#emit({
+      type: "retry",
+      task,
+      attempt: task.failures + 1,
+      reason: event,
+      ...(output === undefined ? {} : { error: output }),
+    });
     return true;
   }
 
@@ -355,7 +363,10 @@ export class Scheduler {
               return { status: "commit-timeout", reason } as const;
             return err instanceof TransientError
               ? ({ status: "transient", reason: `the agent runtime failed (${reason})` } as const)
-              : ({ status: "error", reason } as const);
+              : ({
+                  status: "error",
+                  reason: err instanceof Error ? `${err.name}: ${err.message}` : reason,
+                } as const);
           }
         });
         if (result === undefined || this.#aborted()) return this.#interrupted(id);

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { eventLogPath } from "@loomwright/core/events/jsonl";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { loadRun } from "@loomwright/core/state/run";
 import { factoryScript } from "../../../test/fixtures/factory-script.ts";
@@ -219,5 +220,57 @@ describe("pipeline: single repo", () => {
     expect(repairs).toHaveLength(1);
     expect(repairs[0]?.prompt).toContain("no ```json block");
     expect(loadRun(fx.root, ID)?.tasks.find((t) => t.id === "1.1")?.failures).toBe(0);
+  });
+});
+
+describe("pipeline: retries show the error", () => {
+  let fx: Fixture;
+  beforeEach(async () => {
+    fx = await createInitialisedSingleRepoFixture(["init"]);
+  });
+  afterEach(() => fx.cleanup());
+
+  const { withGates } = singleRepoHelpers(() => fx);
+
+  /** Runs the change with task 1.1's first attempt throwing `message`; returns the output. */
+  async function runWithThrownError(message: string): Promise<{ out: string; error: unknown }> {
+    await withGates(passAll);
+    const team = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: SINGLE_TASKS,
+    });
+    let thrown = false;
+    const runtime = new ScriptedRuntime(async (call) => {
+      if (call.agent === "implementer-app" && !thrown && call.prompt.startsWith("Task 1.1:")) {
+        thrown = true;
+        throw new Error(message);
+      }
+      return team(call);
+    });
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    const approve = await cliWith(runtime, fx.root, "approve", ID);
+    const retried = readFileSync(eventLogPath(fx.root, ID), "utf8")
+      .split("\n")
+      .filter((l) => l.includes('"task.retried"'))
+      .map((l): unknown => JSON.parse(l));
+    return { out: approve.out, error: retried };
+  }
+
+  test("Post-gate error is visible in the event and the console line", async () => {
+    const { out, error } = await runWithThrownError("merge base missing for change/x");
+    expect(JSON.stringify(error)).toContain("merge base missing");
+    expect(out).toContain(
+      "↻ [1.1] error; retrying (attempt 2/4): Error: merge base missing for change/x",
+    );
+  });
+
+  test("Long error is truncated with a hint", async () => {
+    const { out, error } = await runWithThrownError("x".repeat(2000));
+    const events = error as { data: { error?: string } }[];
+    expect(events[0]?.data.error).toHaveLength(500);
+    const line = out.split("\n").find((l) => l.includes("retrying (attempt 2/4)"));
+    expect(line?.endsWith(`see \`loomwright status ${ID} --task 1.1\``)).toBe(true);
   });
 });

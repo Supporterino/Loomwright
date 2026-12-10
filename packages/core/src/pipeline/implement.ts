@@ -65,6 +65,9 @@ import {
   testerPrompt,
 } from "./prompts.ts";
 
+/** Characters of a retry's failure message an event carries. */
+const RETRY_ERROR_MAX = 500;
+
 const taskRef = (task: TaskState): { id: string; repo: string; title: string } => ({
   id: task.id,
   repo: task.repo,
@@ -89,7 +92,12 @@ export function taskEventPayload(event: TaskEvent): {
     case "retry":
       return {
         type: "task.retried",
-        data: { task: taskRef(event.task), attempt: event.attempt, reason: event.reason },
+        data: {
+          task: taskRef(event.task),
+          attempt: event.attempt,
+          reason: event.reason,
+          ...(event.error === undefined ? {} : { error: event.error.slice(0, RETRY_ERROR_MAX) }),
+        },
       };
     case "failed":
       return {
