@@ -96,6 +96,31 @@ describe("retry: attempts start on the current change-branch head", () => {
     );
   });
 
+  test("Conflicting stale work is saved and reset: task.rebased reports outcome reset and the patch", async () => {
+    const runtime = await pausedRun(() => {});
+    const dir = join(fx.root, ".factory/worktrees", ID, "app/1.1");
+    expect(readFileSync(join(dir, "src/mul.ts"), "utf8")).toContain("BROKEN");
+    // The operator commits a different version of the file the stale attempt left uncommitted.
+    writeFileSync(join(fx.root, "src/mul.ts"), "export const operatorMul = 1;\n");
+    await fixtureGit(fx.root, "add", "src/mul.ts");
+    await fixtureGit(fx.root, "commit", "-q", "-m", "fix: operator mul");
+    const fix = await fixtureGit(fx.root, "rev-parse", `change/${ID}`);
+
+    expect((await cli(fx.root, "retry", ID, "--task", "1.1")).code).toBe(ExitCode.Ok);
+    const resume = await cliWith(runtime, fx.root, "resume", ID);
+    expect(resume.code).toBe(ExitCode.Ok);
+
+    const [reset] = rebased();
+    expect(rebased()).toHaveLength(1);
+    expect(reset).toMatchObject({ onto: fix, outcome: "reset" });
+    const patch = reset?.patch ?? "";
+    expect(patch).toMatch(/\.factory\/runs\/[^/]+\/stale\/1\.1-\d+\.patch$/);
+    expect(patch).toContain(`/runs/${ID}/stale/`);
+    expect(readFileSync(patch, "utf8")).toContain("BROKEN");
+    expect(resume.out).toContain("stale work saved to");
+    expect(started().at(-1)).toMatchObject({ base: fix });
+  });
+
   test("Worktree already current: no rebase runs and no task.rebased is emitted", async () => {
     const runtime = await pausedRun(() => {});
     const head = await fixtureGit(fx.root, "rev-parse", `change/${ID}`);
