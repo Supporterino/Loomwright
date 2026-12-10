@@ -461,6 +461,8 @@ const isRepeat = (previous: string | undefined, output: string): boolean =>
 
 export class PipelineTaskRunner implements TaskRunner {
   readonly #lastRegate = new Map<string, GateReport>();
+  /** Steps a merge triggered, synced by `syncAfterMerge` once the merge left its repo's queue. */
+  readonly #pendingSync = new Map<string, readonly SyncStep[]>();
 
   constructor(
     readonly p: Pipeline,
@@ -1002,7 +1004,7 @@ export class PipelineTaskRunner implements TaskRunner {
     return { status: "passed", ...(commit ? { commit } : {}) };
   }
 
-  /** Merges the task, then syncs the artifacts and pins its merge triggered (it stays merged on failure). */
+  /** Merges the task (inside its repo's queue); `syncAfterMerge` then syncs what the merge triggered. */
   async merge(task: TaskState): Promise<MergeResult> {
     const repoDir = this.p.repoDir(this.p.repo(task.repo));
     const branch = changeBranch(this.id);
@@ -1022,8 +1024,20 @@ export class PipelineTaskRunner implements TaskRunner {
     const diff = await git(["diff", "--name-only", ...range], { cwd: repoDir });
     const changed = diff.stdout.split("\n").filter((l) => l !== "");
     const steps = triggeredSteps(artifactSteps(this.p.config), task.repo, changed);
-    const failure = steps.length > 0 ? await this.#syncSteps(steps) : undefined;
-    return failure === undefined ? result : { ...result, halt: failure };
+    if (steps.length > 0) this.#pendingSync.set(task.id, steps);
+    return result;
+  }
+
+  /**
+   * Syncs the artifacts and pins the task's merge triggered (it stays merged on failure).
+   * Called after the merge left its repo's queue: a sync takes the consumers' queues, so two
+   * repos that feed each other would otherwise wait on each other forever.
+   */
+  async syncAfterMerge(task: TaskState): Promise<string | undefined> {
+    const steps = this.#pendingSync.get(task.id);
+    if (steps === undefined) return undefined;
+    this.#pendingSync.delete(task.id);
+    return this.#syncSteps(steps);
   }
 
   async #merge(task: TaskState): Promise<MergeResult> {

@@ -83,6 +83,12 @@ export interface TaskRunner {
   ): Promise<boolean>;
   /** Drops the task's worktree and branch so it starts over from the latest change tip. */
   reset(task: TaskState): Promise<void>;
+  /**
+   * Runs right after a merge left its repo's queue, before the task counts as merged. Returns a
+   * failure reason that halts the run (the merge stands). Kept out of `merge` because it may
+   * take other repos' queues.
+   */
+  syncAfterMerge?(task: TaskState): Promise<string | undefined>;
   /** Runs after each merge, one at a time, in merge order (graph update). */
   afterMerge?(task: TaskState, mergeSeq: number): Promise<void>;
 }
@@ -434,6 +440,7 @@ export class Scheduler {
           throw err;
         }
         if (merge.status === "merged") {
+          const halt = (await runner.syncAfterMerge?.(task)) ?? merge.halt;
           const seq = (
             await this.#update((draft) => {
               draft.mergeSeq += 1;
@@ -454,9 +461,9 @@ export class Scheduler {
             );
             await this.#afterMergeChain;
           }
-          if (merge.halt !== undefined) {
-            this.#haltReason ??= merge.halt;
-            this.#halted ??= merge.halt;
+          if (halt !== undefined) {
+            this.#haltReason ??= halt;
+            this.#halted ??= halt;
           }
           return;
         }
