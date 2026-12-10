@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { FactoryConfig, Language } from "../config/schema.ts";
@@ -50,15 +51,70 @@ export function snapshotDefinitions(
     cpSync(skills, skillTarget, { recursive: true });
   }
   if (!existsSync(gateFile(root, id))) {
-    const tables = Object.fromEntries(
-      (Object.keys(PROFILES) as Language[]).map((l) => [l, PROFILES[l].gates]),
-    ) as Record<Language, Profile["gates"]>;
-    writeJsonAtomic(gateFile(root, id), {
-      factoryVersion,
-      gates: config.gates,
-      tables,
-    } satisfies GateSnapshot);
+    writeJsonAtomic(gateFile(root, id), buildGateSnapshot(config, factoryVersion));
   }
+}
+
+export function buildGateSnapshot(config: FactoryConfig, factoryVersion: string): GateSnapshot {
+  const tables = Object.fromEntries(
+    (Object.keys(PROFILES) as Language[]).map((l) => [l, PROFILES[l].gates]),
+  ) as Record<Language, Profile["gates"]>;
+  return { factoryVersion, gates: config.gates, tables };
+}
+
+type Plain = Record<string, unknown>;
+const isPlain = (v: unknown): v is Plain =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** JSON with object keys sorted, so equal values serialise equally. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    isPlain(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
+
+export function gateSnapshotHash(s: GateSnapshot): string {
+  return createHash("sha256").update(canonical(s)).digest("hex");
+}
+
+/** Dotted paths of the leaves (non-objects, arrays included) that differ. */
+function diffPaths(a: unknown, b: unknown, path: string): string[] {
+  if (isPlain(a) && isPlain(b)) {
+    const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
+    return keys.flatMap((k) => diffPaths(a[k], b[k], `${path}.${k}`));
+  }
+  return canonical(a) === canonical(b) ? [] : [path];
+}
+
+export function refreshGateSnapshot(
+  root: string,
+  id: string,
+  config: FactoryConfig,
+  factoryVersion: string,
+): { oldHash: string; newHash: string; changed: string[] } {
+  const old = loadGateSnapshot(root, id);
+  // The old snapshot's version records the run's version; keep it.
+  const next = buildGateSnapshot(config, old?.factoryVersion ?? factoryVersion);
+  writeJsonAtomic(gateFile(root, id), next);
+  const changed = (["gates", "tables"] as const).flatMap((k) => diffPaths(old?.[k], next[k], k));
+  return {
+    oldHash: old === undefined ? "" : gateSnapshotHash(old),
+    newHash: gateSnapshotHash(next),
+    changed,
+  };
+}
+
+/** Top-level keys of `gates` that differ from the snapshot; [] without a snapshot. */
+export function gateDrift(root: string, id: string, config: FactoryConfig): string[] {
+  const old = loadGateSnapshot(root, id);
+  if (old === undefined) return [];
+  const a: Plain = { ...old.gates };
+  const b: Plain = { ...config.gates };
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((k) => canonical(a[k]) !== canonical(b[k]))
+    .sort();
 }
 
 export function loadGateSnapshot(root: string, id: string): GateSnapshot | undefined {
