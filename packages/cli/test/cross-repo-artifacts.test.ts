@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readEventLines } from "@loomwright/core/events/reader";
 import { ExitCode } from "@loomwright/core/exit-codes";
@@ -20,6 +20,7 @@ import {
 import {
   createInitialisedSubmoduleFixture,
   type Fixture,
+  fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
 import { cliWith, gitOut } from "../../../test/helpers.ts";
 import { configure, ID, SUB_TASKS } from "./pipeline-shared.ts";
@@ -201,6 +202,38 @@ describe("cross-repo artifacts in the pipeline", () => {
       expect(task?.history?.some((h) => h.event === "artifact re-sync")).toBe(true);
       expect(attempts(resumed, "2.2")).toBe(1);
     });
+  });
+
+  test("Locked signer during an artifact sync after a merge pauses without failing the merged task", async () => {
+    await configure(fx.root, crossRepoConfig({ flag }));
+    writeFileSync(flag, "");
+    const timeoutBefore = process.env.AI_FACTORY_COMMIT_TIMEOUT_MS;
+    process.env.AI_FACTORY_COMMIT_TIMEOUT_MS = "1500";
+    try {
+      const runtime = await start();
+      // Only the consumer repo signs, so the provider task commits and merges fine.
+      const stub = join(fx.base, "gpg-hang");
+      copyFileSync(join(import.meta.dir, "../../../test/fixtures/bin/gpg-hang"), stub);
+      chmodSync(stub, 0o755);
+      const frontend = repo("frontend");
+      await fixtureGit(frontend, "config", "commit.gpgsign", "true");
+      await fixtureGit(frontend, "config", "user.signingkey", "STUBKEY");
+      await fixtureGit(frontend, "config", "gpg.program", stub);
+
+      expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Paused);
+      const run = loadRun(fx.root, ID);
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toContain("commit signing timed out");
+      expect(run?.tasks.map((t) => [t.id, t.status, t.failures])).toEqual([
+        ["1.1", "merged", 0],
+        ["2.1", "pending", 0],
+        ["2.2", "pending", 0],
+      ]);
+      expect(events().some((e) => e.type === "task.failed")).toBe(false);
+    } finally {
+      if (timeoutBefore === undefined) delete process.env.AI_FACTORY_COMMIT_TIMEOUT_MS;
+      else process.env.AI_FACTORY_COMMIT_TIMEOUT_MS = timeoutBefore;
+    }
   });
 
   test("Review fix in the provider refreshes the consumer", async () => {
