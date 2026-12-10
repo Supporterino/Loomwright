@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { checkApprovalHash } from "../approval/approval.ts";
+import { checkApprovalHash, isSpecPath } from "../approval/approval.ts";
 import { instructionPaths } from "../config/instructions.ts";
 import { type FactoryConfig, repoLanguages } from "../config/schema.ts";
 import { artifactSteps, type SyncStep, triggeredSteps } from "../crossrepo/steps.ts";
@@ -814,6 +814,7 @@ export class PipelineTaskRunner implements TaskRunner {
       (f) =>
         f.severity !== "nice" &&
         f.file !== undefined &&
+        !isSpecPath(f.file) &&
         !globs.some((g) => f.file !== undefined && opencodeGlobRegExp(g).test(f.file)),
     );
     if (gaps.length === 0) return undefined;

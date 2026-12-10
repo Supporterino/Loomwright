@@ -148,4 +148,17 @@ describe("test task implementation gaps", () => {
     expect(run?.tasks.some((t) => /-gap-/.test(t.id))).toBe(false);
     expect(run?.tasks.find((t) => t.id === "test-app")?.gapRounds).toBe(0);
   });
+
+  test("Findings on spec paths add no fix task", async () => {
+    const { runtime, root } = scripted((round) =>
+      round === 1 ? [gap(`openspec/changes/${ID}/specs/app/spec.md`)] : [],
+    );
+    root.dir = fx.root;
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    await cliWith(runtime, fx.root, "approve", ID);
+
+    const run = loadRun(fx.root, ID);
+    expect(run?.tasks.some((t) => /-gap-/.test(t.id))).toBe(false);
+    expect(run?.tasks.find((t) => t.id === "test-app")?.gapRounds).toBe(0);
+  });
 });
