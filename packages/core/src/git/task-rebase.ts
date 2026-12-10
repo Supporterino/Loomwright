@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { git, gitOk } from "../exec.ts";
-import { abortRebase, rebaseOnto } from "./merge-queue.ts";
+import { abortRebase, MergeQueue, rebaseOnto } from "./merge-queue.ts";
 import { changeBranch } from "./repo.ts";
 
 /**
@@ -19,12 +19,24 @@ export interface TaskRebaseResult {
   readonly patch?: string;
 }
 
-export async function rebaseTaskWorktree(input: {
+interface RebaseInput {
   readonly worktree: string;
   readonly id: string;
   /** Absolute `.factory/runs/<id>/stale/<task>-<attempt>.patch`. */
   readonly patchFile: string;
-}): Promise<TaskRebaseResult> {
+}
+
+/** The stash list is shared by all worktrees of a repo: one rebase at a time per repo. */
+const stashQueue = new MergeQueue();
+
+export async function rebaseTaskWorktree(input: RebaseInput): Promise<TaskRebaseResult> {
+  const common = await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    cwd: input.worktree,
+  });
+  return stashQueue.run(common, () => rebaseUnlocked(input));
+}
+
+async function rebaseUnlocked(input: RebaseInput): Promise<TaskRebaseResult> {
   const { worktree, id, patchFile } = input;
   const cwd = worktree;
   const onto = await gitOk(["rev-parse", `refs/heads/${changeBranch(id)}`], { cwd });
