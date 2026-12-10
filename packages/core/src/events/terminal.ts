@@ -236,6 +236,8 @@ export class TerminalSink implements EventSink {
           task: taskState(event.data.task, "running"),
           attempt: event.data.attempt,
           reason: event.data.reason ?? "",
+          // The event caps the message at 500 characters; a full-length one counts as truncated.
+          ...(event.data.error === undefined ? {} : { error: event.data.error }),
         });
         return;
       case "task.failed":

@@ -60,6 +60,7 @@ const DEFAULT_HEARTBEAT_MS = 30_000;
 /** Gates shorter than this are only interesting when verbose or failing. */
 const SLOW_GATE_MS = 10_000;
 const DETAIL_MAX = 100;
+const RETRY_ERROR_MAX = 500;
 const TITLE_MAX = 60;
 const HEARTBEAT_MAX = 220;
 
@@ -326,6 +327,19 @@ export class Progress {
       this.line(`  ${ICON.ok} [${step}] dependencies ready in ${formatDuration(durationMs)}`);
   }
 
+  /** `: <first line of the error>`, with a status hint when it was cut or had more lines. */
+  #retryError(id: string, error: string | undefined): string {
+    if (error === undefined || error.trim() === "") return "";
+    const lines = error.trim().split("\n");
+    const first = (lines[0] ?? "").trim();
+    // The event caps the message at RETRY_ERROR_MAX, so a full-length one was cut.
+    const truncated = lines.length > 1 || error.length >= RETRY_ERROR_MAX;
+    const hint = truncated
+      ? ` … see \`loomwright status ${this.#changeId ?? "<id>"} --task ${id}\``
+      : "";
+    return `: ${first}${hint}`;
+  }
+
   task(event: TaskEvent): void {
     switch (event.type) {
       case "started":
@@ -334,7 +348,7 @@ export class Progress {
       case "retry":
         if (!this.#normal) return;
         this.line(
-          `  ${ICON.retry} [${event.task.id}] ${event.reason}; retrying (attempt ${event.attempt}/${this.#maxAttempts})`,
+          `  ${ICON.retry} [${event.task.id}] ${event.reason}; retrying (attempt ${event.attempt}/${this.#maxAttempts})${this.#retryError(event.task.id, event.error)}`,
         );
         return;
       case "failed":

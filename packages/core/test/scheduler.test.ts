@@ -443,10 +443,15 @@ describe("Scheduler", () => {
     ]);
     const task = { id: "1.1", repo: "backend", title: "Task 1.1" };
     expect(mapped[0]?.data).toEqual({ task, attempt: 1 });
-    expect(mapped[1]?.data).toEqual({ task, attempt: 2, reason: "gate-failed" });
+    expect(mapped[1]?.data).toEqual({ task, attempt: 2, reason: "gate-failed", error: "lint" });
     expect(mapped[2]?.data).toEqual({ task, attempt: 2 });
     expect(mapped[4]?.data).toEqual({ task, files: ["main.go"] });
-    expect(mapped[5]?.data).toEqual({ task, attempt: 3, reason: "merge conflict" });
+    expect(mapped[5]?.data).toEqual({
+      task,
+      attempt: 3,
+      reason: "merge conflict",
+      error: "conflicts: main.go",
+    });
     expect(mapped[7]?.data).toEqual({ task, commit: "m-1.1" });
   });
 
