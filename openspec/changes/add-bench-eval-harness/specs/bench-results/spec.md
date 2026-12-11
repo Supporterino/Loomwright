@@ -96,12 +96,17 @@ Each run record SHALL have: `diff` (`files`, `linesAdded`, `linesDeleted`, summe
 
 ### Requirement: Aggregates
 
-For each task, the summary SHALL hold the median over repeats of the numeric metrics, and the share of repeats that pass for the boolean ones. `aggregate` SHALL average those rates over tasks and sum the task medians of tokens, cost and wall time.
+For each task, the summary SHALL hold the median over repeats of the numeric metrics, except `forbiddenTouches`, which SHALL be the maximum over repeats of the `forbiddenTouched` count. Boolean metrics become the share of repeats that pass. `aggregate` SHALL average those rates over tasks and sum the task values of tokens, cost, wall time and forbidden touches.
 
 #### Scenario: medians and rates
 
 - **WHEN** a task has three repeats with tokens 100, 300 and 200 and `acceptPassed` true, false and true
 - **THEN** the task summary has `tokens` 200 and `acceptPassRate` 0.667, rounded to 3 decimals
+
+#### Scenario: forbidden touches use the maximum
+
+- **WHEN** a task has three repeats whose `forbiddenTouched` lists hold 0, 1 and 0 paths
+- **THEN** the task summary has `forbiddenTouches` 1, not the median 0
 
 ### Requirement: Markdown summary
 
