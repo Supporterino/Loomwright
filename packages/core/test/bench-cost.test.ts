@@ -88,6 +88,38 @@ describe("estimateCost", () => {
     expect(text).toContain("unpriced");
   });
 
+  test("unpricedPinned covers roles without a share, contractReviewer and per-repo models", () => {
+    const cfg = config({
+      models: {
+        orchestrator: "p/i",
+        architect: "p/i",
+        reviewer: "p/i",
+        contractReviewer: "p/c",
+        implementer: "p/i",
+        tester: "p/i",
+        explorer: "p/i",
+        repos: { app: { implementer: "p/repo" } },
+      },
+    });
+    const e = estimateCost(cfg, [{ expectedTasks: 1 }], 1);
+    expect(e.unpriced).toEqual([]);
+    expect(e.unpricedPinned).toEqual(["p/c", "p/repo"]);
+  });
+
+  test("unpricedPinned is empty when every pinned model is priced", () => {
+    const cfg = config({
+      models: {
+        orchestrator: "p/i",
+        architect: "p/i",
+        reviewer: "p/i",
+        implementer: "p/i",
+        tester: "p/i",
+        explorer: "p/i",
+      },
+    });
+    expect(estimateCost(cfg, [{ expectedTasks: 1 }], 1).unpricedPinned).toEqual([]);
+  });
+
   test("totals sum over tasks and repeats", () => {
     const e = estimateCost(config(), [{ expectedTasks: 1 }, { expectedTasks: 3 }], 3);
     // (100000 + 50000) + (100000 + 150000) = 400000 per repeat

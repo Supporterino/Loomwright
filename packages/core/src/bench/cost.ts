@@ -23,6 +23,8 @@ export interface CostEstimate {
   readonly usd: number;
   /** Distinct unpriced model ids, sorted. */
   readonly unpriced: readonly string[];
+  /** Distinct unpriced ids over every pinned model (all ROLES, per-repo overrides), sorted. */
+  readonly unpricedPinned: readonly string[];
 }
 
 export function estimateCost(
@@ -55,12 +57,17 @@ export function estimateCost(
     }
     byRole.push({ role, model, share, tokens: roleTokens, usd: roleUsd });
   }
+  const pinned = new Set<string>(ROLES.map((role) => modelForRole(config, role)));
+  for (const byRoleModels of Object.values(config.models.repos)) {
+    for (const model of Object.values(byRoleModels)) if (model !== undefined) pinned.add(model);
+  }
   return {
     runs: tasks.length * repeat,
     tokens,
     byRole,
     usd,
     unpriced: [...unpriced].sort(),
+    unpricedPinned: [...pinned].filter((model) => config.prices[model] === undefined).sort(),
   };
 }
 
