@@ -9,7 +9,7 @@ The 1.0.0 rename changed the package and the binary, but some old names are stil
 - the `ai-factory:questions` markers in `questions.md`
 - the completion rc markers
 
-Already-installed workspaces contain the old strings, so every rename needs a reader that accepts both names and a writer that migrates in place. Clarifications from the user: deprecate in the next release (1.0.1), remove in 2.0.0, and give the extra env vars and markers new names now, migrating them where they already exist.
+Already-installed workspaces contain the old strings, so every rename needs a reader that accepts both names and a writer that migrates in place. Clarifications from the user: deprecate in the next release (1.6.1, the next patch after the current 1.6.0), remove in 2.0.0, and give the extra env vars and markers new names now, migrating them where they already exist.
 
 ## Decisions
 
@@ -20,11 +20,11 @@ Already-installed workspaces contain the old strings, so every rename needs a re
    - *Outputs* the factory sets for agents (`AGENT`, `GRAPH`, `WORKSPACE`) are set under both names with the same value. Agents already rendered into the protected `.opencode/` still say `$AI_FACTORY_GRAPH`, so they keep working until `loomwright update` re-renders them.
    - Prompts and templates switch to `$LOOMWRIGHT_*`.
 3. **Kept internal for now:** `AI_FACTORY_SANDBOX`, `AI_FACTORY_SCRUB` and the plugin id `ai-factory`. These are a handshake between the CLI and the bundled plugin. A policy or plugin change runs under the *previous* bundle while the factory dogfoods it (AGENTS.md note), so renaming the handshake mid-change could break sandboxing. They are listed in `docs/deprecations.md` as internal names with that reason, not as deprecated surfaces. This leaves part of the request ("any other ai-factory string") unfinished, and the risks list says so.
-4. **The pre-push hook blocks on either variable** (`[ -n "$LOOMWRIGHT_AGENT" ] || [ -n "$AI_FACTORY_AGENT" ]`), and `agentGitEnv` sets both. Hooks installed by 1.0.0 test only the old name, so they still block agents until they are migrated.
+4. **The pre-push hook blocks on either variable** (`[ -n "$LOOMWRIGHT_AGENT" ] || [ -n "$AI_FACTORY_AGENT" ]`), and `agentGitEnv` sets both. Hooks installed by older releases test only the old name, so they still block agents until they are migrated.
    - Rejected: setting only the new name. Unmigrated hooks would stop blocking pushes.
 5. **Hook migration in `installPrePush`.** A hook with either marker is rewritten in place. If only the old chained file exists, it is renamed to the new name (rename keeps the mode). If both chained files exist, the hook is skipped and the reason names both files; we never pick one for the user.
    - Rejected: deleting the old chained file when the contents are equal. The rename already covers the common case, and deleting user files is riskier.
-6. **Block migration in `findBlock`.** It tries the current markers first, then the legacy markers (`LEGACY_BLOCK_MARKERS`). `writeBlock` replaces the range it found, so the new block lands where the old one was. The lock-hash comparison runs against the old block text, so an unedited old block is classed as `update` and an edited one as `keep-user-edit`. That is the existing ADR-0014 behaviour.
+6. **Block migration in `findBlock`.** It tries the current markers first, then the legacy markers (`LEGACY_BLOCK_MARKERS`). `writeBlock` replaces the range it found, so the new block lands where the old one was. The lock-hash comparison runs against the old block text, so an unedited old block is classed as `update` and an edited one as `keep-user-edit`. That is the existing ADR-0014 behaviour. `update --dry-run` only reports the plan and leaves an edited block alone. A real `update` runs with `merge: true`, so it three-way merges the edited block (ADR-0022) and the file can change or gain conflict markers.
    - Rejected: a separate migration step in `migrations/`. It would duplicate the block logic and need new lock handling.
 7. **Questions and completion blocks** use the same "find new, else old, replace in place" pattern, local to `clarify.ts` and `completion/scripts.ts`.
 8. **Alias detection is in `bin.ts`.** It uses the base name of `process.argv[1]`, with `.js/.mjs/.cjs/.ts` stripped. A pure `aliasDeprecationNotice(argv1, env)` in `packages/cli/src/deprecation.ts` is unit-tested. An integration test runs a wrapper file `ai-factory.ts` that imports `bin.ts`, which proves stderr gets the line once while stdout and the exit code stay the same. The line is written before `runCli` and only once per process.
@@ -40,7 +40,7 @@ Already-installed workspaces contain the old strings, so every rename needs a re
     - The new ADR (next free number, `0059`) must not contain the word `Loomwright`, because `test/docs.test.ts` scans `docs/decisions/` for it. It says "the factory" and uses lowercase `loomwright` for the binary.
 11. **Repository URLs are flipped to `Supporterino/Loomwright`** (user answer). The root and published manifests already hold the Loomwright URLs, and `test/config.test.ts` ("the repository URLs point at the Loomwright repository") asserts them. Only the `package-identity` spec still says "unchanged". The delta removes that requirement and adds one that pins the Loomwright URLs. Task 1.11 extends the docs test to check that neither manifest contains `supporterino/ai-factory`. The checklist names the exact expected `repository.url`.
     - Rejected: a separate code task, because there is no code left to change.
-12. **Version numbers:** the patch changeset makes the next release `1.0.1`, which is `DEPRECATED_IN`.
+12. **Version numbers:** `packages/cli/package.json` and `version.ts` are at `1.6.0`, and `CHANGELOG.md` already has an unrelated `1.0.1` entry. The patch changeset therefore makes the next release `1.6.1`, which is `DEPRECATED_IN`. Code comments and docs say "older hooks/markers" instead of naming a `1.0.x` range. The approved title of task 1.1 still says `"1.0.1"` because the task list cannot change in a reword. The spec value `"1.6.1"` is the one that counts.
 
 ## Contract changes
 

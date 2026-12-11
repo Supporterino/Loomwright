@@ -2,12 +2,12 @@
 
 ### Requirement: Deprecation timeline constants
 
-`packages/core/src/legacy-names.ts` SHALL export `DEPRECATED_IN = "1.0.1"` and `REMOVED_IN = "2.0.0"`. The runtime warning, the changeset and `docs/deprecations.md` MUST use these versions.
+`packages/core/src/legacy-names.ts` SHALL export `DEPRECATED_IN = "1.6.1"` and `REMOVED_IN = "2.0.0"`. The runtime warning, the changeset and `docs/deprecations.md` MUST use these versions.
 
 #### Scenario: constants carry the agreed versions
 
 - **WHEN** `DEPRECATED_IN` and `REMOVED_IN` are imported from `@loomwright/core/legacy-names`
-- **THEN** they equal `"1.0.1"` and `"2.0.0"`
+- **THEN** they equal `"1.6.1"` and `"2.0.0"`
 
 ### Requirement: Renamed environment variables are read under both names
 
@@ -117,7 +117,7 @@ The installed pre-push hook SHALL start with the marker `# loomwright-hook v1`. 
 
 #### Scenario: update rewrites an old-marker hook in place
 
-- **WHEN** a repo's `.git/hooks/pre-push` holds the 1.0.0 hook text (marker `# ai-factory-hook v1`) and `loomwright update` runs
+- **WHEN** a repo's `.git/hooks/pre-push` holds an older release's hook text (marker `# ai-factory-hook v1`) and `loomwright update` runs
 - **THEN** `pre-push` equals the current hook text and contains `# loomwright-hook v1`
 - **AND** `pre-push` no longer contains `ai-factory-hook`
 - **AND** the hooks directory holds exactly one factory pre-push file
@@ -169,11 +169,11 @@ The rendered `AGENTS.md` block SHALL use `<!-- loomwright:start (managed by loom
 
 ### Requirement: Old managed blocks are migrated in place
 
-The factory SHALL find a managed block by its current markers first and by the old `ai-factory` markers second. `update` SHALL replace an unedited old-marker block with the new block at the same position. A user-edited old-marker block SHALL follow the existing keep-user-edit rule.
+The factory SHALL find a managed block by its current markers first and by the old `ai-factory` markers second. `update` SHALL replace an unedited old-marker block with the new block at the same position. A user-edited old-marker block SHALL follow the existing keep-user-edit rule: the plan reports `keep-user-edit`, and a real `update` three-way merges the edit (ADR-0022).
 
 #### Scenario: update migrates an old AGENTS.md block
 
-- **WHEN** a workspace initialised with the 1.0.0 markers (unedited block, matching lock entry) runs `loomwright update`
+- **WHEN** a workspace initialised by an older release with the `ai-factory` markers (unedited block, matching lock entry) runs `loomwright update`
 - **THEN** `AGENTS.md` contains `<!-- loomwright:start` exactly once and `<!-- loomwright:end -->` exactly once
 - **AND** it contains no `<!-- ai-factory:start` or `<!-- ai-factory:end -->`
 - **AND** the text before and after the block is byte-identical to before
@@ -186,9 +186,10 @@ The factory SHALL find a managed block by its current markers first and by the o
 
 #### Scenario: a user-edited old block is kept
 
-- **WHEN** the old-marker block in `AGENTS.md` was edited by the user (its hash differs from the lock) and `loomwright update` runs
+- **WHEN** the old-marker block in `AGENTS.md` was edited by the user (its hash differs from the lock) and `loomwright update --dry-run` runs
 - **THEN** the plan action for `AGENTS.md` is `keep-user-edit`
 - **AND** the file is unchanged
+- **AND** a real `loomwright update` (without `--dry-run`) three-way merges the user's edit instead of overwriting it with the new block, as described in ADR-0022
 
 ### Requirement: Clarification and completion blocks use new markers
 
@@ -260,13 +261,13 @@ Invoking the CLI as `ai-factory` SHALL produce the same stdout and exit code as 
 
 ### Requirement: Deprecated surfaces are listed with their timeline
 
-`docs/deprecations.md` SHALL contain a table with columns `Surface`, `Replacement`, `Deprecated in` and `Removed in`. It SHALL have one row per deprecated surface, and every row SHALL name `1.0.1` and `2.0.0`.
+`docs/deprecations.md` SHALL contain a table with columns `Surface`, `Replacement`, `Deprecated in` and `Removed in`. It SHALL have one row per deprecated surface, and every row SHALL name `1.6.1` and `2.0.0`.
 
 #### Scenario: every renamed surface has a row
 
 - **WHEN** `docs/deprecations.md` is read
 - **THEN** the table has a row for each of: the `ai-factory` binary, `AI_FACTORY_AGENT`, `AI_FACTORY_GRAPH`, `AI_FACTORY_WORKSPACE`, `AI_FACTORY_E2E`, `AI_FACTORY_STRESS`, `AI_FACTORY_<TOOL>_BIN`, `AI_FACTORY_COMMIT_TIMEOUT_MS`, `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS`, the `ai-factory` pre-push hook marker and chained file, the `ai-factory:start/end` managed-block markers, the `ai-factory:questions` markers and the `ai-factory completion` rc markers
-- **AND** each row contains its replacement, `1.0.1` and `2.0.0`
+- **AND** each row contains its replacement, `1.6.1` and `2.0.0`
 
 #### Scenario: suppression env var is documented
 

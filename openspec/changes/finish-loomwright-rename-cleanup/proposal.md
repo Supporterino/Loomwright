@@ -5,7 +5,7 @@ The `ai-factory` -> Loomwright rename left old names behind. The README CI badge
 ## What Changes
 
 - README CI badge (image and link) points at the `Supporterino/Loomwright` `ci.yml` workflow.
-- New `docs/deprecations.md`. Each deprecated surface gets one row: what it is, its replacement, the version that first deprecated it (`1.0.1`) and the version that removes it (`2.0.0`). The doc also lists the remaining `ai-factory` references, grouped as intentional or fixed.
+- New `docs/deprecations.md`. Each deprecated surface gets one row: what it is, its replacement, the version that first deprecated it (`1.6.1`) and the version that removes it (`2.0.0`). The doc also lists the remaining `ai-factory` references, grouped as intentional or fixed.
 - When the CLI is invoked as `ai-factory`, it prints one deprecation line to stderr naming `2.0.0`. Stdout and the exit code do not change. Setting `LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1` suppresses the line.
 - The agent marker variable becomes `LOOMWRIGHT_AGENT`. The factory sets both names, and the pre-push hook blocks when either one is set.
 - The pre-push hook marker becomes `# loomwright-hook v1` and the chained hook becomes `pre-push.loomwright-chained`. `update` (and `init`) rewrite an old hook in place and rename the old chained file, so no duplicate is left.
