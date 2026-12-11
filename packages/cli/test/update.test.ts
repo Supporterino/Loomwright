@@ -476,3 +476,94 @@ describe("update and the opencode feature floor", () => {
     expect(readLock(fixture.root)?.tools.opencode.min).toBe("2.2.0");
   });
 });
+
+const SNAPSHOT_1_0_0 = JSON.parse(
+  readFileSync(join(import.meta.dir, "../../../test/fixtures/install-1.0.0.json"), "utf8"),
+) as { version: string; files: Record<string, string> };
+
+describe("update from a 1.0.0 install migrates the managed blocks", () => {
+  const OLD_START = "<!-- ai-factory:start";
+  const OLD_END = "<!-- ai-factory:end -->";
+  const NEW_START = "<!-- loomwright:start";
+  const NEW_END = "<!-- loomwright:end -->";
+  const count = (text: string, needle: string): number => text.split(needle).length - 1;
+  let base: string;
+  let root: string;
+
+  const read = (rel: string): string => readFileSync(join(root, rel), "utf8");
+  async function install(prepare: (files: Record<string, string>) => void): Promise<void> {
+    const files = { ...SNAPSHOT_1_0_0.files };
+    prepare(files);
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), content);
+    }
+    await fixtureGit(root, "init", "-q", "-b", "main");
+    await fixtureGit(root, "add", "-A");
+    await fixtureGit(root, "commit", "-q", "-m", "chore(factory): init v1.0.0");
+  }
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), "loomwright-update-blocks-"));
+    root = join(base, "app");
+  });
+  afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+  test("update migrates an old AGENTS.md block", async () => {
+    let before = "";
+    let after = "";
+    await install((files) => {
+      const block = files["AGENTS.md"] ?? "";
+      const end = block.indexOf(OLD_END) + OLD_END.length;
+      before = "# House rules\nUse tabs.\n\n";
+      after = `${block.slice(end)}\n# Footer\n`;
+      files["AGENTS.md"] = before + block.slice(0, end) + after;
+    });
+    const run = await cli(root, "update");
+    expect(run.code).toBe(ExitCode.Ok);
+    const text = read("AGENTS.md");
+    expect(count(text, NEW_START)).toBe(1);
+    expect(count(text, NEW_END)).toBe(1);
+    expect(text).not.toContain(OLD_START);
+    expect(text).not.toContain(OLD_END);
+    expect(text.slice(0, text.indexOf(NEW_START))).toBe(before);
+    expect(text.slice(text.indexOf(NEW_END) + NEW_END.length)).toBe(after);
+  });
+
+  test("update migrates an old .gitignore block", async () => {
+    await install((files) => {
+      files[".gitignore"] = `node_modules/\n\n${files[".gitignore"] ?? ""}`;
+    });
+    expect((await cli(root, "update")).code).toBe(ExitCode.Ok);
+    const text = read(".gitignore");
+    expect(text).toStartWith("node_modules/");
+    expect(count(text, "# loomwright:start (managed)")).toBe(1);
+    expect(count(text, "# loomwright:end")).toBe(1);
+    expect(text).not.toContain("# ai-factory:start");
+    expect(text).not.toContain("# ai-factory:end");
+  });
+
+  test("a second update after the migration is a no-op", async () => {
+    await install(() => {});
+    expect((await cli(root, "update")).code).toBe(ExitCode.Ok);
+    const head = await gitOut(root, "rev-parse", "HEAD");
+    expect((await cli(root, "update")).code).toBe(ExitCode.Ok);
+    expect(await gitOut(root, "rev-parse", "HEAD")).toBe(head);
+    expect(await gitOut(root, "status", "--porcelain")).toBe("");
+  });
+
+  test("a user-edited old block is kept", async () => {
+    await install((files) => {
+      files["AGENTS.md"] = (files["AGENTS.md"] ?? "").replace(
+        OLD_END,
+        `- Team rule: be nice.\n${OLD_END}`,
+      );
+    });
+    const before = read("AGENTS.md");
+    // A real update three-way merges the edit (ADR-0022); the plan and a dry run leave the file be.
+    const dry = await cli(root, "update", "--dry-run", "--json");
+    const plan = JSON.parse(dry.out) as { changes: { path: string; action: string }[] };
+    expect(plan.changes.find((c) => c.path === "AGENTS.md")?.action).toBe("keep-user-edit");
+    expect(read("AGENTS.md")).toBe(before);
+  });
+});
