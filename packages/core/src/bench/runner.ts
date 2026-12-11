@@ -53,6 +53,8 @@ export interface PrepareOptions {
 export interface PreparedWorkspace extends BuiltWorkspace {
   /** `cwd` is the workspace root. */
   readonly io: Io;
+  /** Aborts `io.signal` so a run still in intake (no change id yet) stops. */
+  readonly abort?: () => void;
 }
 
 const ACCEPT_OUTPUT_BYTES = 4096;
@@ -69,13 +71,18 @@ export async function prepareWorkspace(opts: PrepareOptions): Promise<PreparedWo
     ...(opts.tmpRoot === undefined ? {} : { tmpRoot: opts.tmpRoot }),
   });
   try {
+    const controller = new AbortController();
+    const signal =
+      opts.io.signal === undefined
+        ? controller.signal
+        : AbortSignal.any([opts.io.signal, controller.signal]);
     // No ask/confirm/tty: nobody answers inside a bench run, so clarifications stay unanswered.
     const io: Io = {
       cwd: built.root,
       out: () => {},
       err: (text) => opts.io.err(`  [${label}] ${text}`),
       ...(opts.io.runtime === undefined ? {} : { runtime: opts.io.runtime }),
-      ...(opts.io.signal === undefined ? {} : { signal: opts.io.signal }),
+      signal,
     };
     const init = async (): Promise<void> => {
       const code = await cli(["init", "--no-graph"], io);
@@ -92,7 +99,7 @@ export async function prepareWorkspace(opts: PrepareOptions): Promise<PreparedWo
     await gitOk(["add", "-A"], { cwd: built.root });
     // "nothing to commit" is fine, so `git` rather than `gitOk`.
     await git(["commit", "-q", "-m", "chore: bench config"], { cwd: built.root });
-    return { ...built, io };
+    return { ...built, io, abort: () => controller.abort() };
   } catch (err: unknown) {
     built.cleanup();
     throw err;
@@ -238,6 +245,8 @@ export async function driveChange(
   // Read before the abort rewrites it: this is the phase the run reached.
   phase = safeLoadRun(root, changeId)?.phase ?? "unknown";
   if (timedOut) {
+    // Intake has no change id to abort, so cancel the signal first.
+    ws.abort?.();
     try {
       if (changeId !== null) await opts.cli(["abort", changeId], io);
       await race(inflight, opts.graceMs ?? DEFAULT_GRACE_MS);
