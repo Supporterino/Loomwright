@@ -1,0 +1,27 @@
+{
+  "changeId": "add-bench-eval-harness",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "af8a204b198b2ac500d2c918b814cdee1345f5b3",
+  "hash": "2e9fcfaade573a6dea60136108826e049c41d35a650df0975a4439e0af255eff",
+  "approvedAt": "2026-12-11T20:47:20.304Z",
+  "history": [
+    {
+      "hash": "0ab76716dbac378b385a4f8c2c9631b670cc69f30f43e754b6f108ab4f17cb42",
+      "specCommit": "6b23818530f60eef8d54f1d599e7e64979c17c60",
+      "at": "2026-12-11T17:41:42.131Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "253f8142b57fa8e8767fc8ed8352285fc8849e9e3b318f67a5ee4e9e19fa37ce",
+      "specCommit": "d2f669fb64f7be167b00c4d4baf5e34b45e4a292",
+      "at": "2026-12-11T18:37:12.717Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "89492146a783afffa1d45811cbe57f98b078ba3db4eaddb085c9cfda840edf79",
+      "specCommit": "e28a63edbe6e7becedcf47d08348eed659ef17d7",
+      "at": "2026-12-11T19:41:40.388Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
