@@ -2,13 +2,6 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { factoryScript } from "../../../test/fixtures/factory-script.ts";
-import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
-import {
-  createInitialisedSingleRepoFixture,
-  type Fixture,
-} from "../../../test/fixtures/workspaces.ts";
-import { runCli } from "../../cli/src/main.ts";
 import {
   BENCH_CASES,
   type BenchResult,
@@ -20,8 +13,15 @@ import {
   stat,
   summarizeVariant,
   TOKENS_PER_RUN_ESTIMATE,
-} from "../src/bench/ponytail.ts";
-import { FactoryConfig } from "../src/config/schema.ts";
+} from "@loomwright/core/bench/ponytail";
+import { FactoryConfig } from "@loomwright/core/config/schema";
+import { factoryScript } from "../../../test/fixtures/factory-script.ts";
+import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import {
+  createInitialisedSingleRepoFixture,
+  type Fixture,
+} from "../../../test/fixtures/workspaces.ts";
+import { runCli } from "../src/main.ts";
 
 const models = FactoryConfig.parse({
   schemaVersion: 2,
