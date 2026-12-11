@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { exec } from "../src/exec.ts";
 
 describe("exec", () => {
@@ -13,6 +16,24 @@ describe("exec", () => {
     expect(result.timedOut).toBe(true);
     expect(result.code).toBeNull();
     expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
+  test("a timed-out command with killProcessGroup also kills its grandchildren", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "exec-group-"));
+    const marker = join(dir, "marker");
+    try {
+      // The background subshell would create the marker after 1s unless it is killed.
+      const result = await exec(["sh", "-c", `(sleep 1; touch '${marker}') & wait`], {
+        cwd: dir,
+        timeoutMs: 200,
+        killProcessGroup: true,
+      });
+      expect(result.timedOut).toBe(true);
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("a child that closes stdin before a large write still settles", async () => {

@@ -314,6 +314,8 @@ export async function runAccept(
     cwd: root,
     env: { BENCH_PHASE: phase, BENCH_CHANGE_ID: changeId ?? "", BENCH_TASK_DIR: task.dir },
     timeoutMs: task.acceptTimeoutSeconds * 1000,
+    // `go test`, `bun test` or `helm` children must die with the script on a timeout.
+    killProcessGroup: true,
   });
   const output = lastBytes(res.stdout + res.stderr, ACCEPT_OUTPUT_BYTES);
   return {
