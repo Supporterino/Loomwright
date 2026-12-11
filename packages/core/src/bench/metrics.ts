@@ -131,7 +131,8 @@ async function repoDiffs(
   for (const [key, { branch, base }] of Object.entries(state.branches)) {
     const isRoot = key === ".";
     const repo = isRoot ? undefined : repos.find((r) => r.name === key);
-    if (!isRoot && repo === undefined) continue;
+    // A single-repo workspace names its repo too (path "."): the "." key already covers it.
+    if (!isRoot && (repo === undefined || repo.path === ".")) continue;
     // Submodule pointer bumps in the root diff are not code; the repo's own diff counts them.
     const exclude = ["openspec", ...(isRoot ? subPaths : [])].map((p) => `:(exclude)${p}`);
     const result = await git(
