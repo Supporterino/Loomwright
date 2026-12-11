@@ -37,6 +37,8 @@ export interface ExecOptions {
   readonly replaceEnv?: boolean;
   readonly timeoutMs?: number;
   readonly input?: string;
+  /** Run the child in its own process group and kill the whole group on timeout (POSIX). */
+  readonly killProcessGroup?: boolean;
 }
 
 export interface ExecResult {
@@ -51,6 +53,19 @@ export interface ExecResult {
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
+/** SIGKILLs the child's whole process group when `group` is set, else just the child. */
+function killChild(pid: number | undefined, group: boolean, killOne: () => void): void {
+  if (group && pid !== undefined) {
+    try {
+      process.kill(-pid, "SIGKILL");
+      return;
+    } catch {
+      // The group is already gone or unsignalable; fall back to the child itself.
+    }
+  }
+  killOne();
+}
+
 /** Runs a command without a shell. Never throws for a non-zero exit; check `code`. */
 export function exec(command: readonly string[], options: ExecOptions): Promise<ExecResult> {
   const [file, ...args] = command;
@@ -58,11 +73,13 @@ export function exec(command: readonly string[], options: ExecOptions): Promise<
     return Promise.reject(new Error("exec: empty command"));
   }
   const started = performance.now();
+  const group = options.killProcessGroup === true && process.platform !== "win32";
   return new Promise((resolve) => {
     const child = spawn(file, args, {
       cwd: options.cwd,
       env: options.replaceEnv ? { ...options.env } : { ...process.env, ...options.env },
       stdio: ["pipe", "pipe", "pipe"],
+      detached: group,
     });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
@@ -86,7 +103,7 @@ export function exec(command: readonly string[], options: ExecOptions): Promise<
     // deadline settles the promise itself rather than waiting for `close`.
     timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      killChild(child.pid, group, () => child.kill("SIGKILL"));
       child.stdout?.destroy();
       child.stderr?.destroy();
       finish(null);
