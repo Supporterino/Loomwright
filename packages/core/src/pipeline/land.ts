@@ -2,10 +2,10 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { maybeExport } from "../artifacts/export.ts";
 import type { FactoryConfig, RepoConfig } from "../config/schema.ts";
-import { PreconditionError } from "../errors.ts";
+import { CommitTimeoutError, PreconditionError } from "../errors.ts";
 import { git, gitOk } from "../exec.ts";
 import { baseBranch, reposFor, targetRef } from "../git/change-repos.ts";
-import { commitPaths } from "../git/commit.ts";
+import { commitPaths, describeCommitTimeout } from "../git/commit.ts";
 import {
   changeBranch,
   currentBranch,
@@ -14,6 +14,7 @@ import {
   refExists,
   revParse,
 } from "../git/repo.ts";
+import { commitTimeoutMs, setCommitSigning } from "../git/signing.ts";
 import { driverAlive, readActive, releaseActive } from "../state/active.ts";
 import { factoryDir } from "../state/files.ts";
 import { loadRun } from "../state/run.ts";
@@ -35,6 +36,8 @@ export interface LandOutcome {
   readonly dryRun: boolean;
   readonly repos: readonly LandRepoResult[];
   readonly pointerCommit?: string;
+  /** The commit that recorded operator-left submodule pointers matching the change heads. */
+  readonly pointerBump?: string;
   readonly deletedBranches: readonly string[];
   readonly keptBranches: readonly string[];
   readonly cleaned: readonly string[];
@@ -47,6 +50,10 @@ export interface LandOutcome {
 
 export interface LandOptions {
   readonly dryRun?: boolean;
+  /** Commit matching submodule pointer bumps without asking. */
+  readonly yes?: boolean;
+  /** Asks the operator; absent when there is no TTY. */
+  readonly confirm?: (question: string) => Promise<boolean>;
 }
 
 const refs = {
@@ -97,7 +104,10 @@ async function mergeBranch(
   const merged = await git(["merge", "--no-edit", "--no-verify", "-m", subject, source], {
     cwd: dir,
     env: { GIT_EDITOR: "true", GIT_MERGE_AUTOEDIT: "no" },
+    timeoutMs: commitTimeoutMs(),
   });
+  // A hanging signer is not a conflict: report it as a commit timeout and clear the stale lock.
+  if (merged.timedOut) throw await describeCommitTimeout(dir);
   if (merged.code !== 0) {
     const files = await rejectionFiles(dir);
     await git(["merge", "--abort"], { cwd: dir });
@@ -288,6 +298,57 @@ function removeSessions(root: string, id: string): string[] {
 }
 
 /**
+ * When the AI repo is dirty only in submodule gitlinks that each equal the head of the
+ * submodule's change branch, commit them on the AI change branch (after confirmation). Any other
+ * dirt is left for `ensureClean` to report. Returns the commit, or undefined when nothing applies.
+ */
+async function commitMatchingPointers(
+  root: string,
+  id: string,
+  repos: readonly RepoConfig[],
+  options: LandOptions,
+): Promise<string | undefined> {
+  const dirty = await dirtyPaths(root);
+  if (dirty.length === 0) return undefined;
+  const subPaths = repos.filter((repo) => repo.path !== ".").map((repo) => repo.path);
+  if (dirty.some((path) => !subPaths.includes(path))) return undefined;
+
+  const mismatches: string[] = [];
+  for (const path of dirty) {
+    const dir = join(root, path);
+    if ((await dirtyPaths(dir)).length > 0) return undefined;
+    const tip = await branchTip(dir, changeBranch(id));
+    if (tip === undefined || (await revParse(dir, "HEAD")) !== tip) mismatches.push(path);
+  }
+  if (mismatches.length > 0)
+    throw new PreconditionError(
+      `the submodule pointer of ${mismatches.join(", ")} does not match ${changeBranch(id)}'s head`,
+      ["check out change/<id> in the submodule, or commit or revert the pointer yourself"],
+    );
+
+  const subject = `chore(submodules): point to ${changeBranch(id)} heads`;
+  if (options.yes !== true) {
+    if (options.confirm === undefined)
+      throw new PreconditionError(
+        `${root} has uncommitted submodule pointers that match ${changeBranch(id)}`,
+        [`re-run with --yes to commit them as "${subject}"`],
+      );
+    if (
+      !(await options.confirm(`commit the pointer bumps of ${dirty.join(", ")} as "${subject}"?`))
+    )
+      throw new PreconditionError(
+        `the submodule pointers of ${dirty.join(", ")} were left uncommitted`,
+        ["commit or revert them, or re-run with --yes"],
+      );
+  }
+
+  const branch = changeBranch(id);
+  if ((await refExists(root, refs.local(branch))) && (await currentBranch(root)) !== branch)
+    await gitOk(["switch", "-q", branch], { cwd: root });
+  return commitPaths(root, dirty, subject, { "Change-Id": id });
+}
+
+/**
  * Land a finished change: merge its change branches into the base branches, update submodule
  * pointers, delete local branches and remove ephemeral state. Reports, usage ledgers and logs
  * are kept. On any branch that cannot be deleted, the run and approval stay so `land` can be
@@ -298,6 +359,22 @@ export async function landChange(
   config: FactoryConfig,
   id: string,
   options: LandOptions = {},
+): Promise<LandOutcome> {
+  setCommitSigning(config.commits.sign);
+  try {
+    return await landChangeUnsigned(root, config, id, options);
+  } catch (err: unknown) {
+    if (err instanceof CommitTimeoutError)
+      throw new PreconditionError(err.message, ["land is safe to retry once the signer works"]);
+    throw err;
+  }
+}
+
+async function landChangeUnsigned(
+  root: string,
+  config: FactoryConfig,
+  id: string,
+  options: LandOptions,
 ): Promise<LandOutcome> {
   const dryRun = options.dryRun === true;
   const run = loadRun(root, id);
@@ -317,6 +394,10 @@ export async function landChange(
 
   const repos = reposFor(config, run);
   if (repos.length === 0) throw new PreconditionError(`no repos found for ${id}`);
+  const pointerBump =
+    !dryRun && config.layout === "submodules"
+      ? await commitMatchingPointers(root, id, repos, options)
+      : undefined;
   for (const repo of repos) {
     const dir = join(root, repo.path);
     await ensureClean(dir, repo.path === "." ? "the AI repo" : `submodule ${repo.path}`);
@@ -461,6 +542,7 @@ export async function landChange(
     dryRun,
     repos: results,
     ...(pointerCommit === undefined ? {} : { pointerCommit }),
+    ...(pointerBump === undefined ? {} : { pointerBump }),
     deletedBranches: branches.deleted,
     keptBranches: branches.kept,
     cleaned,

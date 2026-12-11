@@ -105,7 +105,14 @@ export async function contractPhase(p: Pipeline, id: string): Promise<ContractOu
       return {
         ok: false,
         added: 0,
-        issues: [...issues, "set `allowBreaking` on the contract if the break is intended"],
+        issues: [
+          ...issues,
+          failing.some(
+            (r) => r.contract.kind === "json-schema" && r.contract.direction !== "output",
+          )
+            ? 'set `allowBreaking` on the contract if the break is intended, or `direction: "output"` if consumers only read this schema'
+            : "set `allowBreaking` on the contract if the break is intended",
+        ],
       };
     }
     await p.update(id, (d) => {

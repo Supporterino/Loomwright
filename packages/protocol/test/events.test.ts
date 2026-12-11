@@ -94,10 +94,13 @@ describe("event families", () => {
       "task.interrupted",
       "task.waiting",
       "task.removed",
+      "task.amended",
+      "task.rebased",
       "gate.planned",
       "gate.started",
       "gate.finished",
       "gate.report",
+      "gates.refreshed",
       "agent.started",
       "agent.finished",
       "agent.activity",
@@ -105,6 +108,9 @@ describe("event families", () => {
       "install.started",
       "install.finished",
       "install.failed",
+      "artifact.synced",
+      "artifact.failed",
+      "artifact.drift",
       "question.raised",
       "question.answered",
       "approval.pending",
@@ -114,6 +120,68 @@ describe("event families", () => {
       "progress.line",
       "heartbeat",
     ]);
+  });
+
+  const task = { id: "1.1", repo: "engine" };
+  const operatorFixes: [string, unknown][] = [
+    ["task.amended", { task, touches: ["src/sim.ts"], answer: "use the sim" }],
+    ["task.amended", { task, touches: [] }],
+    ["task.rebased", { task, from: "abc", onto: "def", outcome: "rebased" }],
+    ["task.rebased", { task, from: "abc", onto: "def", outcome: "reset", patch: "p.patch" }],
+    ["gates.refreshed", { oldHash: "a", newHash: "b", changed: ["lint"] }],
+    [
+      "artifact.synced",
+      {
+        name: "engine-tgz",
+        provider: "engine",
+        providerHead: "abc",
+        changed: true,
+        consumers: [{ repo: "server", changed: true, commit: "def", paths: ["vendor/e.tgz"] }],
+      },
+    ],
+    [
+      "artifact.failed",
+      {
+        name: "engine-tgz",
+        provider: "engine",
+        command: "bun pm pack",
+        exitCode: null,
+        reason: "x",
+      },
+    ],
+    ["artifact.drift", { name: "engine-tgz", repo: "server", paths: ["vendor/e.tgz"] }],
+  ];
+
+  test("the operator-fix events parse and carry the bounded fields", () => {
+    for (const [type, data] of operatorFixes) {
+      expect(RunEvent.safeParse({ ...base(1), type, data }).success).toBe(true);
+      const bounded = { ...(data as object), truncated: true };
+      expect(RunEvent.safeParse({ ...base(1), type, data: bounded }).success).toBe(true);
+    }
+  });
+
+  test("a task.rebased outcome outside rebased and reset is rejected", () => {
+    const data = { task, from: "a", onto: "b", outcome: "merged" };
+    expect(RunEvent.safeParse({ ...base(1), type: "task.rebased", data }).success).toBe(false);
+  });
+
+  test("task.started accepts the optional base and task.retried the optional error", () => {
+    const started = {
+      ...base(1),
+      type: "task.started",
+      data: { task, attempt: 1, base: "abc" },
+    } as const;
+    expect(RunEvent.parse(started)).toEqual(started);
+    const retried = {
+      ...base(2),
+      type: "task.retried",
+      data: { task, attempt: 2, error: "gate failed" },
+    } as const;
+    expect(RunEvent.parse(retried)).toEqual(retried);
+    expect(
+      RunEvent.safeParse({ ...started, data: { task, attempt: 1 } }).success &&
+        RunEvent.safeParse({ ...retried, data: { task, attempt: 2 } }).success,
+    ).toBe(true);
   });
 
   test("payloads are bounded: a truncation reference is accepted", () => {

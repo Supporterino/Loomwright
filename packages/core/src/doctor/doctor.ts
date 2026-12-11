@@ -41,6 +41,8 @@ import { checkTools, compareVersions, type ToolName, toolBin, toolEnv } from "..
 import { FACTORY_VERSION, runVersion } from "../version.ts";
 import { GRAPHIFY, OPENCODE } from "../versions.ts";
 import { INSTALL_PATHS, planWorkspace } from "../workspace/sync.ts";
+import { prismaTypedSqlWarnings } from "./prisma.ts";
+import { checkCommitSigning } from "./signing.ts";
 
 /**
  * `loomwright doctor` (§5): read-only checks of everything a run depends on. Each check is
@@ -88,6 +90,34 @@ const SHELL_BUILTINS = new Set([
   ":",
   "printf",
   "for",
+  "continue",
+  "break",
+  "return",
+  "shift",
+  "case",
+  "esac",
+  "in",
+  "eval",
+  "exec",
+  "source",
+  ".",
+  "unset",
+  "trap",
+  "wait",
+  "read",
+  "local",
+  "readonly",
+  "times",
+  "umask",
+  "alias",
+  "unalias",
+  "command",
+  "type",
+  "hash",
+  "getopts",
+  "select",
+  "function",
+  "[[",
 ]);
 /** Keywords that may precede a command word (`do cmd`, `then cmd`, `{ cmd; }`). */
 const SHELL_KEYWORDS = new Set([
@@ -95,6 +125,7 @@ const SHELL_KEYWORDS = new Set([
   "done",
   "then",
   "else",
+  "elif",
   "fi",
   "if",
   "while",
@@ -217,6 +248,15 @@ async function checkToolsAndLock(
       continue;
     }
     const pin = lock?.tools[t.tool];
+    const installed = lock?.tools.openspec.installed;
+    if (t.tool === "openspec" && installed !== undefined && installed !== t.version) {
+      c.add(
+        "warn",
+        "openspec version",
+        `${t.version} is installed; the lock records ${installed}`,
+        "loomwright update",
+      );
+    }
     const outsideLock =
       pin !== undefined &&
       (compareVersions(t.version, pin.min) < 0 ||
@@ -953,10 +993,16 @@ export async function runDoctor(root: string): Promise<DoctorReport> {
   c.add("ok", "config", `schemaVersion ${config.schemaVersion}, layout ${config.layout}`);
   checkSandbox(c, config);
   checkEnvironment(c, process.env);
+  const signing = await checkCommitSigning(root, config);
+  c.in("tools").add(signing.status, "commit signing", signing.detail, signing.fix);
+  c.in("install");
   checkManaged(c, root, config);
   const repos = await checkRepos(c, root, config, uninitialised);
   checkWriteModeScripts(c, root, config, repos);
   const gates = checkGates(c, root, config, repos);
+  c.in("gates");
+  for (const w of prismaTypedSqlWarnings(root, config))
+    c.add("warn", `${w.repo} prisma`, w.detail, w.fix);
   checkContext(c, root, config);
   checkRelease(c, root, config);
   await checkArtifacts(c, root, config);

@@ -1,0 +1,4 @@
+#!/bin/sh
+cat >/dev/null
+echo "[GNUPG:] SIG_CREATED D 1 8 00 $(date +%s) STUBKEY" >&2
+printf '%s\n' '-----BEGIN PGP SIGNATURE-----' 'stub-signature' '-----END PGP SIGNATURE-----'

@@ -1,0 +1,3 @@
+#!/bin/sh
+# never returns while the test waits (killed by the commit timeout)
+exec sleep 30

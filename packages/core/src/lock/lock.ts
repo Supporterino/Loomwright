@@ -9,7 +9,12 @@ import { FACTORY_VERSION, runVersion } from "../version.ts";
 import { GIT, GRAPHIFY, OPENCODE, OPENSPEC } from "../versions.ts";
 
 export const LOCK_FILE = "factory.lock.json";
-export const LOCK_VERSION = 1;
+/**
+ * 2 added `tools.openspec.installed`. A v1 lock still parses and is rewritten as v2 by the next
+ * `init`/`update`; a CLI that only knows v1 rejects a v2 lock, so mixed teams need this version.
+ */
+export const LOCK_VERSION = 2;
+const READABLE_LOCK_VERSIONS = [1, LOCK_VERSION] as const;
 
 export const LockEntry = z.strictObject({
   /** Template id, e.g. "agents/implementer". */
@@ -31,10 +36,16 @@ const ToolPin = z.strictObject({
 });
 
 export const Lock = z.strictObject({
-  lockVersion: z.literal(LOCK_VERSION),
+  lockVersion: z.union([z.literal(1), z.literal(LOCK_VERSION)]),
   factoryVersion: z.string(),
   configSchemaVersion: z.int(),
-  tools: z.strictObject({ git: ToolPin, opencode: ToolPin, openspec: ToolPin, graphify: ToolPin }),
+  tools: z.strictObject({
+    git: ToolPin,
+    opencode: ToolPin,
+    // Lock v2: the OpenSpec version that was installed at init/update.
+    openspec: ToolPin.extend({ installed: z.string().optional() }),
+    graphify: ToolPin,
+  }),
   graph: z.strictObject({ schemaVersion: z.int() }),
   /** Pinned add-ons with their verified content hash (§10). */
   addons: z
@@ -56,6 +67,7 @@ export function buildLock(
   managed: Readonly<Record<string, LockEntry>>,
   addons: Lock["addons"] = {},
   opencodeMin: string = OPENCODE.min,
+  openspecInstalled?: string,
 ): Lock {
   const sorted = Object.fromEntries(Object.entries(managed).sort(([a], [b]) => a.localeCompare(b)));
   return {
@@ -65,7 +77,12 @@ export function buildLock(
     tools: {
       git: { min: GIT.min, tested: GIT.tested },
       opencode: { min: opencodeMin, maxExclusive: OPENCODE.maxExclusive, tested: OPENCODE.tested },
-      openspec: { min: OPENSPEC.min, maxExclusive: OPENSPEC.maxExclusive, tested: OPENSPEC.tested },
+      openspec: {
+        min: OPENSPEC.min,
+        maxExclusive: OPENSPEC.maxExclusive,
+        tested: OPENSPEC.tested,
+        ...(openspecInstalled === undefined ? {} : { installed: openspecInstalled }),
+      },
       graphify: { min: GRAPHIFY.min, maxExclusive: GRAPHIFY.maxExclusive, tested: GRAPHIFY.tested },
     },
     graph: { schemaVersion: GRAPHIFY.graphSchemaVersion },
@@ -87,6 +104,12 @@ export function readLock(root: string): Lock | undefined {
   } catch (err) {
     throw new ConfigError(`${LOCK_FILE} is not valid JSON`, [String(err)]);
   }
+  const version =
+    typeof value === "object" && value !== null ? Reflect.get(value, "lockVersion") : 0;
+  if (typeof version === "number" && version > LOCK_VERSION)
+    throw new ConfigError(`${LOCK_FILE} is lock version ${version}, newer than this CLI reads`, [
+      `this CLI reads lock versions ${READABLE_LOCK_VERSIONS.join(", ")}; upgrade Loomwright`,
+    ]);
   const parsed = Lock.safeParse(value);
   if (!parsed.success)
     throw new ConfigError(`${LOCK_FILE} is invalid`, formatZodIssues(parsed.error));

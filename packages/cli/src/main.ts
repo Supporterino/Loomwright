@@ -11,9 +11,11 @@ import { benchCommand } from "./commands/bench.ts";
 import { completeCommand, completionCommand } from "./commands/completion.ts";
 import { detectCommand } from "./commands/detect.ts";
 import { diffCommand } from "./commands/diff.ts";
+import { discardCommand } from "./commands/discard.ts";
 import { doctorCommand } from "./commands/doctor.ts";
 import { eventsCommand } from "./commands/events.ts";
 import { gateCommand } from "./commands/gate.ts";
+import { gatesCommand } from "./commands/gates.ts";
 import { graphCommand } from "./commands/graph.ts";
 import { initCommand } from "./commands/init.ts";
 import { landCommand } from "./commands/land.ts";
@@ -48,9 +50,11 @@ export const COMMANDS: readonly Command[] = [
   tuiCommand,
   usageCommand,
   gateCommand,
+  gatesCommand,
   graphCommand,
   retryCommand,
   abortCommand,
+  discardCommand,
   repointCommand,
   diffCommand,
   landCommand,

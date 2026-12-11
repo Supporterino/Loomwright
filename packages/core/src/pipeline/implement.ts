@@ -9,10 +9,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { checkApprovalHash } from "../approval/approval.ts";
+import { checkApprovalHash, isSpecPath } from "../approval/approval.ts";
 import { instructionPaths } from "../config/instructions.ts";
 import { type FactoryConfig, repoLanguages } from "../config/schema.ts";
-import { PreconditionError } from "../errors.ts";
+import { reportStepResult } from "../crossrepo/report.ts";
+import { artifactSteps, type SyncStep, triggeredSteps } from "../crossrepo/steps.ts";
+import { syncStep } from "../crossrepo/sync.ts";
+import { CommitTimeoutError, PreconditionError } from "../errors.ts";
 import type { EventType, TruncationRef } from "../events/protocol.ts";
 import { readEventLines } from "../events/reader.ts";
 import { git, gitOk } from "../exec.ts";
@@ -22,9 +25,10 @@ import { resolveGates } from "../gates/resolve.ts";
 import { type GateEvent, type GateInfo, type GateReport, runGates } from "../gates/run.ts";
 import { worktreeFiles } from "../gates/targets.ts";
 import { branchSubmodule } from "../git/branching.ts";
-import { commitTask } from "../git/commit.ts";
+import { clearPendingCommit, commitAll, commitTask, readPendingCommit } from "../git/commit.ts";
 import { abortRebase, mergeTask } from "../git/merge-queue.ts";
-import { changeBranch, currentBranch, ensureClean, refExists } from "../git/repo.ts";
+import { changeBranch, currentBranch, ensureClean, refExists, revParse } from "../git/repo.ts";
+import { rebaseTaskWorktree } from "../git/task-rebase.ts";
 import { addTaskWorktree, taskBranch, worktreePath } from "../git/worktrees.ts";
 import { updateGraph } from "../graph/graph.ts";
 import { GraphUpdater } from "../graph/updater.ts";
@@ -42,7 +46,8 @@ import {
   type TaskRunner,
 } from "../scheduler/scheduler.ts";
 import { claimActive, enqueue, removeFromQueue } from "../state/active.ts";
-import { loadRun, type TaskState } from "../state/run.ts";
+import { loadRun, recordTask, TaskState } from "../state/run.ts";
+import { opencodeGlobRegExp } from "../tasks/glob.ts";
 import { agentForTask } from "../tasks/routing.ts";
 import { type GateSnapshot, loadGateSnapshot, snapshotDefinitions } from "../update/snapshot.ts";
 import { loadUsage } from "../usage/usage.ts";
@@ -52,7 +57,17 @@ import { verifyApproval } from "./approve.ts";
 import type { Pipeline } from "./context.ts";
 import { installFor } from "./install.ts";
 import type { TaskCounts } from "./progress.ts";
-import { conflictPrompt, packsPrompt, taskPrompt, testerPrompt } from "./prompts.ts";
+import {
+  conflictPrompt,
+  findingPack,
+  findingTaskTitle,
+  packsPrompt,
+  taskPrompt,
+  testerPrompt,
+} from "./prompts.ts";
+
+/** Characters of a retry's failure message an event carries. */
+const RETRY_ERROR_MAX = 500;
 
 const taskRef = (task: TaskState): { id: string; repo: string; title: string } => ({
   id: task.id,
@@ -67,11 +82,23 @@ export function taskEventPayload(event: TaskEvent): {
 } {
   switch (event.type) {
     case "started":
-      return { type: "task.started", data: { task: taskRef(event.task), attempt: event.attempt } };
+      return {
+        type: "task.started",
+        data: {
+          task: taskRef(event.task),
+          attempt: event.attempt,
+          ...(event.task.base === undefined ? {} : { base: event.task.base }),
+        },
+      };
     case "retry":
       return {
         type: "task.retried",
-        data: { task: taskRef(event.task), attempt: event.attempt, reason: event.reason },
+        data: {
+          task: taskRef(event.task),
+          attempt: event.attempt,
+          reason: event.reason,
+          ...(event.error === undefined ? {} : { error: event.error.slice(0, RETRY_ERROR_MAX) }),
+        },
       };
     case "failed":
       return {
@@ -435,6 +462,8 @@ const isRepeat = (previous: string | undefined, output: string): boolean =>
 
 export class PipelineTaskRunner implements TaskRunner {
   readonly #lastRegate = new Map<string, GateReport>();
+  /** Steps a merge triggered, synced by `syncAfterMerge` once the merge left its repo's queue. */
+  readonly #pendingSync = new Map<string, readonly SyncStep[]>();
 
   constructor(
     readonly p: Pipeline,
@@ -587,15 +616,243 @@ export class PipelineTaskRunner implements TaskRunner {
     return violations.map((v) => `${v.path}: ${v.reason}`);
   }
 
-  async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
-    // ADR-0007: the graph this task queries must already contain its dependencies' merges.
-    const run = this.p.run(this.id);
-    const needed = Math.max(
-      0,
-      ...task.deps.map((d) => run.tasks.find((t) => t.id === d)?.mergeSeq ?? 0),
+  /** Branches a consumer repo no task touched, so a sync has a `change/<id>` to commit to. */
+  async #branchConsumers(step: SyncStep): Promise<void> {
+    const missing = step.consumers.filter(
+      (c) => this.p.run(this.id).branches[c.repo] === undefined,
     );
-    await this.graph.waitFor(needed);
-    const { dir } = await this.#workdir(task);
+    if (missing.length === 0) return;
+    const branches: Record<string, { branch: string; base: string }> = {};
+    for (const { repo: name } of missing) {
+      const repo = this.p.repo(name);
+      if (repo.path === ".") {
+        const base = await gitOk(["rev-parse", "HEAD"], { cwd: this.p.root });
+        branches[name] = { branch: changeBranch(this.id), base };
+      } else {
+        const b = await branchSubmodule(this.p.root, repo, this.id);
+        branches[name] = { branch: b.branch, base: b.base };
+      }
+    }
+    const updated = await this.p.update(this.id, (d) => {
+      Object.assign(d.branches, branches);
+    });
+    this.p.emit("run.branches", { branches: updated.branches });
+  }
+
+  /**
+   * Syncs each step, records it in the run and reports it. Returns the first failure's reason
+   * (the later steps stay stale in the run and are retried by `#ensureArtifacts`).
+   */
+  async #syncSteps(steps: readonly SyncStep[]): Promise<string | undefined> {
+    for (const step of steps) {
+      await this.#branchConsumers(step);
+      const result = await syncStep({
+        root: this.p.root,
+        config: this.p.config,
+        id: this.id,
+        step,
+        run: () => this.p.run(this.id),
+      });
+      if (result.status === "skipped") continue;
+      const report = await reportStepResult(this.p, this.id, result);
+      if (report.failure !== undefined) {
+        progressLine(this.p, "always", `  ✗ ${report.failure}`);
+        return report.failure;
+      }
+      for (const c of report.changed) {
+        progressLine(
+          this.p,
+          "normal",
+          `  ⇉ artifact ${result.name} → ${c.repo} (${c.paths.join(", ")})`,
+        );
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Before a consumer task starts: a provider change that its artifacts or pins have not
+   * caught up with (the merge-time sync failed, or the run was resumed) is synced now. A
+   * failure is transient, so no retry budget is spent and repeats pause the change.
+   */
+  async #ensureArtifacts(repoName: string): Promise<string | undefined> {
+    const stale: SyncStep[] = [];
+    for (const step of artifactSteps(this.p.config)) {
+      if (!step.consumers.some((c) => c.repo === repoName)) continue;
+      const providerDir = this.p.repoDir(this.p.repo(step.provider));
+      const branch = changeBranch(this.id);
+      const run = this.p.run(this.id);
+      if (!(await refExists(providerDir, `refs/heads/${branch}`))) continue;
+      const head = await revParse(providerDir, `refs/heads/${branch}`);
+      const synced = run.artifacts[step.key]?.providerHead;
+      if (synced === head) continue;
+      // Without a sync yet, everything the provider did on this change counts.
+      const from = synced ?? run.branches[step.provider]?.base;
+      if (from === undefined) continue;
+      const changed = (
+        await gitOk(["diff", "--name-only", `${from}..${branch}`], { cwd: providerDir })
+      )
+        .split("\n")
+        .filter((l) => l !== "");
+      if (triggeredSteps([step], step.provider, changed).length > 0) stale.push(step);
+    }
+    return this.#syncSteps(stale);
+  }
+
+  /** Emits `task.started`; the scheduler's own event is skipped once bound (see `implement`). */
+  #announceStarted(task: TaskState, ctx: AttemptContext, base?: string): void {
+    this.p.emit("task.started", {
+      task: taskRef(task),
+      attempt: ctx.attempt,
+      ...(base === undefined ? {} : { base }),
+    });
+  }
+
+  /**
+   * Everything before the agent runs: waits for the graph, vendors artifacts, finds the
+   * worktree, brings a kept one up to the change-branch head and records the base. Every
+   * path, also a failure, ends in one `task.started`.
+   */
+  async #begin(
+    task: TaskState,
+    ctx: AttemptContext,
+  ): Promise<{ readonly dir: string } | { readonly transient: string }> {
+    let begun: { readonly dir: string } | { readonly transient: string };
+    let base: string | undefined;
+    try {
+      // ADR-0007: the graph this task queries must already contain its dependencies' merges.
+      const run = this.p.run(this.id);
+      const needed = Math.max(
+        0,
+        ...task.deps.map((d) => run.tasks.find((t) => t.id === d)?.mergeSeq ?? 0),
+      );
+      await this.graph.waitFor(needed);
+      // Before the worktree exists, so it starts from a branch that has the vendored files.
+      const stale = await this.#ensureArtifacts(task.repo);
+      if (stale !== undefined) {
+        begun = { transient: stale };
+      } else {
+        const { dir, created } = await this.#workdir(task);
+        if (!created && !this.#serial) await this.#rebaseKept(task, ctx, dir);
+        base = await this.#base(dir);
+        const recorded = base;
+        await this.p.update(this.id, (d) => {
+          const t = d.tasks.find((x) => x.id === task.id);
+          if (t) {
+            t.base = recorded;
+            recordTask(t, "base", recorded);
+          }
+        });
+        begun = { dir };
+      }
+    } catch (err: unknown) {
+      this.#announceStarted(task, ctx);
+      throw err;
+    }
+    this.#announceStarted(task, ctx, base);
+    return begun;
+  }
+
+  /** A kept worktree starts the attempt on the current `change/<id>` head (task-recovery). */
+  async #rebaseKept(task: TaskState, ctx: AttemptContext, dir: string): Promise<void> {
+    const patchFile = join(
+      this.p.root,
+      ".factory/runs",
+      this.id,
+      "stale",
+      `${task.id}-${ctx.attempt}.patch`,
+    );
+    const res = await rebaseTaskWorktree({ worktree: dir, id: this.id, patchFile });
+    if (res.outcome === "current") return;
+    this.p.emit("task.rebased", {
+      task: taskRef(task),
+      from: res.from,
+      onto: res.onto,
+      outcome: res.outcome,
+      ...(res.patch === undefined ? {} : { patch: res.patch }),
+    });
+    const short = res.onto.slice(0, 7);
+    this.p.out(
+      res.patch === undefined
+        ? `  ↺ [${task.id}] rebased onto ${short}`
+        : `  ↺ [${task.id}] reset to ${short}; stale work saved to ${res.patch}`,
+    );
+  }
+
+  /**
+   * Must/should findings of a test task about non-test files are implementation gaps: each
+   * becomes a `fix-<repo>-gap-<k>` task the test task waits for (at most 2 rounds).
+   */
+  async #testGaps(
+    task: TaskState,
+    findings: readonly Finding[],
+  ): Promise<AttemptResult | undefined> {
+    const globs = profilesFor(repoLanguages(this.p.repo(task.repo))).flatMap((pr) => [
+      ...pr.testGlobs,
+    ]);
+    const gaps = findings.filter(
+      (f) =>
+        f.severity !== "nice" &&
+        f.file !== undefined &&
+        !isSpecPath(f.file) &&
+        !globs.some((g) => f.file !== undefined && opencodeGlobRegExp(g).test(f.file)),
+    );
+    if (gaps.length === 0) return undefined;
+    if (task.gapRounds >= 2) {
+      const list = gaps
+        .map((f) => `${f.file}${f.line ? `:${f.line}` : ""} ${f.problem.split("\n")[0]}`)
+        .join("; ");
+      return {
+        status: "blocked",
+        reason: `implementation gaps remain after 2 fix rounds: ${list}`,
+      };
+    }
+    const prefix = `fix-${task.repo}-gap-`;
+    const added: { id: string; finding: Finding }[] = [];
+    await this.p.update(this.id, (d) => {
+      let k = Math.max(
+        0,
+        ...d.tasks.map((t) => (t.id.startsWith(prefix) ? Number(t.id.slice(prefix.length)) : 0)),
+      );
+      const self = d.tasks.find((t) => t.id === task.id);
+      if (self === undefined) return;
+      for (const finding of gaps) {
+        const state = TaskState.parse({
+          id: `${prefix}${++k}`,
+          title: findingTaskTitle(finding),
+          repo: task.repo,
+          deps: [],
+          touches: ["**"],
+          kind: "review-fix",
+          finding,
+          status: "pending",
+        });
+        recordTask(state, "added", "review-fix");
+        d.tasks.push(state);
+        self.deps.push(state.id);
+        added.push({ id: state.id, finding });
+      }
+      self.gapRounds += 1;
+    });
+    for (const { id, finding } of added) {
+      const file = packPath(this.p.root, this.id, id);
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, findingPack(finding));
+      this.p.emit("task.queued", {
+        task: { id, repo: task.repo, title: findingTaskTitle(finding) },
+        attempt: 1,
+      });
+    }
+    return {
+      status: "requeued",
+      reason: `implementation gaps: ${added.map((a) => a.id).join(", ")}`,
+    };
+  }
+
+  async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
+    const begun = await this.#begin(task, ctx);
+    if ("transient" in begun) return { status: "transient", reason: begun.transient };
+    const { dir } = begun;
     if (this.#serial) await this.#claimCheckout(task, dir);
     else if (!task.installed) {
       // Until it succeeds, also in a kept worktree. A failure (registry down) is not the
@@ -659,6 +916,10 @@ export class PipelineTaskRunner implements TaskRunner {
     }
     if (res.outcome === "interrupted") return { status: "error", reason: "session interrupted" };
     if (res.handoff === undefined) return { status: "error", reason: res.problem ?? "no handoff" };
+    if (task.kind === "test") {
+      const gap = await this.#testGaps(task, res.handoff.findings ?? []);
+      if (gap !== undefined) return gap;
+    }
     if (res.handoff.status === "blocked") {
       const why =
         [...res.handoff.openQuestions, ...res.handoff.risks].join("; ") || "agent reported blocked";
@@ -702,10 +963,17 @@ export class PipelineTaskRunner implements TaskRunner {
     }
     // Follow-up kinds have a fixed commit type; spec tasks derive it from the title.
     const type = task.kind === "test" ? "test" : task.kind === "task" ? undefined : "fix";
-    const commit = await commitTask(dir, this.id, task.id, task.title, type, {
-      style: this.p.config.commits.style,
-      ...(this.p.config.commits.scopes ? { scope: task.repo } : {}),
-    });
+    let commit: string | undefined;
+    try {
+      commit = await commitTask(dir, this.id, task.id, task.title, type, {
+        style: this.p.config.commits.style,
+        ...(this.p.config.commits.scopes ? { scope: task.repo } : {}),
+      });
+    } catch (err: unknown) {
+      // Only a timeout here follows the gates; one in #begin must not mark them passed.
+      if (err instanceof CommitTimeoutError) err.afterGates = true;
+      throw err;
+    }
     this.p.emit("task.passed", {
       task: taskRef(task),
       attempt: ctx.attempt,
@@ -714,10 +982,58 @@ export class PipelineTaskRunner implements TaskRunner {
     return { status: "passed", ...(commit ? { commit } : {}) };
   }
 
+  /** Merges the task (inside its repo's queue); `syncAfterMerge` then syncs what the merge triggered. */
   async merge(task: TaskState): Promise<MergeResult> {
+    const repoDir = this.p.repoDir(this.p.repo(task.repo));
+    const branch = changeBranch(this.id);
+    const before = (await refExists(repoDir, `refs/heads/${branch}`))
+      ? await revParse(repoDir, `refs/heads/${branch}`)
+      : undefined;
+    const result = await this.#merge(task);
+    if (result.status !== "merged") return result;
+    // Serial tasks commit straight onto the branch, so the task's own commit is the change.
+    const range =
+      this.#serial && task.commit !== undefined
+        ? [`${task.commit}^`, task.commit]
+        : before === undefined
+          ? undefined
+          : [before, await revParse(repoDir, `refs/heads/${branch}`)];
+    if (range === undefined || range[0] === range[1]) return result;
+    const diff = await git(["diff", "--name-only", ...range], { cwd: repoDir });
+    const changed = diff.stdout.split("\n").filter((l) => l !== "");
+    const steps = triggeredSteps(artifactSteps(this.p.config), task.repo, changed);
+    if (steps.length > 0) this.#pendingSync.set(task.id, steps);
+    return result;
+  }
+
+  /**
+   * Syncs the artifacts and pins the task's merge triggered (it stays merged on failure).
+   * Called after the merge left its repo's queue: a sync takes the consumers' queues, so two
+   * repos that feed each other would otherwise wait on each other forever.
+   */
+  async syncAfterMerge(task: TaskState): Promise<string | undefined> {
+    const steps = this.#pendingSync.get(task.id);
+    if (steps === undefined) return undefined;
+    this.#pendingSync.delete(task.id);
+    try {
+      return await this.#syncSteps(steps);
+    } catch (err: unknown) {
+      // The merge stands: a locked signer or git failure pauses the run instead of failing the task.
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async #merge(task: TaskState): Promise<MergeResult> {
     const repo = this.p.repo(task.repo);
     const repoDir = this.p.repoDir(repo);
     if (this.#serial) {
+      // A task commit that timed out on its signer: replay it (a second timeout throws again
+      // and keeps the marker) so the work is not left uncommitted for the next task.
+      const pending = await readPendingCommit(repoDir);
+      if (pending) {
+        await commitAll(repoDir, pending.subject, pending.trailers);
+        await clearPendingCommit(repoDir);
+      }
       await this.p.update(this.id, (d) => {
         if (d.serialOwner[task.repo] === task.id) delete d.serialOwner[task.repo];
       });
@@ -918,7 +1234,10 @@ export async function implement(p: Pipeline, id: string): Promise<RunSummary> {
       : {}),
     runner,
     signal: p.deps.signal,
-    observe: (event) => emitTaskEvent(p, event),
+    // Once bound, `attempt()` emits `task.started` itself, after it knows the base.
+    observe: (event) => {
+      if (!(p.bound && event.type === "started")) emitTaskEvent(p, event);
+    },
     onSkipped: (task, reason) => p.emit("task.skipped", { task: taskRef(task), reason }),
   });
   const summary = await scheduler.run();

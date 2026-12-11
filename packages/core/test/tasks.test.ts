@@ -154,6 +154,22 @@ describe("validateDag", () => {
     expect(contractOrderIssues(tasks.slice(1), contracts)).toEqual([]);
   });
 
+  test("a pin for another repo leaves unpinned consumers strict", () => {
+    const tasks = [
+      { id: "1.1", title: "API", repo: "backend", deps: [], touches: ["api/openapi.yaml"] },
+      { id: "2.1", title: "Badge", repo: "frontend", deps: [], touches: ["src/ui/**"] },
+    ];
+    const contracts = [
+      {
+        provider: "backend",
+        path: "api/openapi.yaml",
+        consumers: ["frontend", "mobile"],
+        pin: { mobile: { to: "contracts/openapi.yaml", reads: ["app/api/**"] } },
+      },
+    ];
+    expect(contractOrderIssues(tasks, contracts).map((i) => i.task)).toEqual(["2.1"]);
+  });
+
   test("cycle search and transitive dependents", () => {
     expect(
       findCycle([

@@ -138,6 +138,12 @@ stateDiagram-v2
   merged --> [*]
 ```
 
+**Cross-repo artifacts and attempt start (ADR-0057).** `crossRepoArtifacts` and `contracts[].pin` are orchestrator steps in `packages/core/src/crossrepo/`, never agent work. They run inside the provider task's merge: the step builds in a temporary worktree of the provider's `change/<id>` head, copies the output into each consumer's `change/<id>` and runs `after` there, all before the task is reported `merged`. The result is recorded per step in `RunState.artifacts` with the provider head it was built from, and the step is skipped until that head moves. A re-sync that commits clears `gatesPassed` on the consumer's unmerged tasks and drops its last full-suite summary. A failing step pauses the run (exit 6) and spends no task budget; `resume` retries it before a dependent task starts. Before the full suite, `full-suite` re-runs every step against the current provider heads (the drift check): a consumer whose files moved gets a re-sync commit, an `artifact.drift` event and a warning.
+
+Each attempt in a kept task worktree starts by rebasing the task branch onto the current head of `change/<id>` (`git/task-rebase.ts`), because `retry` runs offline and an operator commit made meanwhile would otherwise be missing. Uncommitted work is stashed with `-u` and restored; on a conflict the stale work is written to `.factory/runs/<id>/stale/<task>-<attempt>.patch` and the worktree is reset. The base is recorded in `task.started` and `task.rebased`.
+
+A factory commit, merge or rebase that exceeds the commit timeout raises `CommitTimeoutError`. The scheduler treats it as a halt, like an unreachable server: the task returns to `pending` with its gate results kept and its budget untouched, and the run pauses with the signing settings in the reason. `loomwright gates refresh <id>` rewrites the gate snapshot taken at approval from the current config; `resume` only warns when the two differ.
+
 ## Enforcement matrix
 
 Layers, from the agent's side outward:
@@ -185,7 +191,11 @@ Branches and commits for one change `<id>`:
 | each touched submodule (or the single repo) | `change/<id>`, created from the tracked branch in `.gitmodules` or the default branch, after a fetch; the newer of local and `origin/` wins (also from a detached HEAD) | one Conventional Commit per task (`feat:`/`fix:`/`test:`…) with `Change-Id: <id>` and `Task: <n>` trailers, fast-forwarded in merge-queue order                                                                                                                   |
 | per task                                    | `change/<id>--<task>` in a worktree                                                                                                                                     | deleted after its fast-forward (`git branch -d`)                                                                                                                                                                                                                  |
 
-Every commit is local. You push and open merge requests yourself. Afterwards `loomwright repoint <id>` fetches each submodule and finds where its change landed upstream: a fast-forward, a merge commit, the `Change-Id` trailer after a rebase merge, or the patch-id of a squash. It then commits the real pointers.
+Every commit is local. You push and open merge requests yourself.
+
+Commit signing follows the git config unless `commits.sign` is `false`. Then `git()` in `packages/core/src/exec.ts` prepends `-c commit.gpgsign=false -c tag.gpgsign=false` to every factory git command (one setting in `git/signing.ts`), so task commits, merges and rebases are unsigned with no per-caller change. Commits are run with a timeout; one that hangs on a locked signer is a `CommitTimeoutError` and pauses the run instead of failing a task (see the task state machine above).
+
+An operator commit made inside `repos/<repo>` while `change/<id>` is checked out there is picked up by the next attempt's rebase. The AI repo then sees the submodule pointer as modified, and `land` commits the matching pointer bump (`--yes`, or a confirmation) before it merges. Afterwards `loomwright repoint <id>` fetches each submodule and finds where its change landed upstream: a fast-forward, a merge commit, the `Change-Id` trailer after a rebase merge, or the patch-id of a squash. It then commits the real pointers.
 
 For a local-only finish, `loomwright land <id>` merges the change branches into their base branches itself: touched submodules first, then the AI repo, with a pointer commit when a submodule produced a merge commit. It then deletes the change and task branches and removes worktrees, drafts, context, approvals, session context and run state. Reports, usage and logs stay (ADR-0034).
 

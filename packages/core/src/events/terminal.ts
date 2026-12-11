@@ -30,6 +30,8 @@ const taskState = (
   serial: false,
   gatesPassed: false,
   installed: false,
+  answers: [],
+  gapRounds: 0,
   history: [],
 });
 
@@ -234,6 +236,8 @@ export class TerminalSink implements EventSink {
           task: taskState(event.data.task, "running"),
           attempt: event.data.attempt,
           reason: event.data.reason ?? "",
+          // The event caps the message at 500 characters; a full-length one counts as truncated.
+          ...(event.data.error === undefined ? {} : { error: event.data.error }),
         });
         return;
       case "task.failed":
@@ -288,6 +292,12 @@ export class TerminalSink implements EventSink {
       case "task.blocked":
       case "task.skipped":
       case "task.removed":
+      case "task.amended":
+      case "task.rebased":
+      case "gates.refreshed":
+      case "artifact.synced":
+      case "artifact.failed":
+      case "artifact.drift":
         return;
       case "heartbeat":
         this.#progress.line(event.data.text);

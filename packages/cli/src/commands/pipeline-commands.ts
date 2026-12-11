@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { readApproval } from "@loomwright/core/approval/approval";
 import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
@@ -19,6 +20,7 @@ import { OpencodeRuntime } from "@loomwright/core/runtime/opencode";
 import { readActive, releaseDriver } from "@loomwright/core/state/active";
 import { readOrCorrupt } from "@loomwright/core/state/files";
 import { loadRun } from "@loomwright/core/state/run";
+import { gateDrift } from "@loomwright/core/update/snapshot";
 import { type Command, type CommandOptions, type Io, parseCommandArgs } from "../command.ts";
 
 async function setup(
@@ -76,9 +78,13 @@ export async function withPipeline<T>(
     p.progress.stop();
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
-    await runtime.close();
-    const active = readOrCorrupt(() => readActive(root)).value;
-    if (active?.pid === process.pid) await releaseDriver(root, active.changeId);
+    try {
+      await runtime.close();
+    } finally {
+      // A close that throws must not leave this pid holding the driver lock for the next command.
+      const active = readOrCorrupt(() => readActive(root)).value;
+      if (active?.pid === process.pid) await releaseDriver(root, active.changeId);
+    }
   }
 }
 
@@ -164,6 +170,11 @@ const RUN_OPTIONS = {
     complete: "file",
     description: "Read the request from a file",
   },
+  "request-file": {
+    type: "string",
+    complete: "file",
+    description: "Read the request from a file (use it for requests with backticks or quotes)",
+  },
   "no-interactive": {
     type: "boolean",
     default: false,
@@ -183,7 +194,7 @@ export const runCommand: Command = {
   summary: "Start a change from a request and run it up to spec approval",
   options: RUN_OPTIONS,
   positionals: [{ name: "request", variadic: true }],
-  help: `Usage: loomwright run "<request>" [--request <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
+  help: `Usage: loomwright run "<request>" [--request <file>] [--request-file <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
 
 Intake (change id and summary), a change branch in the AI repo, explorers per likely repo,
 then the architect writes the OpenSpec change. Stops at spec approval: review
@@ -195,6 +206,9 @@ terminal, the CLI asks them, sends the answers back to the same session, and rec
 in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
 
   --request <file>   Read the request from a file (e.g. one written by \`loomwright refine\`)
+  --request-file <file>
+                     Read the request from a file instead of the command line; use it for
+                     requests with backticks or quotes (not with a positional request)
   --no-interactive   Do not ask; record the questions and continue
   --rewords          Accept rewords while this change is running (default: off)
   --verbose          Also print one line per agent tool call and per gate
@@ -209,7 +223,18 @@ in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
     }
     const { values, positionals } = parseCommandArgs("run", args, RUN_OPTIONS, true);
     let request = positionals.join(" ").trim();
-    if (values.request !== undefined) {
+    const requestFile = values["request-file"];
+    if (requestFile !== undefined) {
+      if (request !== "")
+        throw new UsageError(
+          "run: pass the request either as text or with --request-file, not both",
+        );
+      if (values.request !== undefined)
+        throw new UsageError("run: --request and --request-file exclude each other");
+      const path = resolve(io.cwd, requestFile);
+      if (!existsSync(path)) throw new PreconditionError(`run: cannot read ${requestFile}`);
+      request = readFileSync(path, "utf8").trim();
+    } else if (values.request !== undefined) {
       request = readFileSync(resolve(io.cwd, values.request), "utf8").trim();
     }
     if (request === "")
@@ -281,7 +306,7 @@ kept worktrees, finished ones stay; a queued change starts when the workspace is
     const id = changeIdArg("resume", positionals);
     const verbosity = verbosityOf(values);
     // Setup first, so an uninstalled workspace fails the same way it did through `withPipeline`.
-    const { root } = await setup(io);
+    const { root, config } = await setup(io);
     const run = loadRun(root, id);
     if (run === undefined) throw new PreconditionError(`no change ${id}`);
     if (run.phase === "done") {
@@ -290,6 +315,11 @@ kept worktrees, finished ones stay; a queued change starts when the workspace is
       io.out(`next: \`loomwright land ${id}\` merges the finished change into its base branches`);
       return ExitCode.Ok;
     }
+    // Read only: the snapshot is the change's definition, `gates refresh` is the way to update it.
+    if (readApproval(root, id) !== undefined && gateDrift(root, id, config).length > 0)
+      io.out(
+        `⚠ gate settings differ from the snapshot; run \`loomwright gates refresh ${id}\` to use them`,
+      );
     const factory = await openFactory(io, verbosity);
     return exitCodeFor(
       await factory.resume(id, values.rewords === true ? { rewords: true } : undefined),
