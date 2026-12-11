@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "go-health-method",
+  "fixture": "ai-submodules",
+  "request": "In repos/backend/health.go, make the `health` handler accept only GET. Any other method (including HEAD) must get `405 Method Not Allowed` with an `Allow: GET` header and no JSON body. GET keeps returning `{\"status\":\"ok\"}`. Keep the function named `health`. Do not change the OpenAPI contract.",
+  "difficulty": "easy",
+  "repos": ["backend"],
+  "expectedTasks": 1,
+  "timeoutSeconds": 900,
+  "expect": "done",
+  "requires": ["go"]
+}

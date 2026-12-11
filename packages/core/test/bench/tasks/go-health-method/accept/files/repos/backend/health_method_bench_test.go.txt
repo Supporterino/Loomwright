@@ -1,0 +1,35 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestBenchHealthRejectsOtherMethods(t *testing.T) {
+	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		rec := httptest.NewRecorder()
+		health(rec, httptest.NewRequest(m, "/health", nil))
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("%s: status %d, want 405", m, rec.Code)
+		}
+		if !strings.Contains(rec.Header().Get("Allow"), http.MethodGet) {
+			t.Fatalf("%s: Allow %q, want GET", m, rec.Header().Get("Allow"))
+		}
+		if strings.Contains(rec.Body.String(), `"status"`) {
+			t.Fatalf("%s: body %q, want no JSON status", m, rec.Body.String())
+		}
+	}
+}
+
+func TestBenchHealthGetStillWorks(t *testing.T) {
+	rec := httptest.NewRecorder()
+	health(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"status":"ok"`) {
+		t.Fatalf("body %q, want status ok", rec.Body.String())
+	}
+}
