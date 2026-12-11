@@ -46,7 +46,8 @@ describe("CLI output is complete when piped", () => {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, `${lines.join("\n")}\n`);
 
-    const out = piped(`bun ${BIN} events ${ID} | wc -l`);
+    // A slow reader fills the pipe, so output is still queued when the command finishes.
+    const out = piped(`bun ${BIN} events ${ID} | (sleep 1; wc -l)`);
 
     expect(Number(out.trim())).toBe(5000);
   }, 60_000);
