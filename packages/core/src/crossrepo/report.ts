@@ -56,7 +56,17 @@ export async function reportStepResult(
         consumers: consumerPayload(moved),
       });
     }
-    const reason = `artifact ${result.name} failed: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`;
+    // No command, or one that exited 0 (e.g. an output glob matched nothing): the output says why.
+    const cause =
+      result.command === "" || result.exitCode === 0
+        ? result.output.split("\n", 1)[0]?.trim()
+        : undefined;
+    const detail =
+      cause ||
+      (result.command === ""
+        ? "no details"
+        : `\`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`);
+    const reason = `artifact ${result.name} failed: ${detail}`;
     p.emit("artifact.failed", {
       name: result.name,
       provider: result.provider,
