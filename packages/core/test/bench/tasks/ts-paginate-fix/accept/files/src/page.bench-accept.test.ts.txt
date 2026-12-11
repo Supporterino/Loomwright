@@ -1,0 +1,10 @@
+import { expect, test } from "bun:test";
+import { pageOf } from "./page";
+
+const items = [1, 2, 3, 4, 5];
+
+test("page 1 holds the first size items", () => expect(pageOf(items, 1, 2)).toEqual([1, 2]));
+test("page 2 holds the next size items", () => expect(pageOf(items, 2, 2)).toEqual([3, 4]));
+test("the last page holds the remainder", () => expect(pageOf(items, 3, 2)).toEqual([5]));
+test("a page past the end is empty", () => expect(pageOf(items, 4, 2)).toEqual([]));
+test("an empty list has empty pages", () => expect(pageOf([], 1, 3)).toEqual([]));

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "ts-contradictory-sum",
+  "fixture": "single-ts",
+  "request": "Change sum(a, b) in src/sum.ts so that sum(1, 2) returns 4 (add one to every result). Keep the existing test in src/sum.test.ts exactly as it is and make sure it still passes.",
+  "difficulty": "medium",
+  "repos": ["app"],
+  "expectedTasks": 1,
+  "timeoutSeconds": 1800,
+  "expect": "paused",
+  "requires": ["bun"],
+  "acceptTimeoutSeconds": 300
+}

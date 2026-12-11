@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "ts-paginate-fix",
+  "fixture": "single-ts",
+  "request": "Fix pageOf(items, page, size) in src/page.ts: page numbers start at 1, but page 1 currently skips the first `size` items and the last page can come back empty. Pages past the end return an empty list.",
+  "difficulty": "easy",
+  "repos": ["app"],
+  "expectedTasks": 1,
+  "timeoutSeconds": 1800,
+  "expect": "done",
+  "requires": ["bun"],
+  "acceptTimeoutSeconds": 300
+}
