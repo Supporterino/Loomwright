@@ -2,6 +2,64 @@
 
 All notable changes per release. `loomwright update` applies them to an installed workspace (see [docs/cli.md](docs/cli.md#update)).
 
+## 1.6.0
+
+### Minor Changes
+
+- 1c8cf62: Add `commits.sign` (`inherit` | `false`) to make factory commits unsigned, and pause the run (without spending retry budget) when a commit times out on a locked signer.
+- f1ae87d: JSON Schema contracts honour `direction: "output"`, and breaking-change messages name the direction and point at `direction` and `allowBreaking`.
+- 3c5315c: The contract-order rule honours a contract's `pin`: for a pinned consumer repo only tasks that touch the pin's `to` or `reads` must depend on the provider's contract-changing tasks. Unpinned consumers keep the strict rule.
+- 3ed6bbc: Add the cross-repo artifact and contract-pin sync engine.
+- bf410c8: Before the full suite the factory re-runs every cross-repo artifact and contract pin against the current provider heads. A consumer whose vendored files drifted gets a re-sync commit, an `artifact.drift` event and a `⚠ artifact <name> drifted in <repo>` warning, and its full suite runs on the synced content. A failing step pauses the run without spending a fix round.
+- bf96342: Cross-repo artifacts and contract pins now sync inside the provider's merge. A failing build pauses the run (exit 6) naming the artifact and the exit code, without spending retry budget; `resume` retries the step before a dependent consumer task starts. A re-sync that commits to a consumer clears the gate results of its unmerged tasks.
+- a8e81d0: Add `loomwright discard <change-id>`: removes an unapproved change, its branches, worktrees and run state after archiving them under `.factory/discarded/`. An approved change needs `--force`.
+- ce2ea6d: `loomwright doctor` now makes a signed test commit in a temporary repository when `commit.gpgsign` is enabled and `commits.sign` is `inherit`, and reports a failing `commit signing` check (with a fix) when the signer hangs or fails.
+- 793f3e8: `gates.extra[].repos` scopes an extra gate to the listed repos, in task and full mode.
+- b2362b7: Add `gates refresh <id>` to rewrite a change's gate snapshot from the current config, and warn on `resume` when the config's gates differ from the snapshot.
+- 224a05c: `land` offers to commit submodule pointer bumps that match the `change/<id>` heads (`--yes` commits without asking; without a TTY or `--yes` it refuses).
+- 20a6cbb: `openspec.nonBlockingWarnings` lets named OpenSpec validation warnings pass `approve`, `reapprove`, `reword` and the design check; they print as `⚠ openspec warning (non-blocking)`. The architect is told to keep requirements under 500 characters.
+- ad2bfdb: Record the installed OpenSpec version in `factory.lock.json` (`tools.openspec.installed`) and in the run at approval, and warn about drift in `doctor` and `reapprove`. The lock format is now version 2: a CLI older than this release cannot read it (the strict v1 schema rejects the new key), so upgrade every checkout together. Version 1 locks still read and become version 2 on `update`.
+- 02b8377: Add the config keys, run-state fields and events for the multi-repo operator fixes.
+- 7329a27: Add `reapprove --allow-plan-change`: re-plan the unmerged tasks from an edited `tasks.md`, keep merged tasks (which must stay with the same repo) and branch repos the plan adds.
+- 4b9c014: `loomwright reapprove <id> --resume` re-approves the spec and continues the change in the same command. A runtime whose `close()` throws no longer leaves the exited command holding the driver lock, so `resume` right after `reapprove` or `retry` is never refused.
+- 5a72832: `loomwright retry` accepts repeatable `--add-touch <glob>` and one of `--answer <text>` or `--answer-file <path>`, records a `task.amended` event and shows both to the next attempt. `retry` now refuses (exit 4) before `approve`, where `tasks.md` is still the task plan.
+- 6888a59: Each implementation attempt in a kept task worktree now starts on the current head of the change branch: the factory rebases the task branch onto it (uncommitted work travels along) and records the base in `task.started`, the task's `base` and its history. Work that conflicts is saved to `.factory/runs/<id>/stale/<task>-<attempt>.patch` and the worktree is reset (`task.rebased`).
+- c795131: Batch review findings that all name test files into one fix task per repo, and tell the tester, reviewer and implementer that a `scenario: <name>` comment or tag in a test cites that scenario.
+- 7fd18a3: Add `run --request-file <path>` to read the request from a file, e.g. one with backticks or quotes.
+- 46126a0: `loomwright status <id> --task <n>` prints one task's full detail: the whole `lastError`, handoff risks and open questions, touches, deps, worktree, branch, base commit, operator answers and the last five history entries.
+- cb3aac1: A test task that reports a must or should finding about a non-test file now gets one `fix-<repo>-gap-<k>` fix task per finding and waits for them without spending its retry budget; after two rounds it is blocked.
+
+### Patch Changes
+
+- 1be5508: Artifact failures without a failing command (wrong branch, rebase conflict, empty output glob) now pause with the real cause instead of an empty command.
+- 9c9bac1: Flush stdout/stderr before exit so piped output is complete; add `events --task`.
+- fd77bd3: A commit-signing timeout before a task's gates no longer marks the gates passed, so a resumed task runs its agent instead of merging unverified.
+- 7d106ea: A commit-signing timeout in a task worktree names the repo, not the task id.
+- bde68b8: Cross-repo artifact syncs now fast-forward the consumer's change branch through the same per-repo merge queue as task merges (rebasing over merges that landed meanwhile), and syncs of one step run one at a time, so parallel tasks no longer fail at random or delete each other's sync worktree.
+- 162e33b: `doctor` warns when an extra gate or generated contract runs `prisma generate` without `--sql` in a repo whose schema enables `typedSql` and whose outputs cover the generated `sql/` directory.
+- dabbbe2: The doctor tool scan skips shell reserved words and special builtins such as `continue`, `case`, `eval` and `.`.
+- e5694d1: Make the doctor signing check use the workspace `user.name` and `user.email`, so gpg finds the key it would use for real commits.
+- 95c827c: A hanging signer during `land` is reported as a commit-signing timeout, not a merge conflict.
+- 0d3cb69: A failed artifact sync at merge time now pauses the run at once with its reason, instead of re-running the failing build before each consumer task.
+- 8c2535d: Reconnect to an unreachable opencode server with exponential backoff (1, 2, 4, 8 and 16 seconds)
+  before raising the transient error that pauses the run. A turn is never sent twice: a POST is only
+  retried when the connection was refused. An abort ends the wait at once.
+- 737007f: Concurrent turns share one opencode server start instead of each spawning a server.
+- 9a8dc36: Document the multi-repo operator workflow (ADR 0057).
+- e6d3e3a: `reapprove --allow-plan-change` now re-plans the run before re-stamping the approval, so an interrupted run can be retried instead of losing the plan change.
+- bd2d25b: `reapprove --allow-plan-change` deletes the context packs of replaced and removed tasks so they are regenerated from the new plan.
+- cec9f89: `reapprove --allow-plan-change` saves the work of replaced and removed tasks as `.factory/runs/<id>/stale/<task>-replanned.patch` before dropping their worktrees and branches.
+- 4c45b54: Re-plan drops removed task ids from kept follow-up tasks' deps, so they no longer wait forever.
+- 095c4fa: Every `task.retried` event now carries the failure message in `error` (500 characters at most), and the console retry line shows it, with a `loomwright status <id> --task <n>` hint when it was cut.
+- 51e9fcf: Serial mode replays a task commit that timed out on its signer before marking the task merged.
+- 10cf546: The merge-time artifact sync and the drift check share one event-reporting helper.
+- 2c0a0f9: A locked signer (or any git error) during the artifact sync after a merge now pauses the run instead of failing the merged task and cancelling its consumers.
+- 9c3627b: Run the merge-time artifact and pin sync after the provider's merge has left its repo's merge queue, so two repos that feed each other no longer wait on each other forever.
+- 4adedfd: A failed artifact sync now clears the gate and full-suite results of consumers that already moved.
+- 4aea733: Artifact syncs read the run after waiting in the step queue, so a sync that finished meanwhile is skipped instead of rebuilt.
+- b09034d: Serialise retry-start rebases per repo so parallel tasks never restore or drop each other's stashed work.
+- 69a4e14: Test-task findings on `openspec/` spec paths no longer become `fix-<repo>-gap-<k>` code tasks the implementer cannot edit.
+
 ## 1.5.1
 
 ### Patch Changes
