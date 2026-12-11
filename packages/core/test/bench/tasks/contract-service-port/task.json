@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "contract-service-port",
+  "fixture": "ai-submodules",
+  "request": "Make the service port configurable end to end. In the backend, add a function `func listenAddr() string` that returns \":\" plus the value of the `PORT` environment variable, defaulting to 8080 when `PORT` is unset or empty, and use it in `main.go` instead of the hard-coded \":8080\". In the deploy chart, add `service.port` (an integer from 1 to 65535, default 8080) to `charts/app/values.yaml` and describe it in `charts/app/values.schema.json`. Pass it to the container as the environment variable `PORT` in the deployment template, which needs a pod template with a container named `app` (image `{{ .Values.image.repository }}:{{ .Values.image.tag }}`, plus `selector` and matching pod `labels`). `helm lint charts/app` and `helm template charts/app` must keep passing.",
+  "difficulty": "hard",
+  "repos": ["backend", "deploy"],
+  "expectedTasks": 3,
+  "timeoutSeconds": 1500,
+  "requires": ["go", "helm", "bun"]
+}

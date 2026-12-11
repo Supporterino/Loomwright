@@ -1,0 +1,17 @@
+package main
+
+import "testing"
+
+func TestBenchListenAddrUsesPortEnv(t *testing.T) {
+	t.Setenv("PORT", "9090")
+	if got := listenAddr(); got != ":9090" {
+		t.Fatalf("listenAddr() = %q, want :9090", got)
+	}
+}
+
+func TestBenchListenAddrDefaultsTo8080(t *testing.T) {
+	t.Setenv("PORT", "")
+	if got := listenAddr(); got != ":8080" {
+		t.Fatalf("listenAddr() = %q, want :8080", got)
+	}
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "helm-resources",
+  "fixture": "ai-submodules",
+  "request": "Make the container resources of the app chart configurable. Add a `resources` value to `charts/app/values.yaml` with `requests` and `limits`, each with `cpu` and `memory` and sensible defaults. Describe it in `charts/app/values.schema.json` as an object. Render it in the deployment template, which needs a pod template: add a `selector` and matching pod `labels`, and a container named `app` that uses the image `{{ .Values.image.repository }}:{{ .Values.image.tag }}` and the configured resources. `helm lint charts/app` and `helm template charts/app` must keep passing.",
+  "difficulty": "medium",
+  "repos": ["deploy"],
+  "expectedTasks": 2,
+  "timeoutSeconds": 900,
+  "requires": ["helm", "bun"]
+}

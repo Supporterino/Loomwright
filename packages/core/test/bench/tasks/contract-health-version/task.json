@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "contract-health-version",
+  "fixture": "ai-submodules",
+  "request": "Add a required `version` string to the 200 response of `/health`. Update the OpenAPI document `api/openapi.yaml` in the backend: add the property `version` of type string and list it in `required`. Make the backend return its build version in the JSON as `\"version\"`: add a package-level `var version = \"dev\"` that `-ldflags` can override, and keep `\"status\": \"ok\"`. Regenerate the frontend API types with `bun run gen:api` so that `src/api.d.ts` contains the new field, and commit that file.",
+  "difficulty": "hard",
+  "repos": ["backend", "frontend"],
+  "expectedTasks": 3,
+  "timeoutSeconds": 1500,
+  "requires": ["go", "bun"]
+}
