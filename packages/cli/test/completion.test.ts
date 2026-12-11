@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ExitCode } from "@loomwright/core/exit-codes";
@@ -167,7 +167,7 @@ describe("completion candidates", () => {
 describe("completion install and scripts", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "ai-factory-completion-"));
+    dir = mkdtempSync(join(tmpdir(), "loomwright-completion-"));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -265,13 +265,52 @@ words=(loomwright run --request ""); CURRENT=4; _ai_factory
       expect(first.code).toBe(ExitCode.Ok);
       const afterFirst = readFileSync(rc, "utf8");
       expect(afterFirst).toContain("export PATH=$PATH");
-      expect(afterFirst).toContain("# >>> ai-factory completion >>>");
-      expect(afterFirst.match(/# >>> ai-factory completion >>>/g)).toHaveLength(1);
+      expect(afterFirst).toContain("# >>> loomwright completion >>>");
+      expect(afterFirst.match(/# >>> loomwright completion >>>/g)).toHaveLength(1);
+      expect(afterFirst).not.toContain("ai-factory completion");
       const second = await cli(fx.root, "completion", "zsh", "--install", "--rc", rc);
       expect(second.code).toBe(ExitCode.Ok);
       expect(readFileSync(rc, "utf8")).toBe(afterFirst);
       expect((await cli(fx.root, "completion", "zsh", "--rc", rc)).code).toBe(ExitCode.Usage);
       expect((await cli(fx.root, "completion", "powershell")).code).toBe(ExitCode.Usage);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  test("completion install replaces an old rc block", async () => {
+    const fx = await createSingleRepoFixture();
+    try {
+      const rc = join(dir, "zshrc");
+      writeFileSync(
+        rc,
+        "export A=1\n# >>> ai-factory completion >>>\nold\n# <<< ai-factory completion <<<\nexport B=2\n",
+      );
+      const run = await cli(fx.root, "completion", "zsh", "--install", "--rc", rc);
+      expect(run.code).toBe(ExitCode.Ok);
+      const text = readFileSync(rc, "utf8");
+      expect(text.match(/# >>> loomwright completion >>>/g)).toHaveLength(1);
+      expect(text).not.toContain("ai-factory completion");
+      expect(text).not.toContain("old\n");
+      expect(text.startsWith("export A=1\n# >>> loomwright completion >>>\n")).toBe(true);
+      expect(text.endsWith("# <<< loomwright completion <<<\nexport B=2\n")).toBe(true);
+      const again = await cli(fx.root, "completion", "zsh", "--install", "--rc", rc);
+      expect(again.code).toBe(ExitCode.Ok);
+      expect(readFileSync(rc, "utf8")).toBe(text);
+      expect(readdirSync(dir)).toEqual(["zshrc"]);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  test("a malformed new block stops instead of overwriting the file", async () => {
+    const fx = await createSingleRepoFixture();
+    try {
+      const rc = join(dir, "zshrc");
+      writeFileSync(rc, "# >>> loomwright completion >>>\nold\n");
+      const run = await cli(fx.root, "completion", "zsh", "--install", "--rc", rc);
+      expect(run.code).toBe(ExitCode.Precondition);
+      expect(readFileSync(rc, "utf8")).toContain("old");
     } finally {
       fx.cleanup();
     }
