@@ -6,6 +6,7 @@ import { setJsonc } from "../config/jsonc.ts";
 import { exec, git, gitOk } from "../exec.ts";
 import { ExitCode } from "../exit-codes.ts";
 import type { Io } from "../io.ts";
+import { agentProcessEnv } from "../runtime/credentials.ts";
 import { loadRun, type RunState } from "../state/run.ts";
 import { opencodeGlobRegExp } from "../tasks/glob.ts";
 import type { BenchConfig } from "./config.ts";
@@ -312,7 +313,14 @@ export async function runAccept(
 ): Promise<{ passed: boolean; output: string }> {
   const res = await exec(["sh", task.acceptScript], {
     cwd: root,
-    env: { BENCH_PHASE: phase, BENCH_CHANGE_ID: changeId ?? "", BENCH_TASK_DIR: task.dir },
+    // Agent-written code runs here: no provider keys or forge tokens, like the gates.
+    env: {
+      ...agentProcessEnv(),
+      BENCH_PHASE: phase,
+      BENCH_CHANGE_ID: changeId ?? "",
+      BENCH_TASK_DIR: task.dir,
+    },
+    replaceEnv: true,
     timeoutMs: task.acceptTimeoutSeconds * 1000,
     // `go test`, `bun test` or `helm` children must die with the script on a timeout.
     killProcessGroup: true,
