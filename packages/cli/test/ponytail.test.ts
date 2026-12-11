@@ -67,6 +67,8 @@ describe("prompt injection", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(impl).not.toContain("(Yes, this file also applies");
     expect(impl).toContain("Level: full. The rules above.");
+    expect(impl).toContain('--graph "$LOOMWRIGHT_GRAPH"');
+    expect(impl).not.toContain("$AI_FACTORY_GRAPH");
 
     const reviewer = agent(cfg, "reviewer");
     expect(reviewer).toContain("## Review checklist");
