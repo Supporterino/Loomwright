@@ -107,9 +107,9 @@ export async function runBenchRun(
   const estimate = estimateCost(config, tasks, repeat);
   for (const line of formatEstimate(estimate)) io.out(line);
   if (maxCost !== undefined) {
-    if (estimate.unpriced.length > 0)
+    if (estimate.unpricedPinned.length > 0)
       throw new PreconditionError(
-        `bench: --max-cost needs a price for every pinned model; unpriced: ${estimate.unpriced.join(", ")}`,
+        `bench: --max-cost needs a price for every pinned model; unpriced: ${estimate.unpricedPinned.join(", ")}`,
       );
     if (estimate.usd > maxCost)
       throw new PreconditionError(

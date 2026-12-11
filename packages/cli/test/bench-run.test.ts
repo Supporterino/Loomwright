@@ -350,6 +350,17 @@ describe("bench run: preflight, estimate and confirmation", () => {
     expect(res.code).toBe(ExitCode.Precondition);
     expect(res.err.join("\n")).toContain("x/bench-model");
   });
+
+  test("a cap with an unpriced model on a role without a share exits 4", async () => {
+    // Only the implementer carries share; every other role uses the unpriced bench model.
+    const dir = makeBench({
+      prices: { "x/priced": { input: 1, output: 1 } },
+      implementer: "x/priced",
+    });
+    const res = await benchRun(idle(), ["--dir", dir, "--max-cost", "10", "--yes"]);
+    expect(res.code).toBe(ExitCode.Precondition);
+    expect(res.err.join("\n")).toContain("x/bench-model");
+  });
 });
 
 describe("bench run: throwaway workspaces", () => {
