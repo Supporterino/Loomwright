@@ -25,8 +25,8 @@ const keep = process.argv.includes("--keep");
 
 // Real tools; git without the developer's global config (identity from the fixture config).
 const opencodeBin = Bun.which("opencode") ?? join(homedir(), ".opencode/bin/opencode");
-process.env.AI_FACTORY_OPENCODE_BIN = opencodeBin;
-process.env.AI_FACTORY_OPENSPEC_BIN ??= join(ROOT, "node_modules/.bin/openspec");
+process.env.LOOMWRIGHT_OPENCODE_BIN = opencodeBin;
+process.env.LOOMWRIGHT_OPENSPEC_BIN ??= join(ROOT, "node_modules/.bin/openspec");
 process.env.GIT_CONFIG_GLOBAL = join(ROOT, "test/fixtures/gitconfig");
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
@@ -34,6 +34,7 @@ const { runCli } = await import("../packages/cli/src/main.ts");
 const { setJsonc } = await import("../packages/core/src/config/jsonc.ts");
 const { git } = await import("../packages/core/src/exec.ts");
 const { FACTORY_VERSION } = await import("../packages/core/src/version.ts");
+const { toolBin } = await import("../packages/core/src/tools.ts");
 const { startStubModel } = await import("../test/fixtures/stub-model.ts");
 const { stubTeam } = await import("../test/fixtures/stub-team.ts");
 const { createSingleRepoFixture, createSubmoduleFixture } = await import(
@@ -122,7 +123,7 @@ try {
       "",
       "**Real:**",
       `- the opencode server: ${await toolVersion([opencodeBin, "--version"])} with the factory's agents, permissions and guard plugin;`,
-      `- git; OpenSpec ${await toolVersion([process.env.AI_FACTORY_OPENSPEC_BIN ?? "openspec", "--version"])}; ${await toolVersion(["graphify", "--version"])};`,
+      `- git; OpenSpec ${await toolVersion([toolBin("openspec"), "--version"])}; ${await toolVersion(["graphify", "--version"])};`,
       `- the gate toolchains named in the config below.`,
       "",
       "**Scripted:** the model. `test/fixtures/stub-team.ts` answers opencode's Messages API calls per role. It writes files with opencode's `write` tool, tries a forbidden `git push` to show the guard, and ends each session with a handoff. Token counts in `status` come from the stub's fixed usage numbers.",

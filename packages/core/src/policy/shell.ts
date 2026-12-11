@@ -112,14 +112,15 @@ const INTERPRETERS: Readonly<Record<string, readonly string[]>> = {
 const DOWNLOADERS = new Set(["curl", "wget", "fetch", "http", "https", "aria2c"]);
 const PRIVILEGE = new Set(["sudo", "doas", "su", "pkexec", "runas"]);
 const ENV_DUMPS = new Set(["printenv"]);
-const PROTECTED_ENV = /^(AI_FACTORY_|GIT_CONFIG_|GIT_DIR$|GIT_WORK_TREE$|GIT_INDEX_FILE$)/;
+const PROTECTED_ENV =
+  /^(AI_FACTORY_|LOOMWRIGHT_|GIT_CONFIG_|GIT_DIR$|GIT_WORK_TREE$|GIT_INDEX_FILE$)/;
 /**
  * Variables an agent may not set: they make trusted tools run other programs (git's
  * GIT_EXTERNAL_DIFF/GIT_SSH_COMMAND, pagers, editors, dynamic loaders, BASH_ENV) or move their
  * configuration (HOME, XDG_CONFIG_HOME, PATH).
  */
 const DANGEROUS_ENV =
-  /^(GIT_|AI_FACTORY_|OPENCODE_|SSH_|LD_|DYLD_)|^(PAGER|MANPAGER|EDITOR|VISUAL|BASH_ENV|ENV|HOME|ZDOTDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|PATH|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|IFS|CDPATH|PS4)$/;
+  /^(GIT_|AI_FACTORY_|LOOMWRIGHT_|OPENCODE_|SSH_|LD_|DYLD_)|^(PAGER|MANPAGER|EDITOR|VISUAL|BASH_ENV|ENV|HOME|ZDOTDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|PATH|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|IFS|CDPATH|PS4)$/;
 
 function checkSetEnv(name: string): void {
   if (PROTECTED_ENV.test(name)) block(`overrides the factory's environment (${name})`);

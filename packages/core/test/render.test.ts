@@ -1,12 +1,15 @@
-import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { FactoryConfig, LANGUAGES } from "../src/config/schema.ts";
 import { Handoff } from "../src/handoff/schema.ts";
+import type { LockEntry } from "../src/lock/lock.ts";
+import { planSync, sha256 } from "../src/managed/sync.ts";
 import { agentRules, PROTECTED_PATHS, ruleEffect } from "../src/policy/permissions.ts";
 import { PROFILES, profileSummary, profilesFor, renderStandard } from "../src/profiles/index.ts";
-import { renderWorkspace } from "../src/render/workspace.ts";
+import { LEGACY_BLOCK_MARKERS, renderWorkspace } from "../src/render/workspace.ts";
 
 const M = "anthropic/claude-sonnet-5-5";
 const config = FactoryConfig.parse({
@@ -114,6 +117,35 @@ describe("renderWorkspace", () => {
 
   test("is deterministic", () => {
     expect(renderWorkspace(config)).toEqual(files);
+  });
+
+  test("rendered prompts use the new names", () => {
+    const cfg = FactoryConfig.parse({
+      schemaVersion: 2,
+      layout: "submodules",
+      repos: [
+        { name: "ai", path: ".", role: "orchestration", languages: [] },
+        { name: "web", path: "repos/web", languages: ["react"] },
+      ],
+      models: {
+        orchestrator: M,
+        architect: M,
+        reviewer: M,
+        implementer: M,
+        tester: M,
+        explorer: M,
+      },
+      instructions: { workspace: ["docs/security.md"], repos: {} },
+      addons: { ponytail: { enabled: true } },
+    });
+    const rendered = renderWorkspace(cfg);
+    const all = rendered.map((f) => f.content).join("\n");
+    expect(all).toContain("$LOOMWRIGHT_GRAPH");
+    expect(all).toContain("$LOOMWRIGHT_WORKSPACE");
+    expect(all).not.toContain("$AI_FACTORY_GRAPH");
+    expect(all).not.toContain("$AI_FACTORY_WORKSPACE");
+    const agentsMd = rendered.find((f) => f.path === "AGENTS.md")?.content ?? "";
+    expect(agentsMd).toContain('--graph "$LOOMWRIGHT_GRAPH"');
   });
 
   test("agent frontmatter carries the role's model and parses as YAML", () => {
@@ -244,5 +276,63 @@ describe("permission rules", () => {
     expect(ruleEffect(tester, "edit", ".opencode/x.test.ts")).toBe("deny");
     expect(allows("explorer", "shell")).not.toContain("*");
     expect(allows("orchestrator", "read")).toEqual([]);
+  });
+});
+
+describe("managed block markers", () => {
+  const files = renderWorkspace(config);
+  const content = (path: string): string => files.find((f) => f.path === path)?.content ?? "";
+
+  test("rendered managed blocks use loomwright markers", () => {
+    const agents = content("AGENTS.md");
+    expect(agents).toStartWith(
+      "<!-- loomwright:start (managed by loomwright; edit outside this block) -->",
+    );
+    expect(agents).toEndWith("<!-- loomwright:end -->");
+    const ignore = content(".gitignore");
+    expect(ignore).toStartWith("# loomwright:start (managed)\n.factory/\ngraphify-out/\n");
+    expect(ignore).toEndWith("# loomwright:end");
+  });
+
+  describe("old blocks in a workspace", () => {
+    const dirs: string[] = [];
+    afterEach(() => {
+      for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    });
+
+    function legacyAgents(extra: string): { root: string; unedited: string } {
+      const root = mkdtempSync(join(tmpdir(), "loomwright-render-"));
+      dirs.push(root);
+      const m = LEGACY_BLOCK_MARKERS["AGENTS.md"];
+      if (m === undefined) throw new Error("no legacy markers");
+      const unedited = `${m.start}\nold body\n${m.end}`;
+      const edited = `${m.start}\nold body\n${extra}${m.end}`;
+      mkdirSync(root, { recursive: true });
+      writeFileSync(join(root, "AGENTS.md"), `# Mine\n\n${edited}\n`);
+      return { root, unedited };
+    }
+
+    const lockFor = (block: string): Record<string, LockEntry> => ({
+      "AGENTS.md": {
+        template: "workspace/agents-md",
+        templateVersion: "1.0.0",
+        mode: "block",
+        sha256: sha256(block),
+        blob: "0".repeat(40),
+      },
+    });
+    const agentsFiles = files.filter((f) => f.path === "AGENTS.md");
+
+    test("an unedited old block is planned as update", () => {
+      const { root, unedited } = legacyAgents("");
+      const plan = planSync(root, agentsFiles, lockFor(unedited), { unmanaged: [] });
+      expect(plan.map((c) => c.action)).toEqual(["update"]);
+    });
+
+    test("a user-edited old block is planned as keep-user-edit", () => {
+      const { root, unedited } = legacyAgents("- Team rule\n");
+      const plan = planSync(root, agentsFiles, lockFor(unedited), { unmanaged: [] });
+      expect(plan.map((c) => c.action)).toEqual(["keep-user-edit"]);
+    });
   });
 });

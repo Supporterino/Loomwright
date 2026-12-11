@@ -18,7 +18,7 @@ import { loadRun } from "../state/run.ts";
 import { summarizeUsage, totalTokens } from "../usage/usage.ts";
 
 /**
- * `ai-factory bench ponytail` (§12, "proof, not trust"): runs the same fixture change with
+ * `loomwright bench ponytail` (§12, "proof, not trust"): runs the same fixture change with
  * and without the Ponytail add-on on real models and compares the outcomes. Each run is a
  * fresh single-repo workspace in a temp dir; the user's model config is copied over.
  */
@@ -217,7 +217,7 @@ async function oneRun(
   run: number,
 ): Promise<RunMetrics> {
   const variant = v.name;
-  const base = mkdtempSync(join(tmpdir(), `ai-factory-bench-${variant}-`));
+  const base = mkdtempSync(join(tmpdir(), `loomwright-bench-${variant}-`));
   const root = join(base, "app");
   try {
     for (const [rel, content] of Object.entries(bench.files)) {

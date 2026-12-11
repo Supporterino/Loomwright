@@ -1,7 +1,10 @@
 #!/usr/bin/env node
+import { aliasDeprecationNotice } from "./deprecation.ts";
 import { askText, askYesNo, runCli } from "./main.ts";
 
 // The executable entry (dist/cli.js). Kept apart from main.ts so importing the CLI never runs it.
+const notice = aliasDeprecationNotice(process.argv[1], process.env);
+if (notice !== undefined) process.stderr.write(`${notice}\n`);
 const code = await runCli(process.argv.slice(2), {
   cwd: process.cwd(),
   out: (text) => process.stdout.write(`${text}\n`),

@@ -18,6 +18,13 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 // as command-scope git config, and the fixtures push to local bare remotes. Tests that
 // exercise the block set it explicitly.
 delete process.env.AI_FACTORY_AGENT;
+delete process.env.LOOMWRIGHT_AGENT;
+// The new names win over the old ones in toolBin; a developer's export must not bypass the stubs.
+delete process.env.LOOMWRIGHT_OPENSPEC_BIN;
+delete process.env.LOOMWRIGHT_OPENCODE_BIN;
+delete process.env.LOOMWRIGHT_GRAPHIFY_BIN;
+delete process.env.LOOMWRIGHT_COMMIT_TIMEOUT_MS;
+delete process.env.LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS;
 delete process.env.GIT_CONFIG_COUNT;
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("GIT_CONFIG_KEY_") || key.startsWith("GIT_CONFIG_VALUE_")) {

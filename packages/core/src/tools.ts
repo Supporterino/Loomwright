@@ -1,4 +1,5 @@
 import { exec, GRAPHIFY_ENV, OPENSPEC_ENV } from "./exec.ts";
+import { readFactoryEnv } from "./legacy-names.ts";
 import { GIT, GRAPHIFY, OPENCODE, OPENSPEC } from "./versions.ts";
 
 /** External tools the factory drives. */
@@ -41,11 +42,11 @@ export const TOOL_SPECS: Readonly<Record<ToolName, ToolSpec>> = {
 };
 
 /**
- * Binary for a tool. `AI_FACTORY_<TOOL>_BIN` overrides PATH lookup (used by tests and by
+ * Binary for a tool. `LOOMWRIGHT_<TOOL>_BIN` (or the deprecated `AI_FACTORY_<TOOL>_BIN`) overrides PATH lookup (used by tests and by
  * users with several installs).
  */
 export function toolBin(name: ToolName, env: NodeJS.ProcessEnv = process.env): string {
-  return env[`AI_FACTORY_${name.toUpperCase()}_BIN`] ?? TOOL_SPECS[name].bin;
+  return readFactoryEnv(env, `${name.toUpperCase()}_BIN`) ?? TOOL_SPECS[name].bin;
 }
 
 export function toolEnv(name: ToolName): Readonly<Record<string, string>> {

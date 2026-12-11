@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolRequirement, ToolStatus } from "../src/tools.ts";
-import { checkTool, checkTools, TOOL_SPECS } from "../src/tools.ts";
+import { checkTool, checkTools, TOOL_SPECS, toolBin } from "../src/tools.ts";
 
 const VERSIONS = ["2.1.1", "2.1.2", "2.2.0", "2.2.7", "2.3.0", "2.99.0", "3.0.0"] as const;
 
@@ -185,5 +185,31 @@ describe("checkTool openspec version gates", () => {
 
   test("the install hint names the tested pin", () => {
     expect(TOOL_SPECS.openspec.install).toBe("npm install --global @fission-ai/openspec@2.2.0");
+  });
+});
+
+describe("tool binary override under either name", () => {
+  test("the new name wins over the old one", () => {
+    expect(
+      toolBin("graphify", { LOOMWRIGHT_GRAPHIFY_BIN: "/a", AI_FACTORY_GRAPHIFY_BIN: "/b" }),
+    ).toBe("/a");
+  });
+
+  test("the old name alone still works", () => {
+    expect(toolBin("graphify", { AI_FACTORY_GRAPHIFY_BIN: "/b" })).toBe("/b");
+  });
+
+  test("the new name alone works", () => {
+    expect(toolBin("graphify", { LOOMWRIGHT_GRAPHIFY_BIN: "/a" })).toBe("/a");
+  });
+
+  test("neither name falls back to the default binary", () => {
+    expect(toolBin("graphify", {})).toBe("graphify");
+  });
+
+  test("an empty new name falls through to the old one", () => {
+    expect(
+      toolBin("graphify", { LOOMWRIGHT_GRAPHIFY_BIN: "", AI_FACTORY_GRAPHIFY_BIN: "/b" }),
+    ).toBe("/b");
   });
 });

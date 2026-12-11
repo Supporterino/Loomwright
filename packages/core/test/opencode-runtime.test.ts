@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FactoryConfig } from "../src/config/schema.ts";
-import { OpencodeRuntime } from "../src/runtime/opencode.ts";
+import { OpencodeRuntime, serverEnv } from "../src/runtime/opencode.ts";
 
 /**
  * A turn longer than the `/wait` poll bound must keep polling. Regression test for the
@@ -112,4 +112,29 @@ describe("OpencodeRuntime long-poll bounds", () => {
     expect(logs).toContain('"kind":"auth"');
     expect(logs).toContain('"ok":true');
   }, 30_000);
+});
+
+describe("opencode server env", () => {
+  test("opencode server env carries both graph and workspace names", () => {
+    const M = "stub/model";
+    const config = FactoryConfig.parse({
+      schemaVersion: 3,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: {
+        orchestrator: M,
+        architect: M,
+        reviewer: M,
+        implementer: M,
+        tester: M,
+        explorer: M,
+      },
+    });
+    const env = serverEnv("/ws", config, "pw", {});
+    const graph = join("/ws", "graphify-out", "graph.json");
+    expect(env.LOOMWRIGHT_GRAPH).toBe(graph);
+    expect(env.AI_FACTORY_GRAPH).toBe(graph);
+    expect(env.LOOMWRIGHT_WORKSPACE).toBe("/ws");
+    expect(env.AI_FACTORY_WORKSPACE).toBe("/ws");
+  });
 });

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "@loomwright/core/config/load";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { readFactoryEnv } from "@loomwright/core/legacy-names";
 import { OpencodeRuntime } from "@loomwright/core/runtime/opencode";
 import { type StubServer, startStubModel } from "../../../test/fixtures/stub-model.ts";
 import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
@@ -11,10 +12,10 @@ import { cli } from "../../../test/helpers.ts";
 
 /**
  * Opt-in: drives the real opencode binary (supported 2.1.2–2.2.x) with a stub model. No real
- * model, isolated HOME/XDG. Run with AI_FACTORY_E2E=1 (and opencode installed).
+ * model, isolated HOME/XDG. Run with LOOMWRIGHT_E2E=1 (and opencode installed).
  */
 const REAL_OPENCODE = Bun.which("opencode") ?? join(homedir(), ".opencode/bin/opencode");
-const enabled = process.env.AI_FACTORY_E2E === "1" && existsSync(REAL_OPENCODE);
+const enabled = readFactoryEnv(process.env, "E2E") === "1" && existsSync(REAL_OPENCODE);
 
 describe.skipIf(!enabled)("OpencodeRuntime against real opencode", () => {
   let fx: Fixture;

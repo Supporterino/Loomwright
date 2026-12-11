@@ -260,7 +260,7 @@ export function testerPrompt(input: {
   const instructions =
     input.instructions === undefined || input.instructions.length === 0
       ? ""
-      : `\nProject instructions (follow these test conventions; paths are workspace-relative, so open \`$AI_FACTORY_WORKSPACE/<path>\` from a worktree):\n${input.instructions.map((p) => `- \`${p}\``).join("\n")}\n`;
+      : `\nProject instructions (follow these test conventions; paths are workspace-relative, so open \`$LOOMWRIGHT_WORKSPACE/<path>\` from a worktree):\n${input.instructions.map((p) => `- \`${p}\``).join("\n")}\n`;
   return `Task ${input.task.id}: make sure every scenario below that concerns repo \`${input.task.repo}\` has a test.
 You may only edit test files (${input.testGlobs.join(", ")}).${operatorAnswers(input.task)}
 ${instructions}

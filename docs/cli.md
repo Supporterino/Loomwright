@@ -1,6 +1,6 @@
 # CLI reference
 
-`loomwright [-C <dir>] <command> [options]`. `-h/--help` prints help before the command or as its first token; later `-h` and `--help` are flag values or positional text, and a token after `--` is never help. `-V/--version` prints the version. The npm package is `@loomwright/cli` (`npx @loomwright/cli@<version> <command>`). The old `ai-factory` binary still works as a deprecated alias. The unscoped package `ai-factory` on npm is an unrelated project.
+`loomwright [-C <dir>] <command> [options]`. `-h/--help` prints help before the command or as its first token; later `-h` and `--help` are flag values or positional text, and a token after `--` is never help. `-V/--version` prints the version. The npm package is `@loomwright/cli` (`npx @loomwright/cli@<version> <command>`). The old `ai-factory` binary still works as a deprecated alias until 2.0.0; it prints one warning line on stderr (set `LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1` to hide it). See [deprecations](deprecations.md). The unscoped package `ai-factory` on npm is an unrelated project.
 
 `init`, `update` and `detect --apply` refuse to rewrite a workspace that a newer version installed, because that would downgrade it. Run the matching version, or pass `--allow-downgrade` to go back on purpose.
 
@@ -18,6 +18,21 @@
 | 10   | Drift         | `detect --check` found differences                                          |
 
 The source of truth is `packages/core/src/exit-codes.ts`; numbers are never reused.
+
+## Environment variables
+
+Every variable has a deprecated `AI_FACTORY_*` twin that is still read until 2.0.0; the new name wins when both are set and non-empty. See [deprecations](deprecations.md).
+
+| Variable                              | Purpose                                                                                |
+| ------------------------------------- | -------------------------------------------------------------------------------------- |
+| `LOOMWRIGHT_NO_DEPRECATION_WARNINGS`  | Set to `1` to hide the `ai-factory` deprecation warning                                |
+| `LOOMWRIGHT_<TOOL>_BIN`               | Overrides a tool binary, e.g. `LOOMWRIGHT_OPENSPEC_BIN` (old: `AI_FACTORY_<TOOL>_BIN`) |
+| `LOOMWRIGHT_COMMIT_TIMEOUT_MS`        | Commit timeout (old: `AI_FACTORY_COMMIT_TIMEOUT_MS`)                                   |
+| `LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS`   | `doctor` commit-signing wait (old: `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS`)                |
+| `LOOMWRIGHT_E2E`, `LOOMWRIGHT_STRESS` | Opt-in test suites (old: `AI_FACTORY_E2E`, `AI_FACTORY_STRESS`)                        |
+| `LOOMWRIGHT_AGENT`                    | Set by the factory for agents (old: `AI_FACTORY_AGENT`, still set too)                 |
+| `LOOMWRIGHT_GRAPH`                    | Set by the factory for agents: the graph path (old: `AI_FACTORY_GRAPH`)                |
+| `LOOMWRIGHT_WORKSPACE`                | Set by the factory for agents: the workspace root (old: `AI_FACTORY_WORKSPACE`)        |
 
 ## init
 
@@ -46,7 +61,7 @@ How it treats files that already exist:
 - A file the factory never created stops `init` before anything is written. `--force` overwrites it, or you can list it under `unmanaged`. Custom agents, commands and skills in the paths the factory takes over are archived under `.factory/legacy/<timestamp>/` on the first install instead of colliding.
 - An existing `openspec/config.yaml` (a team already using OpenSpec) is kept: the first config lists it under `unmanaged`. Add the factory's workspace context to it by hand if the architect should see it.
 
-Tool binaries can be overridden with `AI_FACTORY_<TOOL>_BIN`, e.g. `AI_FACTORY_OPENSPEC_BIN`.
+Tool binaries can be overridden with `LOOMWRIGHT_<TOOL>_BIN`, e.g. `LOOMWRIGHT_OPENSPEC_BIN`. The deprecated `AI_FACTORY_<TOOL>_BIN` still works; the new name wins when both are set.
 
 ### Moving to another machine
 
@@ -126,7 +141,7 @@ A read-only health check. It looks at:
 - **Models:** every configured model must be listed by `opencode models` when it runs with the same curated environment as the pipeline's server. A model whose provider credentials are neither stored nor exported fails here.
 - **Gates** also warn when a TypeScript repo's `tsconfig.json` does not turn on `strict` (the types gate checks what the project's config enforces).
 - **Tool scan:** the executable check skips shell reserved words and special builtins (`continue`, `case`, `eval`, `.` and the like), so a gate such as `for f in x; do …; continue; done` is not reported as a missing tool.
-- **Commit signing:** when `commit.gpgsign` is on and `commits.sign` is `inherit`, `doctor` makes one signed test commit in a temporary repository that copies the signing settings (`gpg.format`, `gpg.program`, `gpg.ssh.program`, `user.signingkey`). A signer that hangs or fails is a failing `commit signing` check with a fix: unlock the signer, or set `"commits": { "sign": false }`. The check is skipped when `commits.sign` is `false` or signing is off. The wait is 15 seconds (`AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS` shortens it in tests).
+- **Commit signing:** when `commit.gpgsign` is on and `commits.sign` is `inherit`, `doctor` makes one signed test commit in a temporary repository that copies the signing settings (`gpg.format`, `gpg.program`, `gpg.ssh.program`, `user.signingkey`). A signer that hangs or fails is a failing `commit signing` check with a fix: unlock the signer, or set `"commits": { "sign": false }`. The check is skipped when `commits.sign` is `false` or signing is off. The wait is 15 seconds (`LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS` shortens it in tests; the old `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS` is still read).
 - **Prisma TypedSQL:** a warning when an extra gate or a generated contract runs `prisma generate` without `--sql` in a repo whose schema enables `typedSql` and whose outputs cover the generated `sql/` directory. A plain generate deletes that output, so the gate would always report drift.
 - **Graph:** missing, wrong format, built by another Graphify release than the installed one, or built at another commit than `HEAD`.
 - **Changes:** an active-change lock that nothing is driving; a corrupt run file, `active.lock` or `queue.json`.
