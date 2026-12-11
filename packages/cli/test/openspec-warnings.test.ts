@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { FactoryConfig, type FactoryConfigInput } from "@loomwright/core/config/schema";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { splitIssues } from "@loomwright/core/openspec/cli";
+import { renderWorkspace } from "@loomwright/core/render/workspace";
 import { factoryScript } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
@@ -148,11 +150,22 @@ exec '${real}' "$@"
     expect(split.blocking).toHaveLength(2);
   });
 
-  test("Architect knows the requirement length limit", () => {
-    const text = readFileSync(
-      join(import.meta.dir, "../../../templates/agents/architect.md"),
-      "utf8",
-    );
+  test("Rendered architect prompt states the requirement length limit", () => {
+    const cfg = FactoryConfig.parse({
+      schemaVersion: 2,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: {
+        orchestrator: "a/b",
+        architect: "a/b",
+        reviewer: "a/b",
+        implementer: "a/b",
+        tester: "a/b",
+        explorer: "a/b",
+      },
+    } satisfies FactoryConfigInput);
+    const text =
+      renderWorkspace(cfg).find((f) => f.path === ".opencode/agents/architect.md")?.content ?? "";
     expect(text).toContain("500 characters");
   });
 });
