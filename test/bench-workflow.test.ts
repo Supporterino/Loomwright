@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { GRAPHIFY } from "@loomwright/core/versions";
+import { GRAPHIFY, OPENSPEC } from "@loomwright/core/versions";
 import { parse } from "yaml";
 
 const WORKFLOWS = join(import.meta.dir, "..", ".github", "workflows");
@@ -80,6 +80,15 @@ describe("bench workflow", () => {
     expect(install).toBeLessThan(bench);
     expect(all[install]?.run).toContain(`graphifyy==${GRAPHIFY.tested}`);
     expect(all.slice(0, install).some((s) => s.uses?.startsWith("astral-sh/setup-uv@"))).toBe(true);
+  });
+
+  test("scenario: the workflow installs openspec at the tested version", () => {
+    const all = steps(doc);
+    const install = all.findIndex((s) => s.run?.includes(`npm install --global ${OPENSPEC.npm}@`));
+    const bench = all.findIndex((s) => s.run?.includes("bench run"));
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(install).toBeLessThan(bench);
+    expect(all[install]?.run).toContain(`${OPENSPEC.npm}@${OPENSPEC.tested}`);
   });
 
   test("scenario: default CI never runs the bench", () => {
