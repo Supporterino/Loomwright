@@ -40,7 +40,7 @@ describe("environment capture", () => {
     expect(await toolVersion("graphify", STUB_ENV)).toBe("0.9.93");
   });
 
-  test("a missing binary is unavailable and the run proceeds", async () => {
+  test("scenario: a missing binary does not fail the run (unavailable and the run proceeds)", async () => {
     const env = await captureEnvironment({ ...base, env: EMPTY_ENV, checkout: tmp() });
     expect(env.opencode).toBe(UNAVAILABLE);
     expect(env.openspec).toBe(UNAVAILABLE);

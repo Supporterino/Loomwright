@@ -172,7 +172,7 @@ describe("bench runner: pure helpers", () => {
     expect(readFileSync(join(root, "src/x.bench-accept.txt"), "utf8")).toBe("mine");
   });
 
-  test("acceptance passing: exit 0 with BENCH_* set and the output kept", async () => {
+  test("scenario: a passing acceptance check (exit 0 with BENCH_* set and the output kept)", async () => {
     const task = makeTask(
       {},
       'echo "$BENCH_PHASE $BENCH_CHANGE_ID $BENCH_TASK_DIR"; echo err >&2\n',
@@ -183,7 +183,7 @@ describe("bench runner: pure helpers", () => {
     expect(res.output).toContain("err");
   });
 
-  test("acceptance failing: non-zero exit and only the last 4 KiB", async () => {
+  test("scenario: a failing or slow acceptance check, failing (non-zero exit and only the last 4 KiB)", async () => {
     const task = makeTask({}, 'head -c 10000 /dev/zero | tr "\\0" a; echo END; exit 3\n');
     const res = await runAccept(tmp, task, "done", null);
     expect(res.passed).toBe(false);
@@ -191,7 +191,7 @@ describe("bench runner: pure helpers", () => {
     expect(res.output).toContain("END");
   });
 
-  test("acceptance slow: the timeout fails it and says so", async () => {
+  test("scenario: a failing or slow acceptance check, slow (the timeout fails it and says so)", async () => {
     const task = makeTask({ acceptTimeoutSeconds: 1 }, "sleep 10\n");
     const res = await runAccept(tmp, task, "done", null);
     expect(res.passed).toBe(false);
@@ -435,7 +435,7 @@ describe("bench runner: throwaway workspaces", () => {
     expect(record.acceptOutput).not.toContain("ran-accept");
   });
 
-  test("a run paused during design is not approved and has no spec hash", async () => {
+  test("scenario: a run paused before approval (paused during design is not approved and has no spec hash)", async () => {
     beforeRun();
     const base = team();
     const h = harness(
