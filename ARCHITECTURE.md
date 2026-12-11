@@ -68,7 +68,7 @@ The engine lives in `packages/core`, the command layer in `packages/cli`, the te
 | `factory.config.jsonc`                                     | yes          | `init`; you; `detect --apply`; `update` (migrations)                                                  |
 | `factory.lock.json`                                        | yes          | `init`, `update`, `detect --apply` only                                                               |
 | `.opencode/` (agents, plugin, standards, schemas, add-ons) | yes          | managed files, including OpenSpec's generated commands and skills                                     |
-| `AGENTS.md`, `.gitignore`                                  | yes          | your text plus a managed block between `ai-factory` markers                                           |
+| `AGENTS.md`, `.gitignore`                                  | yes          | your text plus a managed block between `loomwright` markers (old `ai-factory` ones migrate)           |
 | `openspec/changes/<id>/`                                   | yes          | architect (spec), CLI (checkbox mirror, questions.md, archive)                                        |
 | `.factory/runs/<id>.json`                                  | no           | CLI only: phase, tasks, attempts, history, the run's `rewords` flag                                   |
 | `.factory/runs/<id>/snapshot/gates.json`                   | no           | `approve`: gate config + profile tables the change keeps                                              |

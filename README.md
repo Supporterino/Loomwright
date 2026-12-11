@@ -7,10 +7,10 @@
 **Spec in. Woven software out.**
 
 Renamed from ai-factory. The package is `@loomwright/cli` and the binary is `loomwright`; the
-old `ai-factory` binary still works as a deprecated alias. See [brand/BRAND.md](brand/BRAND.md)
+old `ai-factory` binary still works as a deprecated alias (see [docs/deprecations.md](docs/deprecations.md)). See [brand/BRAND.md](brand/BRAND.md)
 for the mark, colour and voice.
 
-[![CI](https://github.com/supporterino/ai-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/supporterino/ai-factory/actions/workflows/ci.yml)
+[![CI](https://github.com/Supporterino/Loomwright/actions/workflows/ci.yml/badge.svg)](https://github.com/Supporterino/Loomwright/actions/workflows/ci.yml)
 
 Loomwright is a repo-local AI software factory. You describe a change; the factory writes an [OpenSpec](https://github.com/Fission-AI/OpenSpec) spec, waits for your approval, then has [opencode](https://opencode.ai) agents implement, test and review it across your repos, guided by one [Graphify](https://pypi.org/project/graphifyy/) knowledge graph of the workspace.
 - **One human gate:** the spec approval. Everything after it runs on its own, and pauses with a report when it cannot finish.
@@ -310,4 +310,4 @@ Changesets owns the version and the changelog. Release tooling runs on Node 24; 
 4. Commit, push and open a normal PR. CI runs on it.
 5. Merge the PR. The release workflow re-runs the checks, publishes the new version to npm with provenance, and creates the `X.Y.Z` GitHub Release and tag with the tarball attached.
 
-The `npm` environment should require a reviewer. Merging a version PR is the release action; branch protection and tag protection are part of the process. Publishing is disabled until the repository variable `RELEASE_ENABLED` is `true`. The first publish is manual because npm trusted publishing requires an existing package; set the variable after publishing 0.2.0 and configuring the trusted publisher. On npm, configure workflow `release.yml`, environment `npm`, and allow direct `npm publish` (not stage-only). `package.json`'s `repository.url` must match the GitHub repository exactly. See ADR-0029.
+Merging a version PR is the release action. Publishing is disabled until the repository variable `RELEASE_ENABLED` is `true`; the first publish of `@loomwright/cli` is manual. Follow [docs/releasing-checklist.md](docs/releasing-checklist.md) once, then use the steps above. See ADR-0029.
