@@ -51,12 +51,28 @@ describe("doctor commit signing", () => {
     expect(leftovers()).toEqual(before);
   });
 
-  test("signing not enabled: the check is skipped", async () => {
+  test("signing not enabled (commit.gpgsign=false): the check is skipped", async () => {
     fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
     await fixtureGit(fx.root, "config", "commit.gpgsign", "false");
     const check = await signingCheck();
     expect(check?.status).toBe("ok");
     expect(check?.detail).toContain("skipped");
+  });
+
+  test("signing not enabled (commit.gpgsign unset): the check is skipped", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    // Neither the local repo nor an empty global config sets it, whatever the host has.
+    await fixtureGit(fx.root, "config", "--unset-all", "commit.gpgsign").catch(() => undefined);
+    const savedGlobal = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+    try {
+      const check = await signingCheck();
+      expect(check?.status).toBe("ok");
+      expect(check?.detail).toContain("skipped");
+    } finally {
+      if (savedGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = savedGlobal;
+    }
   });
 
   test("a working signer passes", async () => {

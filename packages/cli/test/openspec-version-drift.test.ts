@@ -88,7 +88,7 @@ describe("OpenSpec version drift", () => {
     expect(res.out).not.toContain("openspec version");
   });
 
-  test("approve records the OpenSpec version and reapprove warns when it changed", async () => {
+  test("OpenSpec updated mid-run: approve records the version and reapprove warns", async () => {
     report("2.2.1");
     const runtime = rewordHelpers(() => fx).plainTeam();
     await cliWith(runtime, fx.root, "run", "Add math helpers");
