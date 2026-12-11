@@ -94,6 +94,16 @@ describe("bench compare", () => {
     expect(out).not.toContain("## go-health-method");
   });
 
+  test("scenario: a task in one run only does not skew the aggregate", () => {
+    const c = compare(
+      doc([task("t", { tokens: 1000 })]),
+      doc([task("t", { tokens: 1000 }), task("u", { tokens: 5000 })]),
+    );
+    expect(c.aggregate.find((r) => r.metric === "tokens")?.b).toBe(1000);
+    expect(c.regressions).toBe(0);
+    expect(compareTable(c).join("\n")).not.toContain("REGRESSION");
+  });
+
   test("scenario: an accept-rate drop past the threshold", () => {
     const c = compare(
       doc([task("t", { acceptPassRate: 0.9 })]),

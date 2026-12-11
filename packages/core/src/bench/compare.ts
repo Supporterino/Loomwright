@@ -2,7 +2,12 @@ import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { UsageError } from "../errors.ts";
 import type { BenchConfig } from "./config.ts";
-import type { Aggregate, ResultDocument, TaskSummary } from "./result.ts";
+import {
+  type Aggregate,
+  aggregate as aggregateTasks,
+  type ResultDocument,
+  type TaskSummary,
+} from "./result.ts";
 
 export type Thresholds = BenchConfig["thresholds"];
 
@@ -155,7 +160,12 @@ export function compareResults(
     else tasks.push({ id: ta.id, rows: rowsFor(ta.summary, tb.summary, thresholds) });
   }
   const onlyInB = b.tasks.map((t) => t.id).filter((id) => !aIds.has(id));
-  const aggregate = rowsFor(a.aggregate, b.aggregate, thresholds);
+  // Totals of unequal task sets are not comparable: aggregate over the shared tasks only.
+  const shared = onlyInA.length > 0 || onlyInB.length > 0;
+  const sharedIds = new Set(tasks.map((t) => t.id));
+  const side = (r: ResultDocument): Aggregate =>
+    shared ? aggregateTasks(r.tasks.filter((t) => sharedIds.has(t.id))) : r.aggregate;
+  const aggregate = rowsFor(side(a), side(b), thresholds);
   const regressions = [...tasks.flatMap((t) => t.rows), ...aggregate].filter(
     (r) => r.regression,
   ).length;
