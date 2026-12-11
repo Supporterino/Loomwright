@@ -749,7 +749,7 @@ async function checkModels(c: Checks, root: string, config: FactoryConfig): Prom
   // Same curated environment as the server the pipeline starts (credentials of named
   // providers only), with a throwaway database so doctor stays read-only. Stored credentials
   // are imported into that database exactly as the runtime imports them into its own.
-  const tmp = mkdtempSync(join(tmpdir(), "ai-factory-doctor-"));
+  const tmp = mkdtempSync(join(tmpdir(), "loomwright-doctor-"));
   try {
     const env = { ...serverEnv(root, config, "doctor"), OPENCODE_DB: join(tmp, "opencode.db") };
     if (stored.length > 0) {
