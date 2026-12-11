@@ -51,16 +51,6 @@ The published manifest SHALL be `packages/cli/package.json`. It SHALL be named `
 - **THEN** `FACTORY_VERSION` in `packages/core/src/version.ts` equals `packages/cli/package.json`'s `version`
 - **AND** `PACKAGE_NAME` in the same file equals its `name`
 
-### Requirement: Package URLs stay unchanged for now
-
-The `repository`, `homepage` and `bugs` URLs MUST stay at their current `Supporterino/AI-Factory` locations in this change; flipping them is a follow-up after the repository moves.
-
-#### Scenario: the repository URLs are unchanged
-
-- **WHEN** `package.json` is read
-- **THEN** `repository.url` is `git+https://github.com/Supporterino/AI-Factory.git`
-- **AND** `homepage` and `bugs.url` still point at `Supporterino/AI-Factory`
-
 ### Requirement: Gate script definitions are preserved
 
 The root `package.json` SHALL keep the existing gate entries (`format:check`, `lint`, `typecheck`, `test`) with their exact commands, and no gate script may be renamed or repointed in this change. The published manifest MAY omit them.
@@ -78,3 +68,29 @@ The root `package.json` SHALL keep the existing gate entries (`format:check`, `l
 - **WHEN** `packages/cli/package.json` is read
 - **THEN** it does not need to define `format:check`, `lint`, `typecheck` or `test`
 - **AND** the root scripts still run from the repository root
+
+### Requirement: Package URLs point at the Loomwright repository
+
+Both the root `package.json` and the published `packages/cli/package.json` SHALL point at `Supporterino/Loomwright`:
+- `repository.url` SHALL be `git+https://github.com/Supporterino/Loomwright.git`
+- `homepage` SHALL be `https://github.com/Supporterino/Loomwright#readme`
+- `bugs.url` SHALL be `https://github.com/Supporterino/Loomwright/issues`
+
+Neither manifest MAY contain `Supporterino/AI-Factory` or `supporterino/ai-factory`, in any letter case.
+
+#### Scenario: the published manifest points at the Loomwright repository
+
+- **WHEN** `packages/cli/package.json` is read
+- **THEN** `repository.url` is `git+https://github.com/Supporterino/Loomwright.git`
+- **AND** `homepage` is `https://github.com/Supporterino/Loomwright#readme`
+- **AND** `bugs.url` is `https://github.com/Supporterino/Loomwright/issues`
+
+#### Scenario: the root manifest points at the Loomwright repository
+
+- **WHEN** the root `package.json` is read
+- **THEN** `repository.url`, `homepage` and `bugs.url` equal the values above
+
+#### Scenario: no old repository URL remains in either manifest
+
+- **WHEN** both manifests are lower-cased and searched
+- **THEN** neither contains `supporterino/ai-factory`
