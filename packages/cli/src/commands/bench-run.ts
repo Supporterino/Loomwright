@@ -167,6 +167,9 @@ export async function runBenchRun(
     };
   };
 
+  // Claim the stem at once: an overlapping run must see it taken, not wait for the first result.
+  writeResult(dir, stem, snapshot(null));
+
   // The nested run's own SIGINT handler only pauses that run; this flag stops the whole bench.
   let stopRequested = false;
   const onSignal = (): void => {
