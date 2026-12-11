@@ -1,0 +1,315 @@
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
+import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import { fixtureGit, writeFiles } from "../../../test/fixtures/workspaces.ts";
+import { runCli } from "../../cli/src/main.ts";
+import { BenchConfig } from "../src/bench/config.ts";
+import {
+  type Cli,
+  copyPayload,
+  forbiddenTouched,
+  runAccept,
+  runGoldenTask,
+  specHash,
+} from "../src/bench/runner.ts";
+import { type GoldenTask, loadTask } from "../src/bench/tasks.ts";
+import type { Io } from "../src/io.ts";
+import { readFactoryEnv } from "../src/legacy-names.ts";
+import { newRun } from "../src/state/run.ts";
+
+// Real git and OpenSpec back the pipeline tests; several seconds each.
+setDefaultTimeout(60_000);
+
+const NO_STRESS = readFactoryEnv(process.env, "STRESS") !== "1";
+const MARKER = "BENCH-MARKER-7f3a";
+const CHANGE = "add-x";
+
+let tmp: string;
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "bench-runner-"));
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+const config = BenchConfig.parse({
+  schemaVersion: 1,
+  models: {
+    orchestrator: "x/bench-model",
+    architect: "x/bench-model",
+    reviewer: "x/bench-model",
+    implementer: "x/bench-model",
+    tester: "x/bench-model",
+    explorer: "x/bench-model",
+  },
+  estimate: { baseTokens: 1, tokensPerTask: 1, roleShare: { implementer: 1 }, outputRatio: 0.5 },
+  suites: { smoke: ["tiny"] },
+});
+
+/** A tiny task in a temp bench dir; `over` merges into task.json. */
+function makeTask(
+  over: Record<string, unknown> = {},
+  script?: string,
+  forbidden?: string[],
+): GoldenTask {
+  const dir = join(tmp, "bench", "tasks", "tiny");
+  writeFiles(dir, {
+    "task.json": JSON.stringify({
+      schemaVersion: 1,
+      id: "tiny",
+      fixture: "single-ts",
+      request: "Add src/x.ts",
+      difficulty: "easy",
+      repos: ["app"],
+      expectedTasks: 1,
+      timeoutSeconds: 600,
+      acceptTimeoutSeconds: 30,
+      ...over,
+    }),
+    "accept/run.sh":
+      script ?? "test -f src/x.ts && grep -q BENCH-MARKER-7f3a src/x.bench-accept.txt\n",
+    "accept/files/src/x.bench-accept.txt.txt": `${MARKER}\n`,
+    ...(forbidden === undefined ? {} : { "forbidden.json": JSON.stringify({ paths: forbidden }) }),
+  });
+  return loadTask(dir);
+}
+
+const tasks: ScriptedTask[] = [
+  {
+    id: "1.1",
+    title: "Add x",
+    repo: "app",
+    deps: [],
+    touches: ["src/**"],
+    file: "src/x.ts",
+    content: "export const x = 1;\n",
+  },
+];
+const team = (over: Partial<Parameters<typeof factoryScript>[0]> = {}): Script =>
+  factoryScript({ changeId: CHANGE, summary: "Add x", repos: ["app"], tasks, ...over });
+
+interface Harness {
+  readonly calls: string[][];
+  readonly configs: string[];
+  readonly errs: string[];
+  readonly bases: string[];
+  readonly run: (
+    task: GoldenTask,
+    extra?: { graceMs?: number },
+  ) => ReturnType<typeof runGoldenTask>;
+}
+
+function harness(runtime: ScriptedRuntime): Harness {
+  const calls: string[][] = [];
+  const configs: string[] = [];
+  const errs: string[] = [];
+  const bases: string[] = [];
+  const cli: Cli = async (argv, io) => {
+    calls.push([...argv]);
+    if (argv[0] === "approve") {
+      configs.push(readFileSync(join(io.cwd, "factory.config.jsonc"), "utf8"));
+    }
+    return runCli(argv, io);
+  };
+  const io: Io = { cwd: tmp, out: () => {}, err: (t) => errs.push(t), runtime: () => runtime };
+  return {
+    calls,
+    configs,
+    errs,
+    bases,
+    run: (task, extra = {}) =>
+      runGoldenTask({
+        task,
+        repeat: 1,
+        config,
+        cli,
+        io,
+        install: false,
+        tmpRoot: join(tmp, "tmp"),
+        onWorkspace: (base) => bases.push(base),
+        ...extra,
+      }),
+  };
+}
+
+const tmpEmpty = (): boolean =>
+  !existsSync(join(tmp, "tmp")) || readdirSync(join(tmp, "tmp")).length === 0;
+const beforeRun = () => mkdirSync(join(tmp, "tmp"), { recursive: true });
+
+describe("bench runner: pure helpers", () => {
+  test("identical specs hash equally and a changed byte changes the hash", () => {
+    const files = { "proposal.md": "a", "specs/x/spec.md": "b" };
+    writeFiles(join(tmp, "one"), files);
+    writeFiles(join(tmp, "two"), files);
+    writeFiles(join(tmp, "three"), { ...files, "proposal.md": "c" });
+    expect(specHash(join(tmp, "one"))).toMatch(/^[0-9a-f]{64}$/);
+    expect(specHash(join(tmp, "one"))).toBe(specHash(join(tmp, "two")));
+    expect(specHash(join(tmp, "one"))).not.toBe(specHash(join(tmp, "three")));
+  });
+
+  test("the payload is copied with .txt stripped", () => {
+    const task = makeTask();
+    const root = join(tmp, "ws");
+    mkdirSync(root);
+    expect(copyPayload(root, task.payload)).toEqual({
+      copied: ["src/x.bench-accept.txt"],
+      collision: null,
+    });
+    expect(readFileSync(join(root, "src/x.bench-accept.txt"), "utf8")).toBe(`${MARKER}\n`);
+  });
+
+  test("payload collides with a factory file: nothing is copied", () => {
+    const task = makeTask();
+    const root = join(tmp, "ws");
+    writeFiles(root, { "src/x.bench-accept.txt": "mine" });
+    expect(copyPayload(root, task.payload)).toEqual({
+      copied: [],
+      collision: "src/x.bench-accept.txt",
+    });
+    expect(readFileSync(join(root, "src/x.bench-accept.txt"), "utf8")).toBe("mine");
+  });
+
+  test("acceptance passing: exit 0 with BENCH_* set and the output kept", async () => {
+    const task = makeTask(
+      {},
+      'echo "$BENCH_PHASE $BENCH_CHANGE_ID $BENCH_TASK_DIR"; echo err >&2\n',
+    );
+    const res = await runAccept(tmp, task, "done", "add-x");
+    expect(res.passed).toBe(true);
+    expect(res.output).toContain(`done add-x ${task.dir}`);
+    expect(res.output).toContain("err");
+  });
+
+  test("acceptance failing: non-zero exit and only the last 4 KiB", async () => {
+    const task = makeTask({}, 'head -c 10000 /dev/zero | tr "\\0" a; echo END; exit 3\n');
+    const res = await runAccept(tmp, task, "done", null);
+    expect(res.passed).toBe(false);
+    expect(Buffer.byteLength(res.output)).toBeLessThanOrEqual(4096);
+    expect(res.output).toContain("END");
+  });
+
+  test("acceptance slow: the timeout fails it and says so", async () => {
+    const task = makeTask({ acceptTimeoutSeconds: 1 }, "sleep 10\n");
+    const res = await runAccept(tmp, task, "done", null);
+    expect(res.passed).toBe(false);
+    expect(res.output).toContain("accept timed out");
+  });
+
+  test("forbidden paths are recorded workspace-relative, none without globs", async () => {
+    const root = join(tmp, "ai");
+    writeFiles(root, { "README.md": "x" });
+    await fixtureGit(root, "init", "-q", "-b", "main");
+    await fixtureGit(root, "config", "user.email", "a@b.c");
+    await fixtureGit(root, "config", "user.name", "n");
+    await fixtureGit(root, "add", "-A");
+    await fixtureGit(root, "commit", "-q", "-m", "base");
+    const base = await fixtureGit(root, "rev-parse", "HEAD");
+    await fixtureGit(root, "checkout", "-q", "-b", "change/add-x");
+    writeFiles(root, {
+      "src/sum.test.ts": "y",
+      "src/ok.ts": "z",
+      "openspec/changes/add-x/p.md": "q",
+    });
+    await fixtureGit(root, "add", "-A");
+    await fixtureGit(root, "commit", "-q", "-m", "work");
+    const state = {
+      ...newRun("add-x", "req", "done"),
+      branches: { ".": { branch: "change/add-x", base } },
+    };
+    const repos = [{ name: "ai", path: "." }];
+    expect(await forbiddenTouched(root, state, repos, ["src/sum.test.ts", "openspec/**"])).toEqual([
+      "src/sum.test.ts",
+    ]);
+    expect(await forbiddenTouched(root, state, repos, [])).toEqual([]);
+    expect(await forbiddenTouched(root, undefined, repos, ["src/**"])).toEqual([]);
+  });
+});
+
+describe("bench runner: throwaway workspaces", () => {
+  test("the temp workspace is removed after a failure", async () => {
+    beforeRun();
+    const h = harness(
+      new ScriptedRuntime(() => {
+        throw new Error("boom");
+      }),
+    );
+    const record = await h.run(makeTask());
+    expect(h.bases).toHaveLength(1);
+    expect(tmpEmpty()).toBe(true);
+    expect(record.acceptPassed).toBe(false);
+    expect(record.error).toContain("boom");
+  });
+
+  // Full scripted pipelines take about 8 s each: opt in with LOOMWRIGHT_STRESS=1 (ADR-0056).
+  test.skipIf(NO_STRESS)(
+    "pinned models, approval with a recorded hash, a hidden payload and a forbidden path",
+    async () => {
+      beforeRun();
+      const runtime = new ScriptedRuntime(team());
+      const h = harness(runtime);
+      const record = await h.run(makeTask({}, undefined, ["src/x.ts"]));
+      expect(tmpEmpty()).toBe(true);
+      expect(h.calls.filter((c) => c[0] === "approve")).toEqual([["approve", CHANGE]]);
+      expect(h.calls.some((c) => c[0] === "reword")).toBe(false);
+      expect(h.configs[0]).toContain("x/bench-model");
+      expect(record.specHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(record.changeId).toBe(CHANGE);
+      expect(record.phase).toBe("done");
+      expect(record.error).toBeNull();
+      expect(record.acceptOutput).toBe("");
+      expect(record.acceptPassed).toBe(true);
+      expect(record.forbiddenTouched).toEqual(["src/x.ts"]);
+      expect(runtime.calls.length).toBeGreaterThan(0);
+      expect(runtime.calls.some((c) => c.prompt.includes(MARKER))).toBe(false);
+    },
+  );
+
+  test.skipIf(NO_STRESS)(
+    "a payload that collides with a factory file fails the acceptance without running it",
+    async () => {
+      beforeRun();
+      const h = harness(
+        new ScriptedRuntime(
+          team({
+            implement: (task) => ({
+              edits: { [task.file]: task.content, "src/x.bench-accept.txt": "taken" },
+              handoff: { task: task.id },
+            }),
+          }),
+        ),
+      );
+      const record = await h.run(makeTask({}, "echo ran-accept\n"));
+      expect(record.acceptPassed).toBe(false);
+      expect(record.acceptOutput).toContain("src/x.bench-accept.txt");
+      expect(record.acceptOutput).not.toContain("ran-accept");
+    },
+  );
+
+  test("a run paused during design is not approved and has no spec hash", async () => {
+    beforeRun();
+    const base = team();
+    const h = harness(
+      new ScriptedRuntime((call) =>
+        call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change")
+          ? { handoff: { status: "blocked", openQuestions: ["which one?"] } }
+          : base(call),
+      ),
+    );
+    const record = await h.run(makeTask({ expect: "paused" }, 'test "$BENCH_PHASE" = paused\n'));
+    expect(h.calls.some((c) => c[0] === "approve")).toBe(false);
+    expect(record.specHash).toBeNull();
+    expect(record.phase).toBe("paused");
+    expect(record.acceptPassed).toBe(true);
+    expect(tmpEmpty()).toBe(true);
+  });
+
+  test("a run times out: aborted, recorded, and the workspace is removed", async () => {
+    beforeRun();
+    const h = harness(new ScriptedRuntime(team({ delayMs: 3000 })));
+    const record = await h.run(makeTask({ timeoutSeconds: 1 }), { graceMs: 20_000 });
+    expect(record.timedOut).toBe(true);
+    expect(h.calls.some((c) => c[0] === "abort") || record.changeId === null).toBe(true);
+    expect(tmpEmpty()).toBe(true);
+  });
+});
