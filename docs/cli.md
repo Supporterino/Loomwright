@@ -489,6 +489,28 @@ Runs each bench case (`slugify`, a new function; `paginate-fix`, a fix in existi
 
 It makes real model calls, so it prints an estimate first and asks for confirmation; `--yes` skips the question.
 
+```
+loomwright bench run [--suite <name>] [--task <id>[,<id>]] [--repeat <1-20>] [--max-cost <usd>] [--dir <path>] [--yes] [--json]
+```
+
+Runs the golden tasks of a suite (default `golden`, ten fixed changes) one by one, each in a throwaway workspace with the models pinned in `bench.config.jsonc`; your `factory.config.jsonc` is not read. The bench directory defaults to `packages/core/test/bench` in a Loomwright checkout, so outside one `--dir` is required. `--task` picks tasks of the suite and `--repeat` runs each that many times (default 1; use 3 to compare). Before it prints the estimate it checks the tools the tasks need (`bun`, `go`, `helm`, …), so a missing tool never costs a confirmation; then it asks, unless `--yes`. `--max-cost` refuses to start when the estimate is above the cap or a pinned model has no price, and stops starting runs once the spend reaches the cap; a run that is going is not killed. Results go to `docs/bench/<utc-date>-<suite>[-n].json` and `.md`, rewritten after every run (`"complete": false` and `"stoppedReason": "cost-cap"` when stopped at the cap). `--suite ponytail` is not accepted here; use `bench ponytail`.
+
+Exit codes: 0 done (failed tasks included), 1 stopped at the cost cap, 2 usage (unknown suite or task, `--repeat` out of range, `--suite ponytail`), 3 invalid bench config, 4 precondition (no bench directory, missing tool, no confirmation, estimate over the cap, or an unpriced model with a cap).
+
+```
+loomwright bench compare <runA> <runB> [--json]
+```
+
+Compares two results, each a file path or a stem in `docs/bench/` (`2026-12-11-golden`). It prints a table per task and an aggregate with A, B and the change of every metric, marks rows past the thresholds as `REGRESSION`, and warns when the models, the repeat count or the suite differ. Exit 0 means no regression, 1 a regression, 2 an unknown run or usage error.
+
+```
+loomwright bench list [--dir <path>] [--json]
+```
+
+Lists the suites (including `ponytail`), the golden tasks (id, fixture, difficulty, repos) and the results in `docs/bench/` with suite, date and whether they completed. Exit 4 when there is no bench directory.
+
+How to add a task, the payload `.txt` convention, how to read `compare` and what the cost cap does: `docs/bench/README.md`. ADR 0060 records why.
+
 ## Multi-repo operator guide
 
 The workflow around a change in a submodule workspace, and the config keys that make several repos work together. ADR 0057 records why each piece is built this way.

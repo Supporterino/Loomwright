@@ -304,6 +304,23 @@ describe("documentation", () => {
     );
   });
 
+  test("ADR-0060 records the bench eval harness, is indexed and the bench docs exist", () => {
+    const adr = read("docs/decisions/0060-bench-eval-harness.md");
+    expect(adr.startsWith("# 0060 — ")).toBe(true);
+    for (const s of ["## Context", "## Decision", "## Consequences"]) expect(adr).toContain(s);
+    for (const term of ["specQuality", "firstAttemptPass", "specHash", "auto-approv"])
+      expect(adr).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain("| [0060](0060-bench-eval-harness.md)");
+
+    const cli = read("docs/cli.md");
+    for (const term of ["bench run", "bench compare", "bench list", "--max-cost"])
+      expect(cli).toContain(term);
+    const bench = read("docs/bench/README.md");
+    expect(bench).toContain(".txt");
+    expect(bench).toContain("--repeat 3");
+  });
+
   test("ADR indexed: ADR-0057 records the multi-repo operator fixes", () => {
     const adr = read("docs/decisions/0057-multi-repo-operator-fixes.md");
     expect(adr.startsWith("# 0057 — ")).toBe(true);

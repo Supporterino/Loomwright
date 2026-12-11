@@ -63,3 +63,4 @@ Short ADRs for every choice the build prompt did not lock. Format: Context / Dec
 | [0057](0057-multi-repo-operator-fixes.md)       | Multi-repo operator fixes: artifact sync, attempt rebase, timeouts   |
 | [0058](0058-unit-tier-task-gate.md)             | Unit-tier task gate: measured fast tests per task, full suite once   |
 | [0059](0059-legacy-name-deprecation.md)         | Legacy name deprecation: warn in 1.6.1, remove in 2.0.0              |
+| [0060](0060-bench-eval-harness.md)              | Bench eval harness: golden tasks, metrics, compare thresholds        |
