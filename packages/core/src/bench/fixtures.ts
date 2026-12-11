@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { GateType } from "../config/schema.ts";
 import { exec, gitOk } from "../exec.ts";
+import { agentProcessEnv } from "../runtime/credentials.ts";
 
 /**
  * Fixtures for `loomwright bench`: file maps plus a builder that materialises one into a
@@ -276,7 +277,12 @@ async function seedRepo(
   await gitOk(["init", "-q", "-b", "main"], { cwd: dir });
   await configureRepo(dir);
   if (install !== undefined) {
-    const res = await exec(["sh", "-c", install], { cwd: dir, timeoutMs: INSTALL_TIMEOUT_MS });
+    const res = await exec(["sh", "-c", install], {
+      cwd: dir,
+      timeoutMs: INSTALL_TIMEOUT_MS,
+      env: agentProcessEnv(),
+      replaceEnv: true,
+    });
     if (res.code !== 0) {
       throw new Error(`bench install "${install}" failed in ${dir}: ${res.stderr.slice(-500)}`);
     }
