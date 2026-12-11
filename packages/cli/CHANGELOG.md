@@ -2,6 +2,26 @@
 
 All notable changes per release. `loomwright update` applies them to an installed workspace (see [docs/cli.md](docs/cli.md#update)).
 
+## 1.7.0
+
+### Minor Changes
+
+- 0347b8c: Add `loomwright bench run`, `bench compare` and `bench list`: a golden-task eval harness that runs ten fixed
+  changes in throwaway workspaces, records schema-versioned results with a cost estimate and cap, and flags
+  regressions between two runs. `bench ponytail` now runs on the same runner and its output is unchanged.
+
+### Patch Changes
+
+- 4c7015d: Run bench acceptance scripts without provider keys or forge tokens in their environment.
+- 8949337: Fix `bench` accept scripts leaking child processes after a timeout: the script now runs in its own process group and the whole group is killed.
+- e21307c: Sandbox bench acceptance scripts like the gates and refuse payload targets behind symlinks out of the workspace.
+- cc6750a: Fix `bench compare` reporting false regressions when the two runs cover different tasks: the aggregate rows now cover the shared tasks only.
+- 64de533: Fix `bench run --max-cost` letting an unpriced model through: every pinned model (all roles, including `contractReviewer`, and per-repo overrides) must now have a price, else the run exits 4.
+- 94578f7: Fix the bench runner aborting a run at once when no timeout is set.
+- c4b42c7: `bench run` now stops on Ctrl-C/SIGTERM instead of starting the next paid run; the result stays `complete: false` with `stoppedReason: "interrupted"`.
+- 5a7de07: `bench run` now stops (`stoppedReason: "interrupted"`) when a timed-out run is still active after the abort, and its temp workspace is removed only after that run has ended.
+- a8dd5de: Fix piped CLI output being cut off on macOS when the reader is slower than the CLI (for example `loomwright events <id> | less`): the CLI now waits for every stream to drain before it exits.
+
 ## 1.6.1
 
 ### Patch Changes
