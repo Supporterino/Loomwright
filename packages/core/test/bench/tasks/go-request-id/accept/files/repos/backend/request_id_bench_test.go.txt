@@ -1,0 +1,57 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"testing"
+)
+
+func TestBenchRequestIDEchoesIncomingHeader(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Request-ID", "abc-123")
+	requestID(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, req)
+	if got := rec.Header().Get("X-Request-ID"); got != "abc-123" {
+		t.Fatalf("X-Request-ID %q, want abc-123", got)
+	}
+}
+
+func TestBenchRequestIDGeneratesHexID(t *testing.T) {
+	rec := httptest.NewRecorder()
+	requestID(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if got := rec.Header().Get("X-Request-ID"); !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(got) {
+		t.Fatalf("X-Request-ID %q, want 32 lowercase hex chars", got)
+	}
+}
+
+func TestBenchRequestIDIsUniquePerRequest(t *testing.T) {
+	h := requestID(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	a, b := httptest.NewRecorder(), httptest.NewRecorder()
+	h.ServeHTTP(a, httptest.NewRequest(http.MethodGet, "/", nil))
+	h.ServeHTTP(b, httptest.NewRequest(http.MethodGet, "/", nil))
+	if a.Header().Get("X-Request-ID") == b.Header().Get("X-Request-ID") {
+		t.Fatalf("two requests got the same id %q", a.Header().Get("X-Request-ID"))
+	}
+}
+
+func TestBenchRequestIDCallsNext(t *testing.T) {
+	called := false
+	rec := httptest.NewRecorder()
+	requestID(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusTeapot)
+	})).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !called || rec.Code != http.StatusTeapot {
+		t.Fatalf("next called=%v code=%d, want true and 418", called, rec.Code)
+	}
+}
+
+func TestBenchRequestIDKeepsHealthWorking(t *testing.T) {
+	rec := httptest.NewRecorder()
+	requestID(http.HandlerFunc(health)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", rec.Code)
+	}
+}

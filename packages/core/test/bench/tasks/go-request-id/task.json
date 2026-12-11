@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "go-request-id",
+  "fixture": "ai-submodules",
+  "request": "Add `func requestID(next http.Handler) http.Handler` in repos/backend/middleware.go. It sets the `X-Request-ID` response header to the incoming `X-Request-ID` request header when present, otherwise to a new random 32-character lowercase hex id, then calls next. Wire it in repos/backend/main.go by wrapping the mux. Name the function exactly `requestID`. Do not change the OpenAPI contract.",
+  "difficulty": "medium",
+  "repos": ["backend"],
+  "expectedTasks": 2,
+  "timeoutSeconds": 1200,
+  "expect": "done",
+  "requires": ["go"]
+}
