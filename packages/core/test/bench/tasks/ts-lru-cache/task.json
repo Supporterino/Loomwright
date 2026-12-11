@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "ts-lru-cache",
+  "fixture": "single-ts",
+  "request": "Add a generic LruCache<K, V> class in src/lru.ts and export it from src/index.ts. The API is exactly: `constructor(capacity: number)` throws a RangeError when capacity is below 1; `get(key: K): V | undefined` returns the value and marks the key as most recently used; `set(key: K, value: V): void` stores the value, marks the key as most recently used and evicts the least recently used entry when the cache grows past capacity; `has(key: K): boolean` tells whether the key is cached without changing its recency; a `size` getter returns the number of entries. Setting an existing key overwrites its value and does not grow the cache. Add tests for it next to the code.",
+  "difficulty": "medium",
+  "repos": ["app"],
+  "expectedTasks": 2,
+  "timeoutSeconds": 1800,
+  "expect": "done",
+  "requires": ["bun"],
+  "acceptTimeoutSeconds": 300
+}
