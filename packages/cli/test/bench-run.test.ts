@@ -435,6 +435,19 @@ describe("bench run: throwaway workspaces", () => {
     expect(res.out.at(-1)).toMatch(/^wrote docs\/bench\/.*-golden\.md$/);
   });
 
+  test("the result name is taken before the first run starts, so overlapping runs do not share it", async () => {
+    let seenAtStart: string[] | undefined;
+    const script: Script = (call) => {
+      seenAtStart ??= resultFiles();
+      return failFast(call);
+    };
+    await benchRun(new ScriptedRuntime(script), ["--dir", makeBench(), "--task", TASK, "--yes"]);
+    expect(seenAtStart?.sort()).toEqual([
+      `${new Date().toISOString().slice(0, 10)}-golden.json`,
+      `${new Date().toISOString().slice(0, 10)}-golden.md`,
+    ]);
+  });
+
   test("spend reaches the cap: the next run does not start and the exit code is 1", async () => {
     const res = await benchRun(costing(new ScriptedRuntime(failFast), 6), [
       "--dir",
