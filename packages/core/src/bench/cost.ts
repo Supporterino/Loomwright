@@ -79,8 +79,8 @@ export function formatEstimate(e: CostEstimate): string[] {
     const cost = r.usd === null ? "unpriced" : `$${r.usd.toFixed(2)}`;
     lines.push(`  ${r.role} ${r.model}: ~${formatTokens(r.tokens)} tokens, ${cost}`);
   }
-  if (e.unpriced.length > 0) {
-    lines.push(`unpriced models (not in the total): ${e.unpriced.join(", ")}`);
+  if (e.unpricedPinned.length > 0) {
+    lines.push(`unpriced models (not in the total): ${e.unpricedPinned.join(", ")}`);
   }
   return lines;
 }

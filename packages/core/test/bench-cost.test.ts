@@ -104,6 +104,10 @@ describe("estimateCost", () => {
     const e = estimateCost(cfg, [{ expectedTasks: 1 }], 1);
     expect(e.unpriced).toEqual([]);
     expect(e.unpricedPinned).toEqual(["p/c", "p/repo"]);
+    // scenario: an unpriced model is named
+    expect(formatEstimate(e).join("\n")).toContain(
+      "unpriced models (not in the total): p/c, p/repo",
+    );
   });
 
   test("unpricedPinned is empty when every pinned model is priced", () => {
