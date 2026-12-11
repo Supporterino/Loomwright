@@ -138,10 +138,22 @@ describe("completion candidates", () => {
       "change,day",
     ]);
     expect(await values(["bench", ""], fx.root)).toEqual(
-      expect.arrayContaining(["ponytail", "run", "--runs", "--case", "--levels", "--suite"]),
+      expect.arrayContaining([
+        "ponytail",
+        "run",
+        "compare",
+        "list",
+        "--runs",
+        "--case",
+        "--levels",
+        "--suite",
+      ]),
     );
     expect(await values(["bench", "run", "--"], fx.root)).toEqual(
       expect.arrayContaining(["--suite", "--task", "--repeat", "--max-cost", "--dir"]),
+    );
+    expect(await values(["bench", "list", "--"], fx.root)).toEqual(
+      expect.arrayContaining(["--dir", "--json"]),
     );
     expect(await values(["bench", "ponytail", "--"], fx.root)).toContain("--runs");
     expect(await values(["bench", "--levels", "l"], fx.root)).toEqual(["lite"]);
