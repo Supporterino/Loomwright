@@ -463,6 +463,30 @@ describe("bench run: throwaway workspaces", () => {
     expect(tempWorkspaces()).toEqual([]);
   });
 
+  test("SIGINT during a run stops the bench: no further run starts and it stays incomplete", async () => {
+    const interrupting: Script = (call) => {
+      if (call.agent === "orchestrator") return team()(call);
+      process.emit("SIGINT");
+      throw new Error("boom");
+    };
+    const before = process.listenerCount("SIGINT");
+    const res = await benchRun(new ScriptedRuntime(interrupting), [
+      "--dir",
+      makeBench(),
+      "--repeat",
+      "3",
+      "--yes",
+    ]);
+    expect(res.code).toBe(ExitCode.Failure);
+    const doc = readDoc();
+    expect(doc.complete).toBe(false);
+    expect(doc.stoppedReason).toBe("interrupted");
+    expect(doc.finishedAt).not.toBeNull();
+    expect(doc.tasks[0]?.runs.map((r) => r.repeat)).toEqual([1]);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+    expect(tempWorkspaces()).toEqual([]);
+  });
+
   test.skipIf(NO_STRESS)(
     "a full scripted run passes the acceptance check and leaves the workspace untouched",
     async () => {

@@ -134,7 +134,7 @@ export async function runBenchRun(
   const stem = resultStem(dir, utcDate(), suite);
   const startedAt = new Date().toISOString();
   const recorded: RunRecord[][] = tasks.map(() => []);
-  let stoppedReason: "cost-cap" | null = null;
+  let stoppedReason: "cost-cap" | "interrupted" | null = null;
 
   const snapshot = (finishedAt: string | null): ResultDocument => {
     const results = tasks.flatMap((task, i): TaskResult[] => {
@@ -167,20 +167,37 @@ export async function runBenchRun(
     };
   };
 
+  // The nested run's own SIGINT handler only pauses that run; this flag stops the whole bench.
+  let stopRequested = false;
+  const onSignal = (): void => {
+    stopRequested = true;
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+
   let spent = 0;
-  planning: for (const [i, task] of tasks.entries()) {
-    for (let n = 1; n <= repeat; n++) {
-      if (maxCost !== undefined && spent >= maxCost) {
-        stoppedReason = "cost-cap";
-        break planning;
+  try {
+    planning: for (const [i, task] of tasks.entries()) {
+      for (let n = 1; n <= repeat; n++) {
+        if (stopRequested) {
+          stoppedReason = "interrupted";
+          break planning;
+        }
+        if (maxCost !== undefined && spent >= maxCost) {
+          stoppedReason = "cost-cap";
+          break planning;
+        }
+        io.out(`▶ ${task.id} run ${n}/${repeat}`);
+        const record = await runGoldenTask({ task, repeat: n, config, cli, io });
+        recorded[i]?.push(record);
+        spent += record.costUsd;
+        // Saved after every run: an interrupted bench keeps what it paid for.
+        writeResult(dir, stem, snapshot(null));
       }
-      io.out(`▶ ${task.id} run ${n}/${repeat}`);
-      const record = await runGoldenTask({ task, repeat: n, config, cli, io });
-      recorded[i]?.push(record);
-      spent += record.costUsd;
-      // Saved after every run: an interrupted bench keeps what it paid for.
-      writeResult(dir, stem, snapshot(null));
     }
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
   }
   const final = snapshot(new Date().toISOString());
   writeResult(dir, stem, final);
