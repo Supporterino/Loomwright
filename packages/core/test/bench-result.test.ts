@@ -181,7 +181,7 @@ describe("aggregation", () => {
 });
 
 describe("markdown summary", () => {
-  test("a table with a row per task and an aggregate row", () => {
+  test("scenario: a summary row per task (a table with a row per task and an aggregate row)", () => {
     const md = resultMarkdown(
       doc([task("ts-paginate-fix", [run()]), task("go-health-method", [run()])]),
     );

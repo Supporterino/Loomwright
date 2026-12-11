@@ -187,13 +187,13 @@ describe("bench run: selection and options", () => {
     expect(res.err.join("\n")).toContain("golden");
   });
 
-  test("the ponytail suite points at `bench ponytail`", async () => {
+  test("scenario: the ponytail suite is redirected (points at `bench ponytail`)", async () => {
     const res = await benchRun(idle(), ["--dir", makeBench(), "--suite", "ponytail", "--yes"]);
     expect(res.code).toBe(ExitCode.Usage);
     expect(res.err.join("\n")).toContain("loomwright bench ponytail");
   });
 
-  test("--repeat outside 1–20 or not an integer is a usage error and nothing starts", async () => {
+  test("scenario: an out-of-range repeat is rejected (--repeat outside 1–20 or not an integer is a usage error and nothing starts)", async () => {
     const dir = makeBench();
     for (const repeat of ["0", "21", "-1", "1.5", "abc", ""]) {
       const res = await benchRun(idle(), ["--dir", dir, "--repeat", repeat, "--yes"]);
@@ -286,7 +286,7 @@ describe("bench run: bench config", () => {
 });
 
 describe("bench run: preflight, estimate and confirmation", () => {
-  test("a missing tool exits 4 naming the tool and task, with no estimate", async () => {
+  test("scenario: helm is missing (a missing tool exits 4 naming the tool and task, with no estimate)", async () => {
     const res = await benchRun(idle(), [
       "--dir",
       makeBench({ requires: ["definitely-not-a-tool-xyz"] }),
