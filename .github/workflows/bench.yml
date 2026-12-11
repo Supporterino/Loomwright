@@ -44,6 +44,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install opencode
         run: npm install --global @opencode/cli@2.2.0
+      # init runs `openspec init` in every throwaway workspace.
+      - name: Install openspec
+        run: npm install --global @fission-ai/openspec@2.2.0
       # init requires graphify even with --no-graph, so throwaway workspaces need it.
       - uses: astral-sh/setup-uv@v7
       - name: Install graphify
