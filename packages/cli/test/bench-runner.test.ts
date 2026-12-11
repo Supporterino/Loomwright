@@ -269,6 +269,27 @@ describe("bench runner: timeouts", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test("a timeout during intake aborts the run's signal before the grace wait", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bench-intake-timeout-"));
+    try {
+      const controller = new AbortController();
+      const io: Io = { out: () => {}, err: () => {}, cwd: root, signal: controller.signal };
+      const ws = { root, io, abort: () => controller.abort() } as unknown as PreparedWorkspace;
+      // Intake never creates a change, so only the signal can stop it.
+      const cli: Cli = (_argv, runIo) =>
+        new Promise((resolve) => {
+          runIo.signal?.addEventListener("abort", () => resolve(1));
+        });
+      const outcome = await driveChange(ws, { request: "x", cli, timeoutMs: 20, graceMs: 2000 });
+      expect(outcome.timedOut).toBe(true);
+      expect(outcome.changeId).toBeNull();
+      expect(controller.signal.aborted).toBe(true);
+      expect(outcome.wallTimeSeconds).toBeLessThan(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("bench runner: throwaway workspaces", () => {
