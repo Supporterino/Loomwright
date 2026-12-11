@@ -147,6 +147,16 @@ describe("aggregation", () => {
     expect(s.diffLines).toBe(15);
   });
 
+  test("forbidden touches use the maximum", () => {
+    const s = summarizeTask([
+      run(),
+      run({ repeat: 2, forbiddenTouched: ["x"] }),
+      run({ repeat: 3 }),
+    ]);
+    expect(s.forbiddenTouches).toBe(1);
+    expect(summarizeTask([]).forbiddenTouches).toBe(0);
+  });
+
   test("median of an even count is the mean of the middle two, and empty is 0", () => {
     expect(median([4, 1, 3, 2])).toBe(2.5);
     expect(median([])).toBe(0);
