@@ -114,7 +114,7 @@ export const ResultDocument = z.strictObject({
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
   complete: z.boolean(),
-  stoppedReason: z.literal("cost-cap").nullable(),
+  stoppedReason: z.enum(["cost-cap", "interrupted"]).nullable(),
   environment: Environment,
   tasks: z.array(TaskResult),
   aggregate: Aggregate,
@@ -254,6 +254,7 @@ export function resultMarkdown(doc: ResultDocument): string {
     `Models: ${models || "none"} · repeat ${env.repeat} · bench config ${env.benchConfigHash.slice(0, 12)}`,
   ];
   if (doc.stoppedReason === "cost-cap") lines.push("Incomplete: stopped at the cost cap.");
+  else if (doc.stoppedReason === "interrupted") lines.push("Incomplete: interrupted.");
   else if (!doc.complete) lines.push("Incomplete.");
   lines.push(
     "",
