@@ -1,21 +1,12 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { setJsonc } from "../config/jsonc.ts";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { FactoryConfig } from "../config/schema.ts";
 import { git, gitOk } from "../exec.ts";
 import type { Handoff } from "../handoff/schema.ts";
 import type { Io } from "../io.ts";
 import { loadRun } from "../state/run.ts";
 import { summarizeUsage, totalTokens } from "../usage/usage.ts";
+import { driveChange, prepareWorkspace } from "./runner.ts";
 
 /**
  * `loomwright bench ponytail` (§12, "proof, not trust"): runs the same fixture change with
@@ -210,54 +201,42 @@ export interface BenchOptions {
   readonly onRun?: (partial: readonly BenchResult[]) => void;
 }
 
+const NO_TIMEOUT_MS = 2_000_000_000;
+
 async function oneRun(
   opts: BenchOptions,
   bench: BenchCase,
   v: BenchVariant,
   run: number,
 ): Promise<RunMetrics> {
-  const variant = v.name;
-  const base = mkdtempSync(join(tmpdir(), `loomwright-bench-${variant}-`));
-  const root = join(base, "app");
+  const ws = await prepareWorkspace({
+    fixture: {
+      name: bench.id,
+      layout: "single",
+      // The single repo is named after its directory ("app").
+      repos: [{ name: "app", path: ".", files: bench.files, gates: BENCH_GATES }],
+    },
+    models: opts.config.models,
+    overlay: [
+      { path: ["addons", "ponytail", "enabled"], value: v.enabled },
+      ...(v.level === undefined ? [] : [{ path: ["addons", "ponytail", "level"], value: v.level }]),
+    ],
+    label: `${v.name} #${run}`,
+    cli: opts.cli,
+    io: opts.io,
+    install: false,
+  });
   try {
-    for (const [rel, content] of Object.entries(bench.files)) {
-      mkdirSync(dirname(join(root, rel)), { recursive: true });
-      writeFileSync(join(root, rel), content);
-    }
-    for (const args of [
-      ["init", "-q", "-b", "main"],
-      ["add", "-A"],
-      ["commit", "-q", "-m", "chore: bench fixture"],
-    ]) {
-      await gitOk(args, { cwd: root });
-    }
-    const quiet: Io = {
-      ...opts.io,
-      cwd: root,
-      out: () => {},
-      err: (t) => opts.io.err(`  [${variant} #${run}] ${t}`),
-    };
-    await opts.cli(["init", "--no-graph"], quiet);
-    const file = join(root, "factory.config.jsonc");
-    let text = readFileSync(file, "utf8");
-    text = setJsonc(text, ["models"], opts.config.models);
-    text = setJsonc(text, ["addons", "ponytail", "enabled"], v.enabled);
-    if (v.level !== undefined) text = setJsonc(text, ["addons", "ponytail", "level"], v.level);
-    // The single repo is named after its directory ("app").
-    text = setJsonc(text, ["gates", "overrides"], { app: BENCH_GATES });
-    writeFileSync(file, text);
-    await opts.cli(["init", "--no-graph"], quiet);
-    await gitOk(["add", "-A"], { cwd: root });
-    await git(["commit", "-q", "-m", "chore: bench config"], { cwd: root });
-    await opts.cli(["run", bench.request], quiet);
-    const id = readdirSync(join(root, ".factory", "runs"))
-      .find((f) => f.endsWith(".json"))
-      ?.replace(/\.json$/, "");
-    if (id === undefined) throw new Error("bench: the run did not create a change");
-    await opts.cli(["approve", id], quiet);
-    return await collect(root, id, variant, run);
+    // shortcut: ~23 days stands in for "no timeout"; driveChange's infinite default reaches setTimeout(Infinity), which fires after 1 ms and aborts the run. Drop it once runner.ts clamps its timers.
+    const { changeId } = await driveChange(ws, {
+      request: bench.request,
+      cli: opts.cli,
+      timeoutMs: NO_TIMEOUT_MS,
+    });
+    if (changeId === null) throw new Error("bench: the run did not create a change");
+    return await collect(ws.root, changeId, v.name, run);
   } finally {
-    rmSync(base, { recursive: true, force: true });
+    ws.cleanup();
   }
 }
 
