@@ -300,9 +300,56 @@ describe("bench runner: timeouts", () => {
       expect(outcome.changeId).toBeNull();
       expect(controller.signal.aborted).toBe(true);
       expect(outcome.wallTimeSeconds).toBeLessThan(1);
+      expect(outcome.stillActive).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("a run that ignores the abort is reported as still active after the grace wait", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bench-active-"));
+    try {
+      const io: Io = { out: () => {}, err: () => {}, cwd: root };
+      const ws = { root, io } as unknown as PreparedWorkspace;
+      const cli: Cli = () => new Promise<number>(() => {});
+      const outcome = await driveChange(ws, { request: "x", cli, timeoutMs: 10, graceMs: 20 });
+      expect(outcome.timedOut).toBe(true);
+      expect(outcome.stillActive).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a still-active run skips the payload and the acceptance check", async () => {
+    beforeRun();
+    const errs: string[] = [];
+    const cli: Cli = (argv, io) =>
+      argv[0] === "run" ? new Promise<number>(() => {}) : runCli(argv, io);
+    const io: Io = {
+      cwd: tmp,
+      out: () => {},
+      err: (t) => errs.push(t),
+      runtime: () => new ScriptedRuntime(team()),
+    };
+    let base = "";
+    const record = await runGoldenTask({
+      task: makeTask({ timeoutSeconds: 1 }, "echo ran-accept\n"),
+      repeat: 1,
+      config,
+      cli,
+      io,
+      install: false,
+      tmpRoot: join(tmp, "tmp"),
+      graceMs: 20,
+      onWorkspace: (b) => {
+        base = b;
+      },
+    });
+    expect(base).not.toBe("");
+    expect(record.timedOut).toBe(true);
+    expect(record.acceptPassed).toBe(false);
+    expect(record.acceptOutput).toContain("run still active after abort");
+    expect(record.acceptOutput).not.toContain("ran-accept");
   });
 });
 

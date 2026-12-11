@@ -188,6 +188,8 @@ export interface DriveOutcome {
   readonly specHash: string | null;
   readonly approved: boolean;
   readonly timedOut: boolean;
+  /** True when the aborted run had not stopped after the grace wait. */
+  readonly stillActive: boolean;
   readonly error: string | null;
   readonly wallTimeSeconds: number;
 }
@@ -205,6 +207,7 @@ export async function driveChange(
   let hash: string | null = null;
   let approved = false;
   let timedOut = false;
+  let stillActive = false;
   let error: string | null = null;
   let phase = "unknown";
   let inflight: Promise<unknown> = Promise.resolve();
@@ -250,7 +253,7 @@ export async function driveChange(
     ws.abort?.();
     try {
       if (changeId !== null) await opts.cli(["abort", changeId], io);
-      await race(inflight, opts.graceMs ?? DEFAULT_GRACE_MS);
+      stillActive = (await race(inflight, opts.graceMs ?? DEFAULT_GRACE_MS)).timedOut;
     } catch (err: unknown) {
       error ??= messageOf(err);
     }
@@ -263,6 +266,7 @@ export async function driveChange(
     specHash: hash,
     approved,
     timedOut,
+    stillActive,
     error,
     wallTimeSeconds: (ended - started) / 1000,
   };
@@ -415,18 +419,25 @@ export async function runGoldenTask(opts: GoldenRunOptions): Promise<RunRecord> 
     changeId = outcome.changeId;
     const repos = workspaceRepos(root);
     const notes: string[] = [];
-    if (changeId !== null) {
-      try {
-        await checkoutChangeBranches(root, changeId, repos);
-      } catch (err: unknown) {
-        notes.push(`checkout failed: ${messageOf(err)}`);
+    // A run that outlived the abort still writes to the workspace: touching git or exposing the
+    // payload now would race it, so only the read-only forbidden-path check runs.
+    let accept: { passed: boolean; output: string };
+    if (outcome.stillActive) {
+      accept = { passed: false, output: "run still active after abort" };
+    } else {
+      if (changeId !== null) {
+        try {
+          await checkoutChangeBranches(root, changeId, repos);
+        } catch (err: unknown) {
+          notes.push(`checkout failed: ${messageOf(err)}`);
+        }
       }
+      const { collision } = copyPayload(root, task.payload);
+      accept =
+        collision === null
+          ? await runAccept(root, task, outcome.phase, changeId)
+          : { passed: false, output: `payload collides with an existing file: ${collision}` };
     }
-    const { collision } = copyPayload(root, task.payload);
-    const accept =
-      collision === null
-        ? await runAccept(root, task, outcome.phase, changeId)
-        : { passed: false, output: `payload collides with an existing file: ${collision}` };
     const state = safeLoadRun(root, changeId);
     return await collectRunRecord({
       root,
