@@ -127,8 +127,10 @@ type Raced<T> = { readonly timedOut: false; readonly value: T } | { readonly tim
 /** Resolves with the promise, or with `timedOut` once `ms` passed; the promise keeps running. */
 async function race<T>(promise: Promise<T>, ms: number): Promise<Raced<T>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // No timer for an infinite limit; setTimeout would fire after 1 ms. 2^31-1 is the largest delay.
   const deadline = new Promise<{ timedOut: true }>((resolve) => {
-    timer = setTimeout(() => resolve({ timedOut: true }), Math.max(0, ms));
+    if (!Number.isFinite(ms)) return;
+    timer = setTimeout(() => resolve({ timedOut: true }), Math.min(Math.max(0, ms), 2 ** 31 - 1));
   });
   try {
     return await Promise.race([
