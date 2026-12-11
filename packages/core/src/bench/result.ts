@@ -154,7 +154,7 @@ export function summarizeTask(runs: readonly RunRecord[]): TaskSummary {
     retries: med((r) => r.retries),
     fixRounds: med((r) => r.fixRounds),
     diffLines: med((r) => r.diff.linesAdded + r.diff.linesDeleted),
-    forbiddenTouches: med((r) => r.forbiddenTouched.length),
+    forbiddenTouches: Math.max(0, ...runs.map((r) => r.forbiddenTouched.length)),
   };
 }
 
