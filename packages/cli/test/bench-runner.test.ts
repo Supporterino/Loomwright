@@ -2,11 +2,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
-import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
-import { fixtureGit, writeFiles } from "../../../test/fixtures/workspaces.ts";
-import { runCli } from "../../cli/src/main.ts";
-import { BenchConfig } from "../src/bench/config.ts";
+import { BenchConfig } from "@loomwright/core/bench/config";
 import {
   type Cli,
   copyPayload,
@@ -16,11 +12,15 @@ import {
   runAccept,
   runGoldenTask,
   specHash,
-} from "../src/bench/runner.ts";
-import { type GoldenTask, loadTask } from "../src/bench/tasks.ts";
-import type { Io } from "../src/io.ts";
-import { readFactoryEnv } from "../src/legacy-names.ts";
-import { newRun } from "../src/state/run.ts";
+} from "@loomwright/core/bench/runner";
+import { type GoldenTask, loadTask } from "@loomwright/core/bench/tasks";
+import type { Io } from "@loomwright/core/io";
+import { readFactoryEnv } from "@loomwright/core/legacy-names";
+import { newRun } from "@loomwright/core/state/run";
+import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
+import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import { fixtureGit, writeFiles } from "../../../test/fixtures/workspaces.ts";
+import { runCli } from "../src/main.ts";
 
 // Real git and OpenSpec back the pipeline tests; several seconds each.
 setDefaultTimeout(60_000);
@@ -358,6 +358,62 @@ describe("bench runner: throwaway workspaces", () => {
     },
   );
 
+  // The tests below reach approval with a real design phase, then fail the implementer: the
+  // same observable behaviour as the stress runs above, in a few seconds instead of eight.
+  const failAfterApproval =
+    (inner: Script): Script =>
+    (call) => {
+      if (call.agent.startsWith("implementer")) throw new Error("boom");
+      return inner(call);
+    };
+
+  test("scenario: the spec is approved and hashed (implementer fails afterwards)", async () => {
+    beforeRun();
+    const h = harness(new ScriptedRuntime(failAfterApproval(team())));
+    const record = await h.run(makeTask());
+    expect(h.calls.filter((c) => c[0] === "approve")).toEqual([["approve", CHANGE]]);
+    expect(h.calls.some((c) => c[0] === "reword")).toBe(false);
+    expect(h.configs[0]).toContain("x/bench-model");
+    expect(record.specHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(record.changeId).toBe(CHANGE);
+    expect(tmpEmpty()).toBe(true);
+  });
+
+  test("scenario: the factory never sees the payload (implementer fails afterwards)", async () => {
+    beforeRun();
+    const script = failAfterApproval(team());
+    const present: boolean[] = [];
+    const runtime = new ScriptedRuntime((call) => {
+      // The payload would land at src/x.bench-accept.txt; it must not exist during the run.
+      present.push(existsSync(join(call.spec.context.workspace, "src/x.bench-accept.txt")));
+      return script(call);
+    });
+    const h = harness(runtime);
+    const record = await h.run(makeTask({}, "grep -q BENCH-MARKER-7f3a src/x.bench-accept.txt\n"));
+    expect(runtime.calls.length).toBeGreaterThan(1);
+    expect(present.length).toBe(runtime.calls.length);
+    expect(present).not.toContain(true);
+    expect(runtime.calls.some((c) => c.prompt.includes(MARKER))).toBe(false);
+    // It is copied only for the acceptance check, which then finds it.
+    expect(record.acceptPassed).toBe(true);
+  });
+
+  test("scenario: a payload collides with a factory file (fixture file)", async () => {
+    beforeRun();
+    const base = makeTask({}, "echo ran-accept\n");
+    // package.json is part of the single-ts fixture, so the payload target already exists.
+    writeFiles(base.dir, { "accept/files/package.json.txt": "taken" });
+    const h = harness(
+      new ScriptedRuntime(() => {
+        throw new Error("boom");
+      }),
+    );
+    const record = await h.run(loadTask(base.dir));
+    expect(record.acceptPassed).toBe(false);
+    expect(record.acceptOutput).toContain("package.json");
+    expect(record.acceptOutput).not.toContain("ran-accept");
+  });
+
   test("a run paused during design is not approved and has no spec hash", async () => {
     beforeRun();
     const base = team();
@@ -378,7 +434,14 @@ describe("bench runner: throwaway workspaces", () => {
 
   test("a run times out: aborted, recorded, and the workspace is removed", async () => {
     beforeRun();
-    const h = harness(new ScriptedRuntime(team({ delayMs: 3000 })));
+    // One session (the intake) outlasts the 1 s timeout, so the deadline passes mid-step. A
+    // slow implementer instead would race the design phase against the deadline.
+    const base = team();
+    const h = harness(
+      new ScriptedRuntime(async (call) =>
+        call.agent === "orchestrator" ? { ...(await base(call)), delayMs: 3000 } : base(call),
+      ),
+    );
     const record = await h.run(makeTask({ timeoutSeconds: 1 }), { graceMs: 20_000 });
     expect(record.timedOut).toBe(true);
     expect(h.calls.some((c) => c[0] === "abort") || record.changeId === null).toBe(true);

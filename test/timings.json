@@ -87,7 +87,7 @@
     "packages/core/test/opencode-reconnect.test.ts": 2605,
     "test/plugin.test.ts": 2588,
     "packages/core/test/gates-extra.test.ts": 2505,
-    "test/test-unit-tier.test.ts": 2205,
+    "test/test-unit-tier.test.ts": 268,
     "test/suite-layout.test.ts": 2021,
     "packages/tui/test/accessibility.test.ts": 2015,
     "packages/tui/test/frames.test.ts": 1937,

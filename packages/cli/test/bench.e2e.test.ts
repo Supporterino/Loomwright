@@ -6,9 +6,8 @@ import { ResultDocument } from "@loomwright/core/bench/result";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { readFactoryEnv } from "@loomwright/core/legacy-names";
 import { FACTORY_VERSION } from "@loomwright/core/version";
-import { SINGLE } from "../../../scripts/e2e-plans.ts";
 import { type StubServer, startStubModel } from "../../../test/fixtures/stub-model.ts";
-import { stubTeam } from "../../../test/fixtures/stub-team.ts";
+import { stubTeam, type TeamPlan } from "../../../test/fixtures/stub-team.ts";
 import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
 import { runCli } from "../src/main.ts";
 
@@ -20,6 +19,25 @@ import { runCli } from "../src/main.ts";
  */
 const REAL_OPENCODE = Bun.which("opencode") ?? join(homedir(), ".opencode/bin/opencode");
 const enabled = readFactoryEnv(process.env, "E2E") === "1" && existsSync(REAL_OPENCODE);
+
+const CHANGE = "add-helper";
+/** The stub model's plan: one task in the single-repo fixture. Outcome is not asserted. */
+const TEAM: TeamPlan = {
+  changeId: CHANGE,
+  summary: "Add a helper",
+  repos: ["app"],
+  spec: {
+    [`openspec/changes/${CHANGE}/proposal.md`]:
+      "## Why\nA caller needs the helper.\n\n## What Changes\n- Add `double(n)`\n\n## Impact\n- Repo `app` only\n",
+    [`openspec/changes/${CHANGE}/design.md`]:
+      "## Context\nOne small pure function.\n\n## Decisions\n- One file.\n",
+    [`openspec/changes/${CHANGE}/specs/helper/spec.md`]:
+      "## ADDED Requirements\n\n### Requirement: Double\nThe package SHALL export `double(n)`.\n\n#### Scenario: Double a number\n- **WHEN** `double(2)` is called\n- **THEN** it returns `4`\n",
+    [`openspec/changes/${CHANGE}/tasks.md`]:
+      "## 1. app\n\n- [ ] 1.1 Add the double helper\n  - repo: app\n  - deps: none\n  - touches: src/double.ts\n",
+  },
+  tasks: { "1.1": { "src/double.ts": "export const double = (n: number): number => n * 2;\n" } },
+};
 
 const TASK = "ts-paginate-fix";
 const MODEL = "stub/claude-stub";
@@ -42,7 +60,7 @@ describe.skipIf(!enabled)("bench run against real opencode and the stub model", 
 
   beforeAll(async () => {
     for (const key of ENV_KEYS) saved.set(key, process.env[key]);
-    stub = startStubModel(stubTeam(SINGLE.team));
+    stub = startStubModel(stubTeam(TEAM));
     fx = await createSingleRepoFixture();
 
     const home = join(fx.base, "home");

@@ -471,6 +471,23 @@ describe("bench run: throwaway workspaces", () => {
     },
   );
 
+  test("scenario: a run times out and the command goes on to the next run (slow intake)", async () => {
+    // The intake outlasts the 1 s timeout; the later sessions fail at once.
+    const res = await benchRun(
+      new ScriptedRuntime(async (call) =>
+        call.agent === "orchestrator"
+          ? { ...(await failFast(call)), delayMs: 3000 }
+          : await failFast(call),
+      ),
+      ["--dir", makeBench({ timeoutSeconds: 1 }), "--repeat", "2", "--yes"],
+    );
+    expect(res.code).toBe(ExitCode.Ok);
+    const runs = readDoc().tasks[0]?.runs ?? [];
+    expect(runs.map((r) => r.repeat)).toEqual([1, 2]);
+    expect(runs.every((r) => r.timedOut)).toBe(true);
+    expect(tempWorkspaces()).toEqual([]);
+  });
+
   test.skipIf(NO_STRESS)("a run times out: the command goes on to the next run", async () => {
     const res = await benchRun(new ScriptedRuntime(team({ delayMs: 3000 })), [
       "--dir",
