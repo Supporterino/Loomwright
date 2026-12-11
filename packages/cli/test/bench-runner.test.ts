@@ -323,8 +323,13 @@ describe("bench runner: timeouts", () => {
   test("a still-active run skips the payload and the acceptance check", async () => {
     beforeRun();
     const errs: string[] = [];
+    let release: (code: number) => void = () => {};
     const cli: Cli = (argv, io) =>
-      argv[0] === "run" ? new Promise<number>(() => {}) : runCli(argv, io);
+      argv[0] === "run"
+        ? new Promise<number>((resolve) => {
+            release = resolve;
+          })
+        : runCli(argv, io);
     const io: Io = {
       cwd: tmp,
       out: () => {},
@@ -332,6 +337,7 @@ describe("bench runner: timeouts", () => {
       runtime: () => new ScriptedRuntime(team()),
     };
     let base = "";
+    let stillActive = 0;
     const record = await runGoldenTask({
       task: makeTask({ timeoutSeconds: 1 }, "echo ran-accept\n"),
       repeat: 1,
@@ -344,12 +350,21 @@ describe("bench runner: timeouts", () => {
       onWorkspace: (b) => {
         base = b;
       },
+      onStillActive: () => {
+        stillActive++;
+      },
     });
     expect(base).not.toBe("");
     expect(record.timedOut).toBe(true);
     expect(record.acceptPassed).toBe(false);
     expect(record.acceptOutput).toContain("run still active after abort");
     expect(record.acceptOutput).not.toContain("ran-accept");
+    // The caller is told to stop, and the folder stays until the old run has ended.
+    expect(stillActive).toBe(1);
+    expect(existsSync(base)).toBe(true);
+    release(1);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(existsSync(base)).toBe(false);
   });
 });
 
