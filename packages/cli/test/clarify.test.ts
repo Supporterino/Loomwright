@@ -100,7 +100,8 @@ describe("clarification files", () => {
   test("renders a marked block and preserves architect content", () => {
     const records = [record("Which repo?", "answered", "backend"), record("Skip?", "skipped")];
     const block = renderQuestions(records);
-    expect(block).toContain("<!-- ai-factory:questions:start -->");
+    expect(block).toContain("<!-- loomwright:questions:start -->");
+    expect(block).not.toContain("ai-factory:questions");
     expect(block).toContain("**Answer:** backend");
     expect(block).toContain("**Answer:** _(skipped)_");
     const merged = mergeQuestionsBlock("# Architect notes\n\nKeep me.\n", block);
@@ -112,7 +113,7 @@ describe("clarification files", () => {
   });
 
   test("writes the local copy and the change's questions.md", () => {
-    root = mkdtempSync(join(tmpdir(), "ai-factory-clarify-"));
+    root = mkdtempSync(join(tmpdir(), "loomwright-clarify-"));
     const id = "add-search";
     const change = join(root, "openspec", "changes", id);
     mkdirSync(change, { recursive: true });
@@ -126,6 +127,43 @@ describe("clarification files", () => {
     const questions = readFileSync(join(change, "questions.md"), "utf8");
     expect(questions).toContain("Architect notes");
     expect(questions).toContain("**Answer:** backend");
+  });
+
+  test("a new questions.md gets loomwright markers", () => {
+    root = mkdtempSync(join(tmpdir(), "loomwright-clarify-"));
+    const id = "add-search";
+    const change = join(root, "openspec", "changes", id);
+    mkdirSync(change, { recursive: true });
+    writeClarifications({ root, id, specDir: root, records: [record("New?", "answered", "no")] });
+
+    const text = readFileSync(join(change, "questions.md"), "utf8");
+    expect(text.split("<!-- loomwright:questions:start -->").length - 1).toBe(1);
+    expect(text.split("<!-- loomwright:questions:end -->").length - 1).toBe(1);
+    expect(text).not.toContain("ai-factory:questions");
+  });
+
+  test("questions.md with old markers is rewritten once", () => {
+    root = mkdtempSync(join(tmpdir(), "loomwright-clarify-"));
+    const id = "add-search";
+    const change = join(root, "openspec", "changes", id);
+    mkdirSync(change, { recursive: true });
+    const old =
+      "# Architect notes\n\nKeep me.\n\n<!-- ai-factory:questions:start -->\n## Clarifications\n\n" +
+      "### design: Old?\n\n**Answer:** yes\n\n<!-- ai-factory:questions:end -->\n\nTrailing note.\n";
+    writeFileSync(join(change, "questions.md"), old);
+    const all = upsertClarifications(
+      [record("Old?", "answered", "yes")],
+      [record("New?", "answered", "no")],
+    );
+    writeClarifications({ root, id, specDir: root, records: all });
+
+    const text = readFileSync(join(change, "questions.md"), "utf8");
+    expect(text.split("<!-- loomwright:questions:start -->").length - 1).toBe(1);
+    expect(text).not.toContain("ai-factory:questions");
+    for (const kept of ["Old?", "New?", "Keep me.", "Trailing note."]) {
+      expect(text).toContain(kept);
+    }
+    expect(mergeQuestionsBlock(old, renderQuestions(all))).toBe(text);
   });
 });
 

@@ -6,8 +6,24 @@ import type { Clarification } from "../state/run.ts";
 /** Asks one free-text question; undefined means nobody can answer (no TTY) or the user stopped. */
 export type Ask = (question: string, initial?: string) => Promise<string | undefined>;
 
-const START = "<!-- ai-factory:questions:start -->";
-const END = "<!-- ai-factory:questions:end -->";
+const START = "<!-- loomwright:questions:start -->";
+const END = "<!-- loomwright:questions:end -->";
+// Deprecated markers: a block written by an older factory is replaced in place.
+const LEGACY_START = "<!-- ai-factory:questions:start -->";
+const LEGACY_END = "<!-- ai-factory:questions:end -->";
+const PAIRS = [
+  [START, END],
+  [LEGACY_START, LEGACY_END],
+] as const;
+
+function findBlock(text: string): { start: number; stop: number } | undefined {
+  for (const [open, close] of PAIRS) {
+    const start = text.indexOf(open);
+    const end = text.indexOf(close);
+    if (start !== -1 && end > start) return { start, stop: end + close.length };
+  }
+  return undefined;
+}
 
 const key = (step: string, question: string): string => `${step}\0${question.trim()}`;
 
@@ -110,11 +126,9 @@ export function renderQuestions(records: readonly Clarification[]): string {
 
 /** Replaces the marked block, keeping anything the architect wrote in the file. */
 export function mergeQuestionsBlock(existing: string, block: string): string {
-  const start = existing.indexOf(START);
-  const end = existing.indexOf(END);
-  const complete = start !== -1 && end > start;
-  const before = (complete ? existing.slice(0, start) : existing).trimEnd();
-  const after = complete ? existing.slice(end + END.length).trimStart() : "";
+  const found = findBlock(existing);
+  const before = (found ? existing.slice(0, found.start) : existing).trimEnd();
+  const after = found ? existing.slice(found.stop).trimStart() : "";
   const parts = [before, block.trimEnd(), after].filter((part) => part !== "");
   return `${parts.join("\n\n")}\n`;
 }
