@@ -15,7 +15,8 @@ workspaces monorepo: `packages/protocol`, `packages/core` and `packages/cli`.
 | --- | --- |
 | Install | `bun install` |
 | Full gate (what CI runs, minus the build) | `bun run check` |
-| Tests | `bun run test` (parallel; `bun run test:serial` to debug, `bun run test:fast` skips the integration-heavy files) |
+| Tests | `bun run test` (parallel; `bun run test:serial` to debug) |
+| Unit tier, under 3 s (the factory's per-task gate, see ADR 0058) | `bun run test:fast`; refresh `test/timings.json` with `bun run test:timings` after adding test files |
 | One suite | `bun test packages/core/test/gates-resolve.test.ts` |
 | Types | `bun run typecheck` |
 | Lint / format check / format | `bun run lint`, `bun run format:check`, `bun run format` |
@@ -80,8 +81,12 @@ changes (`test/plugin.test.ts` also enforces this).
   under the previous bundle. Prove it with the unit suites and a manual run against a fixture,
   not by dogfooding alone.
 - The factory protects the gate *scripts* in `package.json`, but not `bunfig.toml` (`preload`),
-  `test/setup.ts`, `biome.json` or `tsconfig.json`. Treat edits there as gate changes and
-  review them closely.
+  `test/setup.ts`, `biome.json`, `tsconfig.json`, `scripts/test-unit.ts` or `test/timings.json`.
+  Treat edits there as gate changes and review them closely.
+- The per-task `testAffected` gate is `bun run test:affected`, the unit tier: test files
+  recorded at 1.5 s or less in `test/timings.json`. Integration suites and files without a
+  timing run only in the once-per-change full suite (`bun run test`), so their failures come
+  back as fix tasks. Run a touched integration file yourself with `bun test <file>`.
 - Release mechanics stay human: changesets, version bumps, builds and publishing are never
   run by a factory task.
 
