@@ -63,12 +63,17 @@ Each run record SHALL have: `diff` (`files`, `linesAdded`, `linesDeleted`, summe
 
 ### Requirement: Result file
 
-`bench run` SHALL write `docs/bench/<utc-date>-<suite>.json`, adding `-2`, `-3` and so on instead of overwriting. It SHALL rewrite the file after each run with `complete: false`, and with `complete: true` at the end. The document SHALL validate against a zod schema with `schemaVersion: 1`, `suite`, `taskFilter`, `startedAt`, `finishedAt`, `complete`, `environment`, `tasks` and `aggregate`.
+`bench run` SHALL write `docs/bench/<utc-date>-<suite>.json`, adding `-2`, `-3`… instead of overwriting. It SHALL rewrite the file after each run with `complete: false`, and with `complete: true` at the end. The document SHALL validate against a zod schema with `schemaVersion: 1`, `suite`, `taskFilter`, `startedAt`, `finishedAt`, `complete`, `environment`, `tasks`, `aggregate` and, when the bench stopped early, `stoppedReason` (`cost-cap` or `interrupted`).
 
 #### Scenario: the schema round-trips
 
 - **WHEN** a result produced by a scripted run is serialised and parsed with the result schema
 - **THEN** parsing succeeds and yields an equal object
+
+#### Scenario: a stopped result carries its reason
+
+- **WHEN** a result with `complete: false` and `stoppedReason: "interrupted"` is parsed, and another with `stoppedReason: "cost-cap"`
+- **THEN** both parse, and a `stoppedReason` of any other value fails parsing with a message that names the `stoppedReason` path
 
 #### Scenario: same-day runs do not overwrite
 

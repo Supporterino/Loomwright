@@ -2,7 +2,7 @@
 
 ### Requirement: bench run executes golden tasks in throwaway workspaces
 
-`loomwright bench run` SHALL run each selected golden task end to end in a new temp directory built from the task's bench fixture. It MUST NOT read or write any file of the invoking workspace except new result files under `docs/bench/`. It SHALL delete the temp directory after each run, including when the run fails or throws.
+`loomwright bench run` SHALL run each selected golden task end to end in a new temp directory built from the task's bench fixture. It MUST NOT read or write any file of the invoking workspace except new result files under `docs/bench/`. It SHALL delete the temp directory after each run, including when the run fails or throws. When a timed-out run is still running after its abort, it SHALL delete that directory later, once the run has stopped.
 
 #### Scenario: the user's workspace is untouched
 
@@ -131,12 +131,22 @@ After the run stops at `awaiting-approval`, the runner SHALL call `approve` on t
 
 ### Requirement: Task timeout
 
-The runner SHALL enforce the task's `timeoutSeconds`. When the timeout passes, it SHALL request an abort of the change and record `timedOut: true` and the phase it reached. It SHALL still run the acceptance and forbidden-path checks, then continue with the next run.
+The runner SHALL enforce the task's `timeoutSeconds`. When it passes, the runner SHALL request an abort of the change, record `timedOut: true` and the phase reached, run the acceptance and forbidden-path checks, and continue with the next run. If the run is still running after the abort, or the process receives SIGINT or SIGTERM, the bench SHALL start no new run, write the result with `complete: false` and `stoppedReason: "interrupted"`, and exit 1.
 
 #### Scenario: a run times out
 
-- **WHEN** a task has `timeoutSeconds: 1` and the scripted runtime takes longer than that for one session
+- **WHEN** a task has `timeoutSeconds: 1` and the scripted runtime takes longer than that for one session, then stops when aborted
 - **THEN** the run records `timedOut: true`, the command goes on to the next planned run, and it exits 0
+
+#### Scenario: a timed-out run keeps running after the abort
+
+- **WHEN** a task has `timeoutSeconds: 1`, two runs are planned, and the scripted runtime of the first run does not stop when aborted
+- **THEN** the first run records `timedOut: true`, the second run does not start, the result file has `complete: false` and `stoppedReason: "interrupted"`, the exit code is 1, and the first run's temp directory no longer exists once that run has stopped
+
+#### Scenario: the bench is interrupted by a signal
+
+- **WHEN** the process receives SIGINT or SIGTERM while a run is in progress and more runs are planned
+- **THEN** no further run starts, the result file has `complete: false` and `stoppedReason: "interrupted"`, and the exit code is 1
 
 ### Requirement: Toolchain preflight
 
