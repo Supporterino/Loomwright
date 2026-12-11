@@ -1,11 +1,26 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { setJsonc } from "../config/jsonc.ts";
 import { exec, git, gitOk } from "../exec.ts";
 import { ExitCode } from "../exit-codes.ts";
+import { cacheEnv } from "../gates/install.ts";
 import type { Io } from "../io.ts";
+import {
+  checkoutPolicy,
+  type SandboxSetting,
+  sandboxArgv,
+  sandboxEnabled,
+  seatbeltProfile,
+} from "../policy/sandbox.ts";
 import { agentProcessEnv } from "../runtime/credentials.ts";
 import { loadRun, type RunState } from "../state/run.ts";
 import { opencodeGlobRegExp } from "../tasks/glob.ts";
@@ -279,12 +294,26 @@ export async function driveChange(
   };
 }
 
-/** Copies the payload into `root`; any existing target is a collision and nothing is copied. */
+/** Whether `target`, through its deepest existing ancestor, resolves inside `root`. */
+function resolvesInside(root: string, target: string): boolean {
+  let dir = dirname(target);
+  while (!existsSync(dir)) dir = dirname(dir);
+  const base = realpathSync(root);
+  const real = realpathSync(dir);
+  return real === base || real.startsWith(base + sep);
+}
+
+/**
+ * Copies the payload into `root`; any existing target, or one reached through a symlink out of
+ * `root`, is a collision and nothing is copied.
+ */
 export function copyPayload(
   root: string,
   payload: readonly Payload[],
 ): { copied: string[]; collision: string | null } {
-  const collision = payload.find((p) => existsSync(join(root, p.target)));
+  const collision = payload.find(
+    (p) => existsSync(join(root, p.target)) || !resolvesInside(root, join(root, p.target)),
+  );
   if (collision !== undefined) return { copied: [], collision: collision.target };
   for (const p of payload) {
     const target = join(root, p.target);
@@ -321,21 +350,38 @@ export async function runAccept(
   task: GoldenTask,
   phase: string,
   changeId: string | null,
+  sandbox: SandboxSetting = "auto",
 ): Promise<{ passed: boolean; output: string }> {
-  const res = await exec(["sh", task.acceptScript], {
-    cwd: root,
-    // Agent-written code runs here: no provider keys or forge tokens, like the gates.
-    env: {
-      ...agentProcessEnv(),
-      BENCH_PHASE: phase,
-      BENCH_CHANGE_ID: changeId ?? "",
-      BENCH_TASK_DIR: task.dir,
+  // Agent-written code runs here, sandboxed like the gates: only `root` is writable inside the
+  // temp base (the parent of `root`), plus the shared caches.
+  const sandboxed = sandboxEnabled(sandbox);
+  const caches = cacheEnv(root, "accept");
+  const argv = ["sh", task.acceptScript];
+  const res = await exec(
+    sandboxed
+      ? sandboxArgv(
+          seatbeltProfile(checkoutPolicy(dirname(root), root, [join(root, ".factory", "cache")])),
+          argv,
+        )
+      : argv,
+    {
+      cwd: root,
+      // No provider keys or forge tokens, like the gates.
+      env: {
+        ...agentProcessEnv(),
+        ...caches,
+        // A wrapped child must not wrap again; macOS cannot nest sandbox-exec.
+        AI_FACTORY_SANDBOX: sandboxed ? "wrapped" : "off",
+        BENCH_PHASE: phase,
+        BENCH_CHANGE_ID: changeId ?? "",
+        BENCH_TASK_DIR: task.dir,
+      },
+      replaceEnv: true,
+      timeoutMs: task.acceptTimeoutSeconds * 1000,
+      // `go test`, `bun test` or `helm` children must die with the script on a timeout.
+      killProcessGroup: true,
     },
-    replaceEnv: true,
-    timeoutMs: task.acceptTimeoutSeconds * 1000,
-    // `go test`, `bun test` or `helm` children must die with the script on a timeout.
-    killProcessGroup: true,
-  });
+  );
   const output = lastBytes(res.stdout + res.stderr, ACCEPT_OUTPUT_BYTES);
   return {
     passed: res.code === 0 && !res.timedOut,
