@@ -170,7 +170,7 @@ export interface RepointOutcome {
 }
 
 /**
- * `ai-factory repoint <id>`: fetch each submodule, find where its change merged upstream and
+ * `loomwright repoint <id>`: fetch each submodule, find where its change merged upstream and
  * commit the new pointers in the AI repo. Pointers whose MR has not merged stay provisional.
  */
 export async function repoint(

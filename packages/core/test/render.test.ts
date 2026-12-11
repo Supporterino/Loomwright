@@ -116,6 +116,35 @@ describe("renderWorkspace", () => {
     expect(renderWorkspace(config)).toEqual(files);
   });
 
+  test("rendered prompts use the new names", () => {
+    const cfg = FactoryConfig.parse({
+      schemaVersion: 2,
+      layout: "submodules",
+      repos: [
+        { name: "ai", path: ".", role: "orchestration", languages: [] },
+        { name: "web", path: "repos/web", languages: ["react"] },
+      ],
+      models: {
+        orchestrator: M,
+        architect: M,
+        reviewer: M,
+        implementer: M,
+        tester: M,
+        explorer: M,
+      },
+      instructions: { workspace: ["docs/security.md"], repos: {} },
+      addons: { ponytail: { enabled: true } },
+    });
+    const rendered = renderWorkspace(cfg);
+    const all = rendered.map((f) => f.content).join("\n");
+    expect(all).toContain("$LOOMWRIGHT_GRAPH");
+    expect(all).toContain("$LOOMWRIGHT_WORKSPACE");
+    expect(all).not.toContain("$AI_FACTORY_GRAPH");
+    expect(all).not.toContain("$AI_FACTORY_WORKSPACE");
+    const agentsMd = rendered.find((f) => f.path === "AGENTS.md")?.content ?? "";
+    expect(agentsMd).toContain('--graph "$LOOMWRIGHT_GRAPH"');
+  });
+
   test("agent frontmatter carries the role's model and parses as YAML", () => {
     const text = byPath.get(".opencode/agents/architect.md")?.content ?? "";
     const front = parseYaml(text.split("---\n")[1] ?? "") as {
