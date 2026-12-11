@@ -183,6 +183,20 @@ describe("bench runner: pure helpers", () => {
     expect(res.output).toContain("err");
   });
 
+  test("accept script does not see provider keys", async () => {
+    const saved = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "sk-secret-bench";
+    try {
+      const task = makeTask({}, 'echo "key=[$ANTHROPIC_API_KEY] phase=$BENCH_PHASE"\n');
+      const res = await runAccept(tmp, task, "done", null);
+      expect(res.output).toContain("key=[] phase=done");
+      expect(res.output).not.toContain("sk-secret-bench");
+    } finally {
+      if (saved === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = saved;
+    }
+  });
+
   test("scenario: a failing or slow acceptance check, failing (non-zero exit and only the last 4 KiB)", async () => {
     const task = makeTask({}, 'head -c 10000 /dev/zero | tr "\\0" a; echo END; exit 3\n');
     const res = await runAccept(tmp, task, "done", null);
