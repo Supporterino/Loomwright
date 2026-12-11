@@ -250,12 +250,12 @@ describe("init: single repo", () => {
     );
   });
 
-  test("keeps the user's AGENTS.md content around the managed block", async () => {
+  test("a fresh init writes new markers and keeps the user's AGENTS.md content around the block", async () => {
     writeFileSync(join(fx.root, "AGENTS.md"), "# House rules\n\nUse tabs.\n");
     await commitAll(fx.root, "docs: agents");
     await cli(fx.root, "init");
     const text = read(fx.root, "AGENTS.md");
-    expect(text).toStartWith("# House rules\n\nUse tabs.\n\n<!-- ai-factory:start");
+    expect(text).toStartWith("# House rules\n\nUse tabs.\n\n<!-- loomwright:start");
     expect((await cli(fx.root, "init")).out).toContain("nothing to commit");
   });
 
@@ -402,7 +402,7 @@ describe("init: single repo", () => {
     expect(run.code).toBe(ExitCode.Precondition);
     expect(run.err).toContain(".gitignore");
     expect((await cli(fx.root, "init", "--no-commit")).code).toBe(ExitCode.Ok);
-    expect(read(fx.root, ".gitignore")).toStartWith("node_modules/\n\n# ai-factory:start");
+    expect(read(fx.root, ".gitignore")).toStartWith("node_modules/\n\n# loomwright:start");
   });
 
   test("reports missing tools with the install command", async () => {

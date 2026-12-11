@@ -13,7 +13,12 @@ import { dirname, join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { exec, execOk } from "../exec.ts";
 import type { LockEntry } from "../lock/lock.ts";
-import { BLOCK_MARKERS, type BlockMarkers, type ManagedFile } from "../render/workspace.ts";
+import {
+  BLOCK_MARKERS,
+  type BlockMarkers,
+  LEGACY_BLOCK_MARKERS,
+  type ManagedFile,
+} from "../render/workspace.ts";
 import { FACTORY_VERSION } from "../version.ts";
 
 /**
@@ -80,6 +85,15 @@ function findBlock(
   return { start, end: endMarker + markers.end.length };
 }
 
+/** Finds the block by its current markers first, then by the legacy ones. */
+function findManagedBlock(text: string, path: string): { start: number; end: number } | undefined {
+  const legacy = LEGACY_BLOCK_MARKERS[path.slice(path.lastIndexOf("/") + 1)];
+  return (
+    findBlock(text, markersFor(path)) ??
+    (legacy === undefined ? undefined : findBlock(text, legacy))
+  );
+}
+
 function readOptional(abs: string): string | undefined {
   return existsSync(abs) ? readFileSync(abs, "utf8") : undefined;
 }
@@ -88,7 +102,7 @@ function readOptional(abs: string): string | undefined {
 function currentOwned(root: string, path: string, mode: "file" | "block"): string | undefined {
   const text = readOptional(join(root, path));
   if (text === undefined || mode === "file") return text;
-  const block = findBlock(text, markersFor(path));
+  const block = findManagedBlock(text, path);
   return block ? text.slice(block.start, block.end) : undefined;
 }
 
@@ -138,7 +152,7 @@ export function planSync(
 
 function writeAtomic(abs: string, text: string): void {
   mkdirSync(dirname(abs), { recursive: true });
-  const tmp = `${abs}.ai-factory-tmp`;
+  const tmp = `${abs}.loomwright-tmp`;
   writeFileSync(tmp, text);
   renameSync(tmp, abs);
 }
@@ -146,7 +160,7 @@ function writeAtomic(abs: string, text: string): void {
 /** Inserts or replaces the managed block, leaving the rest of the file alone. */
 function writeBlock(abs: string, path: string, block: string): void {
   const text = readOptional(abs) ?? "";
-  const range = findBlock(text, markersFor(path));
+  const range = findManagedBlock(text, path);
   let next: string;
   if (range) {
     next = text.slice(0, range.start) + block + text.slice(range.end);
@@ -165,7 +179,7 @@ function removeOwned(root: string, path: string, mode: "file" | "block"): void {
     return;
   }
   const text = readFileSync(abs, "utf8");
-  const range = findBlock(text, markersFor(path));
+  const range = findManagedBlock(text, path);
   if (range === undefined) return;
   const rest = (text.slice(0, range.start) + text.slice(range.end)).replace(/\n{3,}/g, "\n\n");
   writeAtomic(abs, rest.trim() === "" ? "" : rest);
@@ -241,7 +255,7 @@ async function mergeThree(
   base: string,
   theirs: string,
 ): Promise<{ text: string; conflicts: boolean }> {
-  const dir = mkdtempSync(join(tmpdir(), "ai-factory-merge-"));
+  const dir = mkdtempSync(join(tmpdir(), "loomwright-merge-"));
   try {
     const files = { ours: join(dir, "ours"), base: join(dir, "base"), theirs: join(dir, "theirs") };
     writeFileSync(files.ours, ours);

@@ -58,6 +58,15 @@ export interface BlockMarkers {
 
 export const BLOCK_MARKERS: Readonly<Record<string, BlockMarkers>> = {
   "AGENTS.md": {
+    start: "<!-- loomwright:start (managed by loomwright; edit outside this block) -->",
+    end: "<!-- loomwright:end -->",
+  },
+  ".gitignore": { start: "# loomwright:start (managed)", end: "# loomwright:end" },
+};
+
+/** Markers written by 1.0.x and earlier; found after the current ones and replaced in place. */
+export const LEGACY_BLOCK_MARKERS: Readonly<Record<string, BlockMarkers>> = {
+  "AGENTS.md": {
     start: "<!-- ai-factory:start (managed by ai-factory; edit outside this block) -->",
     end: "<!-- ai-factory:end -->",
   },
