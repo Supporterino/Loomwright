@@ -11,7 +11,7 @@ packages/cli/templates/
 # Written by `scripts/build-plugin.ts` before the rename; never committed.
 templates/plugin/*.tmp
 
-# ai-factory:start (managed)
+# loomwright:start (managed)
 .factory/
 graphify-out/
-# ai-factory:end
+# loomwright:end
