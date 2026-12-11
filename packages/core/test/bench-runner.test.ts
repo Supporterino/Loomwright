@@ -10,7 +10,9 @@ import { BenchConfig } from "../src/bench/config.ts";
 import {
   type Cli,
   copyPayload,
+  driveChange,
   forbiddenTouched,
+  type PreparedWorkspace,
   runAccept,
   runGoldenTask,
   specHash,
@@ -223,6 +225,25 @@ describe("bench runner: pure helpers", () => {
     ]);
     expect(await forbiddenTouched(root, state, repos, [])).toEqual([]);
     expect(await forbiddenTouched(root, undefined, repos, ["src/**"])).toEqual([]);
+  });
+});
+
+describe("bench runner: timeouts", () => {
+  test("no timeout: a run slower than 1 ms is not aborted", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bench-notimeout-"));
+    try {
+      const io: Io = { out: () => {}, err: () => {}, cwd: root };
+      // Only `root` and `io` are read by driveChange; the rest of the workspace is irrelevant here.
+      const ws = { root, io } as unknown as PreparedWorkspace;
+      const cli: Cli = async () => {
+        await new Promise((r) => setTimeout(r, 50));
+        return 0;
+      };
+      const outcome = await driveChange(ws, { request: "x", cli });
+      expect(outcome.timedOut).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

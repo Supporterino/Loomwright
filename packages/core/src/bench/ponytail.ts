@@ -201,8 +201,6 @@ export interface BenchOptions {
   readonly onRun?: (partial: readonly BenchResult[]) => void;
 }
 
-const NO_TIMEOUT_MS = 2_000_000_000;
-
 async function oneRun(
   opts: BenchOptions,
   bench: BenchCase,
@@ -227,11 +225,9 @@ async function oneRun(
     install: false,
   });
   try {
-    // shortcut: ~23 days stands in for "no timeout"; driveChange's infinite default reaches setTimeout(Infinity), which fires after 1 ms and aborts the run. Drop it once runner.ts clamps its timers.
     const { changeId } = await driveChange(ws, {
       request: bench.request,
       cli: opts.cli,
-      timeoutMs: NO_TIMEOUT_MS,
     });
     if (changeId === null) throw new Error("bench: the run did not create a change");
     return await collect(ws.root, changeId, v.name, run);
