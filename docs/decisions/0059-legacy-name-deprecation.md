@@ -10,7 +10,7 @@ would break installed hooks, existing `AGENTS.md` blocks and scripts that set th
 
 ## Decision
 
-1. The legacy names are deprecated in 1.0.1 and removed in 2.0.0. The constants live in
+1. The legacy names are deprecated in 1.6.1 and removed in 2.0.0. The constants live in
    `packages/core/src/legacy-names.ts`.
 2. A reader accepts both names; a writer migrates in place. `readFactoryEnv` returns the new
    name when it is non-empty and the old one otherwise.

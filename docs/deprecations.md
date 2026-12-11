@@ -1,6 +1,6 @@
 # Deprecations
 
-The rename to `loomwright` left a set of `ai-factory` names in place. They are deprecated in `1.0.1` and removed in `2.0.0`. Until then every surface works under both names, and the new name wins when both are set and non-empty.
+The rename to `loomwright` left a set of `ai-factory` names in place. They are deprecated in `1.6.1` and removed in `2.0.0`. Until then every surface works under both names, and the new name wins when both are set and non-empty.
 
 Invoking the `ai-factory` binary prints one line on stderr before the command; stdout and the exit code are unchanged:
 
@@ -12,19 +12,19 @@ Set `LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1` to hide it. Detection uses the base n
 
 | Surface                                                                                        | Replacement                                           | Deprecated in | Removed in |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------- | ---------- |
-| the `ai-factory` binary                                                                        | `loomwright`                                          | `1.0.1`       | `2.0.0`    |
-| `AI_FACTORY_AGENT`                                                                             | `LOOMWRIGHT_AGENT`                                    | `1.0.1`       | `2.0.0`    |
-| `AI_FACTORY_GRAPH`                                                                             | `LOOMWRIGHT_GRAPH`                                    | `1.0.1`       | `2.0.0`    |
-| `AI_FACTORY_WORKSPACE`                                                                         | `LOOMWRIGHT_WORKSPACE`                                | `1.0.1`       | `2.0.0`    |
-| `AI_FACTORY_E2E`                                                                               | `LOOMWRIGHT_E2E`                                      | `1.0.1`       | `2.0.0`    |
-| `AI_FACTORY_STRESS`                                                                            | `LOOMWRIGHT_STRESS`                                   | `1.0.1`       | `2.0.0`    |
-| `AI_FACTORY_<TOOL>_BIN`                                                                        | `LOOMWRIGHT_<TOOL>_BIN`                               | `1.0.1`       | `2.0.0`    |
-| `AI_FACTORY_COMMIT_TIMEOUT_MS`                                                                 | `LOOMWRIGHT_COMMIT_TIMEOUT_MS`                        | `1.0.1`       | `2.0.0`    |
-| `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS`                                                            | `LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS`                   | `1.0.1`       | `2.0.0`    |
-| the pre-push hook marker `# ai-factory-hook v1` and chained file `pre-push.ai-factory-chained` | `# loomwright-hook v1`, `pre-push.loomwright-chained` | `1.0.1`       | `2.0.0`    |
-| the `ai-factory:start/end` managed-block markers (`AGENTS.md`, `.gitignore`)                   | `loomwright:start/end`                                | `1.0.1`       | `2.0.0`    |
-| the `ai-factory:questions` markers                                                             | `loomwright:questions`                                | `1.0.1`       | `2.0.0`    |
-| the `ai-factory completion` rc markers                                                         | `loomwright completion`                               | `1.0.1`       | `2.0.0`    |
+| the `ai-factory` binary                                                                        | `loomwright`                                          | `1.6.1`       | `2.0.0`    |
+| `AI_FACTORY_AGENT`                                                                             | `LOOMWRIGHT_AGENT`                                    | `1.6.1`       | `2.0.0`    |
+| `AI_FACTORY_GRAPH`                                                                             | `LOOMWRIGHT_GRAPH`                                    | `1.6.1`       | `2.0.0`    |
+| `AI_FACTORY_WORKSPACE`                                                                         | `LOOMWRIGHT_WORKSPACE`                                | `1.6.1`       | `2.0.0`    |
+| `AI_FACTORY_E2E`                                                                               | `LOOMWRIGHT_E2E`                                      | `1.6.1`       | `2.0.0`    |
+| `AI_FACTORY_STRESS`                                                                            | `LOOMWRIGHT_STRESS`                                   | `1.6.1`       | `2.0.0`    |
+| `AI_FACTORY_<TOOL>_BIN`                                                                        | `LOOMWRIGHT_<TOOL>_BIN`                               | `1.6.1`       | `2.0.0`    |
+| `AI_FACTORY_COMMIT_TIMEOUT_MS`                                                                 | `LOOMWRIGHT_COMMIT_TIMEOUT_MS`                        | `1.6.1`       | `2.0.0`    |
+| `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS`                                                            | `LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS`                   | `1.6.1`       | `2.0.0`    |
+| the pre-push hook marker `# ai-factory-hook v1` and chained file `pre-push.ai-factory-chained` | `# loomwright-hook v1`, `pre-push.loomwright-chained` | `1.6.1`       | `2.0.0`    |
+| the `ai-factory:start/end` managed-block markers (`AGENTS.md`, `.gitignore`)                   | `loomwright:start/end`                                | `1.6.1`       | `2.0.0`    |
+| the `ai-factory:questions` markers                                                             | `loomwright:questions`                                | `1.6.1`       | `2.0.0`    |
+| the `ai-factory completion` rc markers                                                         | `loomwright completion`                               | `1.6.1`       | `2.0.0`    |
 
 ## Migration
 
