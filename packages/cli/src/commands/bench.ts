@@ -14,11 +14,17 @@ import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { formatTokens } from "@loomwright/core/usage/usage";
 import { type Command, type CommandOptions, type Io, parseCommandArgs } from "../command.ts";
+import { COMPARE_HELP, COMPARE_OPTIONS, runBenchCompare } from "./bench-compare.ts";
+import { LIST_HELP, LIST_OPTIONS, runBenchList } from "./bench-list.ts";
 import { RUN_HELP, RUN_OPTIONS, runBenchRun } from "./bench-run.ts";
 
-const HELP = `Usage: loomwright bench <ponytail|run> [options]
+const HELP = `Usage: loomwright bench <ponytail|run|compare|list> [options]
 
 ${RUN_HELP}
+
+${COMPARE_HELP}
+
+${LIST_HELP}
 
 Usage: loomwright bench ponytail [--runs N] [--case ID] [--levels L,…] [--yes] [--json]
 
@@ -51,7 +57,12 @@ const OPTIONS = {
 } satisfies CommandOptions;
 
 // Shared flags (yes, json) are declared alike in both, so the union is safe for completion.
-const ALL_OPTIONS = { ...OPTIONS, ...RUN_OPTIONS } satisfies CommandOptions;
+const ALL_OPTIONS = {
+  ...OPTIONS,
+  ...RUN_OPTIONS,
+  ...COMPARE_OPTIONS,
+  ...LIST_OPTIONS,
+} satisfies CommandOptions;
 const KNOWN: CommandOptions = ALL_OPTIONS;
 
 /** Index of the first positional (the subcommand), skipping option values; -1 when none. */
@@ -72,15 +83,17 @@ export function benchCommand(cli: (argv: readonly string[], io: Io) => Promise<n
     summary: "Run golden-task benchmarks and measure the Ponytail add-on",
     help: HELP,
     options: ALL_OPTIONS,
-    subcommands: ["ponytail", "run"],
+    subcommands: ["ponytail", "run", "compare", "list"],
     async run(args, io) {
       // Validates against the union, then the subcommand re-parses strictly with its own flags.
       const { positionals } = parseCommandArgs("bench", args, ALL_OPTIONS, true);
       const at = subcommandIndex(args);
       const rest = at < 0 ? args : [...args.slice(0, at), ...args.slice(at + 1)];
       if (positionals[0] === "run" && positionals.length === 1) return runBenchRun(rest, io, cli);
+      if (positionals[0] === "compare") return runBenchCompare(rest, io);
+      if (positionals[0] === "list" && positionals.length === 1) return runBenchList(rest, io);
       if (positionals[0] !== "ponytail" || positionals.length > 1)
-        throw new UsageError("bench: the benchmarks are `ponytail` and `run`");
+        throw new UsageError("bench: the subcommands are `ponytail`, `run`, `compare` and `list`");
       return runPonytail(rest, io, cli);
     },
   };
