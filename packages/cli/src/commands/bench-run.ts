@@ -188,11 +188,24 @@ export async function runBenchRun(
           break planning;
         }
         io.out(`▶ ${task.id} run ${n}/${repeat}`);
-        const record = await runGoldenTask({ task, repeat: n, config, cli, io });
+        let stillActive = false;
+        const record = await runGoldenTask({
+          task,
+          repeat: n,
+          config,
+          cli,
+          io,
+          onStillActive: () => {
+            stillActive = true;
+          },
+        });
         recorded[i]?.push(record);
         spent += record.costUsd;
         // Saved after every run: an interrupted bench keeps what it paid for.
+        // A run that outlived its abort keeps spending unseen, so no further run starts.
+        if (stillActive) stoppedReason = "interrupted";
         writeResult(dir, stem, snapshot(null));
+        if (stillActive) break planning;
       }
     }
   } finally {

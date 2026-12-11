@@ -190,6 +190,8 @@ export interface DriveOutcome {
   readonly timedOut: boolean;
   /** True when the aborted run had not stopped after the grace wait. */
   readonly stillActive: boolean;
+  /** Settles (never rejects) once the last `loomwright` call of the run has returned. */
+  readonly settled: Promise<void>;
   readonly error: string | null;
   readonly wallTimeSeconds: number;
 }
@@ -260,6 +262,10 @@ export async function driveChange(
     // The abandoned promise may still reject once the temp dir is gone.
     inflight.catch(() => {});
   }
+  const settled = inflight.then(
+    () => {},
+    () => {},
+  );
   return {
     changeId,
     phase,
@@ -267,6 +273,7 @@ export async function driveChange(
     approved,
     timedOut,
     stillActive,
+    settled,
     error,
     wallTimeSeconds: (ended - started) / 1000,
   };
@@ -363,6 +370,8 @@ export interface GoldenRunOptions {
   readonly graceMs?: number;
   /** Test hook: called with the temp base right after the workspace is built. */
   readonly onWorkspace?: (base: string) => void;
+  /** Called when the run outlived its abort: the caller must not start another run. */
+  readonly onStillActive?: () => void;
 }
 
 /** The record of a run that failed before it could be measured. */
@@ -398,6 +407,7 @@ export async function runGoldenTask(opts: GoldenRunOptions): Promise<RunRecord> 
   const { task, cli } = opts;
   let ws: PreparedWorkspace | undefined;
   let changeId: string | null = null;
+  let stillRunning: Promise<void> | undefined;
   try {
     ws = await prepareWorkspace({
       fixture: BENCH_FIXTURES[task.fixture],
@@ -423,6 +433,8 @@ export async function runGoldenTask(opts: GoldenRunOptions): Promise<RunRecord> 
     // payload now would race it, so only the read-only forbidden-path check runs.
     let accept: { passed: boolean; output: string };
     if (outcome.stillActive) {
+      stillRunning = outcome.settled;
+      opts.onStillActive?.();
       accept = { passed: false, output: "run still active after abort" };
     } else {
       if (changeId !== null) {
@@ -460,6 +472,11 @@ export async function runGoldenTask(opts: GoldenRunOptions): Promise<RunRecord> 
     const root = ws?.root ?? join(opts.tmpRoot ?? tmpdir(), "loomwright-bench-missing");
     return await failureRecord(root, opts, changeId, messageOf(err));
   } finally {
-    ws?.cleanup();
+    // An old run still writes to the folder: remove it only once that run has ended.
+    if (stillRunning === undefined) ws?.cleanup();
+    else {
+      const cleanup = ws?.cleanup;
+      void stillRunning.then(() => cleanup?.());
+    }
   }
 }
