@@ -35,6 +35,7 @@ import { checkTool } from "../tools.ts";
 import { capText } from "../util/cap.ts";
 import type { AgentResult, Pipeline } from "./context.ts";
 import { specDir } from "./design.ts";
+import { packPath } from "./implement.ts";
 import { rewordPrompt, rewordRepairPrompt } from "./prompts.ts";
 import { type Replan, replanTasks } from "./replan.ts";
 
@@ -394,6 +395,8 @@ async function applyReplan(
 ): Promise<void> {
   const dropped = new Set([...plan.replaced, ...plan.removed]);
   for (const task of run.tasks) if (dropped.has(task.id)) await dropTaskWork(p, id, task);
+  // A stale pack would describe the old task; ensureContextPacks regenerates missing ones.
+  for (const taskId of dropped) rmSync(packPath(p.root, id, taskId), { force: true });
   const updated = await p.update(id, (d) => {
     d.tasks = plan.tasks;
     Object.assign(d.branches, branches);
