@@ -329,6 +329,20 @@ describe("diff", () => {
     expect(await changedPaths(root, state, repos)).toEqual(["src/a.ts"]);
   });
 
+  test("a single-repo workspace with a named repo at path . counts the diff once", async () => {
+    const base = await initRepo(root, { "README.md": "hi\n" });
+    await commitOnBranch(root, { "src/a.ts": lines(10) });
+    const branch = { branch: `change/${ID}`, base };
+    const state = withState({ branches: { ".": branch, app: branch } });
+    const repos = [{ name: "app", path: "." }];
+    expect(await diffStats(root, state, repos)).toEqual({
+      files: 1,
+      linesAdded: 10,
+      linesDeleted: 0,
+    });
+    expect(await changedPaths(root, state, repos)).toEqual(["src/a.ts"]);
+  });
+
   test("a missing branch or missing state counts nothing", async () => {
     const base = await initRepo(root, { "README.md": "hi\n" });
     const state = withState({ branches: { ".": { branch: "change/none", base } } });
