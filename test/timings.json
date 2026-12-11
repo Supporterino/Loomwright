@@ -142,7 +142,7 @@
     "packages/core/test/script-text.test.ts": 63,
     "packages/core/test/contracts.test.ts": 59,
     "packages/tui/test/facts.test.ts": 58,
-    "packages/core/test/bench-ponytail.test.ts": 57,
+    "packages/core/test/bench-ponytail.test.ts": 10750,
     "packages/core/test/auth-sync.test.ts": 50,
     "packages/tui/test/status.test.ts": 50,
     "packages/core/test/progress.test.ts": 49,

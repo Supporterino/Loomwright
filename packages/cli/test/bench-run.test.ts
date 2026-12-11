@@ -386,7 +386,7 @@ describe("bench run: throwaway workspaces", () => {
     expect(run?.acceptPassed).toBe(false);
   });
 
-  test.skipIf(NO_STRESS)("a single task is selected and every repeat is recorded", async () => {
+  test("a task runs n times: every repeat is recorded", async () => {
     const res = await benchRun(new ScriptedRuntime(failFast), [
       "--dir",
       makeBench(),
@@ -397,12 +397,25 @@ describe("bench run: throwaway workspaces", () => {
       "--yes",
     ]);
     expect(res.code).toBe(ExitCode.Ok);
+    expect(readDoc().tasks[0]?.runs.map((r) => r.repeat)).toEqual([1, 2, 3]);
+    expect(tempWorkspaces()).toEqual([]);
+  });
+
+  test.skipIf(NO_STRESS)("a single task is selected and the result is complete", async () => {
+    const res = await benchRun(new ScriptedRuntime(failFast), [
+      "--dir",
+      makeBench(),
+      "--task",
+      TASK,
+      "--yes",
+    ]);
+    expect(res.code).toBe(ExitCode.Ok);
     const doc = readDoc();
     expect(doc.complete).toBe(true);
     expect(doc.stoppedReason).toBeNull();
     expect(doc.taskFilter).toEqual([TASK]);
     expect(doc.tasks.map((t) => t.id)).toEqual([TASK]);
-    expect(doc.tasks[0]?.runs.map((r) => r.repeat)).toEqual([1, 2, 3]);
+    expect(doc.tasks[0]?.runs.map((r) => r.repeat)).toEqual([1]);
     expect(doc.environment.models.implementer).toBe("x/bench-model");
     expect(resultFiles().sort()).toEqual([
       `${new Date().toISOString().slice(0, 10)}-golden.json`,

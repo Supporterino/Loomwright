@@ -1,4 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { factoryScript } from "../../../test/fixtures/factory-script.ts";
+import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import {
+  createInitialisedSingleRepoFixture,
+  type Fixture,
+} from "../../../test/fixtures/workspaces.ts";
+import { runCli } from "../../cli/src/main.ts";
 import {
   BENCH_CASES,
   type BenchResult,
@@ -139,5 +149,70 @@ describe("bench ponytail on the generic runner", () => {
     expect(typeof benchMarkdown).toBe("function");
     expect(SESSIONS_PER_RUN).toBe(10);
     expect(TOKENS_PER_RUN_ESTIMATE).toBe(250_000);
+  });
+});
+
+describe("bench ponytail: the shared workspace builder", () => {
+  setDefaultTimeout(60_000);
+  let fx: Fixture;
+  let tmp: string;
+  let savedTmpdir: string | undefined;
+  beforeEach(async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    tmp = mkdtempSync(join(tmpdir(), "bench-ponytail-test-"));
+    savedTmpdir = process.env.TMPDIR;
+  });
+  afterEach(() => {
+    if (savedTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmpdir;
+    fx.cleanup();
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  test("the ponytail suite uses the runner", async () => {
+    const team = factoryScript({
+      changeId: "add-slugify",
+      summary: "Slugify",
+      repos: ["app"],
+      tasks: [
+        {
+          id: "1.1",
+          title: "Add slugify",
+          repo: "app",
+          deps: [],
+          touches: ["src/**"],
+          file: "src/slug.ts",
+          content: "export const slugify = (t: string) => t.toLowerCase();\n",
+        },
+      ],
+    });
+    // Design and approval succeed, then the implementer fails: enough to build the workspaces.
+    const workspaces = new Set<string>();
+    const script: Script = (call) => {
+      workspaces.add(call.spec.context.workspace);
+      if (call.agent.startsWith("implementer")) throw new Error("boom");
+      return team(call);
+    };
+    mkdirSync(join(tmp, "tmpdir"), { recursive: true });
+    process.env.TMPDIR = join(tmp, "tmpdir");
+    const code = await runCli(["bench", "ponytail", "--runs", "1", "--case", "slugify", "--yes"], {
+      cwd: fx.root,
+      out: () => {},
+      err: () => {},
+      runtime: () => new ScriptedRuntime(script),
+    });
+    expect(code).toBe(0);
+    // One workspace per variant, both named by the generic runner's `prepareWorkspace`.
+    expect(workspaces.size).toBe(2);
+    for (const ws of workspaces) {
+      expect(ws.split(sep).some((part) => part.startsWith("loomwright-bench-"))).toBe(true);
+      expect(existsSync(ws)).toBe(false);
+    }
+    const dir = join(fx.root, "docs", "bench");
+    const md = readdirSync(dir).find((f) => f.startsWith("ponytail-") && f.endsWith(".md"));
+    expect(md).toBeDefined();
+    expect(readFileSync(join(dir, md ?? ""), "utf8")).toContain(
+      "| Metric | With Ponytail | Without |",
+    );
   });
 });

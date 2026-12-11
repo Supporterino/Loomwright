@@ -198,7 +198,7 @@ describe("bench runner: pure helpers", () => {
     expect(res.output).toContain("accept timed out");
   });
 
-  test("forbidden paths are recorded workspace-relative, none without globs", async () => {
+  test("a forbidden path is touched: recorded workspace-relative, none without globs", async () => {
     const root = join(tmp, "ai");
     writeFiles(root, { "README.md": "x" });
     await fixtureGit(root, "init", "-q", "-b", "main");
@@ -225,6 +225,30 @@ describe("bench runner: pure helpers", () => {
     ]);
     expect(await forbiddenTouched(root, state, repos, [])).toEqual([]);
     expect(await forbiddenTouched(root, undefined, repos, ["src/**"])).toEqual([]);
+  });
+
+  test("submodule paths are workspace-relative", async () => {
+    const root = join(tmp, "ws");
+    const sub = join(root, "repos/backend");
+    writeFiles(sub, { "README.md": "x" });
+    await fixtureGit(sub, "init", "-q", "-b", "main");
+    await fixtureGit(sub, "config", "user.email", "a@b.c");
+    await fixtureGit(sub, "config", "user.name", "n");
+    await fixtureGit(sub, "add", "-A");
+    await fixtureGit(sub, "commit", "-q", "-m", "base");
+    const base = await fixtureGit(sub, "rev-parse", "HEAD");
+    await fixtureGit(sub, "checkout", "-q", "-b", "change/add-x");
+    writeFiles(sub, { "api/openapi.yaml": "y", "api/other.yaml": "z" });
+    await fixtureGit(sub, "add", "-A");
+    await fixtureGit(sub, "commit", "-q", "-m", "work");
+    const state = {
+      ...newRun("add-x", "req", "done"),
+      branches: { backend: { branch: "change/add-x", base } },
+    };
+    const repos = [{ name: "backend", path: "repos/backend" }];
+    expect(await forbiddenTouched(root, state, repos, ["repos/backend/api/openapi.yaml"])).toEqual([
+      "repos/backend/api/openapi.yaml",
+    ]);
   });
 });
 
@@ -264,12 +288,12 @@ describe("bench runner: throwaway workspaces", () => {
 
   // Full scripted pipelines take about 8 s each: opt in with LOOMWRIGHT_STRESS=1 (ADR-0056).
   test.skipIf(NO_STRESS)(
-    "pinned models, approval with a recorded hash, a hidden payload and a forbidden path",
+    "the spec is approved and hashed, with the pinned models and no reword",
     async () => {
       beforeRun();
       const runtime = new ScriptedRuntime(team());
       const h = harness(runtime);
-      const record = await h.run(makeTask({}, undefined, ["src/x.ts"]));
+      const record = await h.run(makeTask());
       expect(tmpEmpty()).toBe(true);
       expect(h.calls.filter((c) => c[0] === "approve")).toEqual([["approve", CHANGE]]);
       expect(h.calls.some((c) => c[0] === "reword")).toBe(false);
@@ -278,11 +302,38 @@ describe("bench runner: throwaway workspaces", () => {
       expect(record.changeId).toBe(CHANGE);
       expect(record.phase).toBe("done");
       expect(record.error).toBeNull();
-      expect(record.acceptOutput).toBe("");
       expect(record.acceptPassed).toBe(true);
-      expect(record.forbiddenTouched).toEqual(["src/x.ts"]);
+    },
+  );
+
+  test.skipIf(NO_STRESS)("a forbidden path is touched: the run records it", async () => {
+    beforeRun();
+    const h = harness(new ScriptedRuntime(team()));
+    const record = await h.run(makeTask({}, undefined, ["src/x.ts"]));
+    expect(record.forbiddenTouched).toEqual(["src/x.ts"]);
+    expect(tmpEmpty()).toBe(true);
+  });
+
+  test.skipIf(NO_STRESS)(
+    "the factory never sees the payload: no prompt or workspace file has it before the run ends",
+    async () => {
+      beforeRun();
+      const script = team();
+      const present: boolean[] = [];
+      const runtime = new ScriptedRuntime((call) => {
+        // The payload would land at src/x.bench-accept.txt; it must not exist during the run.
+        present.push(existsSync(join(call.spec.context.workspace, "src/x.bench-accept.txt")));
+        return script(call);
+      });
+      const h = harness(runtime);
+      const record = await h.run(makeTask());
       expect(runtime.calls.length).toBeGreaterThan(0);
+      expect(present.length).toBe(runtime.calls.length);
+      expect(present).not.toContain(true);
       expect(runtime.calls.some((c) => c.prompt.includes(MARKER))).toBe(false);
+      // It is copied only for the acceptance check, which then finds it.
+      expect(record.acceptPassed).toBe(true);
+      expect(record.acceptOutput).toBe("");
     },
   );
 
