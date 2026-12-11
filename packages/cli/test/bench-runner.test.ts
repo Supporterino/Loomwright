@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BenchConfig } from "@loomwright/core/bench/config";
@@ -16,6 +24,7 @@ import {
 import { type GoldenTask, loadTask } from "@loomwright/core/bench/tasks";
 import type { Io } from "@loomwright/core/io";
 import { readFactoryEnv } from "@loomwright/core/legacy-names";
+import { sandboxEnabled } from "@loomwright/core/policy/sandbox";
 import { newRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
@@ -170,6 +179,35 @@ describe("bench runner: pure helpers", () => {
       collision: "src/x.bench-accept.txt",
     });
     expect(readFileSync(join(root, "src/x.bench-accept.txt"), "utf8")).toBe("mine");
+  });
+
+  test("payload target behind a symlink out of the root is a collision and nothing is written", () => {
+    const task = makeTask();
+    const root = join(tmp, "ws");
+    const outside = join(tmp, "outside");
+    mkdirSync(outside, { recursive: true });
+    mkdirSync(root, { recursive: true });
+    symlinkSync(outside, join(root, "src"));
+    const res = copyPayload(root, task.payload);
+    expect(res.collision).toBe("src/x.bench-accept.txt");
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  test("accept script cannot write outside its workspace root (macOS sandbox)", async () => {
+    // test/setup.ts turns the sandbox off for the suite; this test needs it on.
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    delete process.env.AI_FACTORY_SANDBOX;
+    try {
+      if (!sandboxEnabled("auto")) return; // no sandbox-exec on this machine
+      const root = join(tmp, "ws");
+      mkdirSync(root, { recursive: true });
+      const task = makeTask({}, `echo x > "${join(tmp, "escaped.txt")}"\n`);
+      const res = await runAccept(root, task, "done", null);
+      expect(res.passed).toBe(false);
+      expect(existsSync(join(tmp, "escaped.txt"))).toBe(false);
+    } finally {
+      if (saved !== undefined) process.env.AI_FACTORY_SANDBOX = saved;
+    }
   });
 
   test("scenario: a passing acceptance check (exit 0 with BENCH_* set and the output kept)", async () => {
