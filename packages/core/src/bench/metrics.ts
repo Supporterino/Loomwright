@@ -53,7 +53,7 @@ export function countRewords(ledger: UsageLedger): number {
 
 /**
  * Share of spec tasks whose first `gate.report` passed, overall and per gate name. A task
- * without a report counts by `failures === 0`; without any report `byGate` is empty.
+ * without a report counts when it is merged with `failures === 0`; without any report `byGate` is empty.
  */
 export function firstAttemptPass(
   state: RunState | undefined,
@@ -72,7 +72,8 @@ export function firstAttemptPass(
       }
     }
     if (first === undefined) {
-      if (task.failures === 0) passedTasks += 1;
+      // Only a merged task can pass without a report; pending or running ones never finished.
+      if (task.status === "merged" && task.failures === 0) passedTasks += 1;
       continue;
     }
     if (first.data.passed) passedTasks += 1;

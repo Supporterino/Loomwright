@@ -143,6 +143,18 @@ describe("firstAttemptPass", () => {
     expect(firstAttemptPass(state, [])).toEqual({ overall: 0.5, byGate: {} });
   });
 
+  test("unfinished tasks without a report do not count as passed", () => {
+    const state = withState({
+      tasks: [
+        task("1.1"),
+        task("1.2", { status: "pending" }),
+        task("1.3", { status: "running" }),
+        task("1.4", { status: "failed" }),
+      ],
+    });
+    expect(firstAttemptPass(state, []).overall).toBe(0.25);
+  });
+
   test("follow-up tasks are not spec tasks", () => {
     const state = withState({ tasks: [task("1.1"), task("2.1", { kind: "review-fix" })] });
     expect(firstAttemptPass(state, []).overall).toBe(1);
