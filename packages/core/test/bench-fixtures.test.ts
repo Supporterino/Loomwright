@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli } from "../../../test/helpers.ts";
 import {
   BENCH_FIXTURES,
+  type BenchFixture,
   type BuiltWorkspace,
   buildFixture,
   fixtureRepoNames,
@@ -35,6 +36,35 @@ describe("bench fixtures", () => {
     const res = await exec(["sh", "-c", gate], { cwd: ws.root });
     expect(res.stderr + res.stdout).toContain("pass");
     expect(res.code).toBe(0);
+  });
+
+  test("scenario: fixture install does not see provider keys or forge tokens", async () => {
+    const prev = { key: process.env.ANTHROPIC_API_KEY, tok: process.env.GITHUB_TOKEN };
+    process.env.ANTHROPIC_API_KEY = "sk-secret";
+    process.env.GITHUB_TOKEN = "gh-secret";
+    try {
+      const fixture = {
+        name: "env-probe",
+        layout: "single",
+        repos: [
+          {
+            name: "app",
+            path: ".",
+            files: { "README.md": "x\n" },
+            gates: {},
+            install: 'printf "%s|%s" "$ANTHROPIC_API_KEY" "$GITHUB_TOKEN" > probe.txt',
+          },
+        ],
+      } satisfies BenchFixture;
+      const ws = await buildFixture(fixture, { install: true });
+      built.push(ws);
+      expect(readFileSync(join(ws.root, "probe.txt"), "utf8")).toBe("|");
+    } finally {
+      if (prev.key === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = prev.key;
+      if (prev.tok === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = prev.tok;
+    }
   });
 
   test("scenario: ai-submodules is a submodules workspace with a contract", async () => {
