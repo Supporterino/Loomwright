@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
+const CHANGESET_TERMS = [
+  "2.0.0",
+  "LOOMWRIGHT_NO_DEPRECATION_WARNINGS",
+  "LOOMWRIGHT_AGENT",
+  "ai-factory",
+];
 const OLD_REPO = "supporterino/ai-factory";
 const NEW_REPO_URL = "git+https://github.com/Supporterino/Loomwright.git";
 
@@ -76,6 +82,26 @@ describe("release-readiness", () => {
     expect(checklist).toContain("`npm`");
     expect(steps[indexOfLine(steps, "repository.url")]).toContain(NEW_REPO_URL);
   });
+
+  test("changeset content", () => {
+    const dir = join(ROOT, ".changeset");
+    const bodies = readdirSync(dir)
+      .filter((name) => name.endsWith(".md") && name !== "README.md")
+      .map((name) => readFileSync(join(dir, name), "utf8"))
+      .flatMap((text) => {
+        const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(text);
+        const patches = match?.[1]?.split(/\r?\n/).includes('"@loomwright/cli": patch') ?? false;
+        return patches ? [match?.[2] ?? ""] : [];
+      })
+      .filter((body) => CHANGESET_TERMS.every((term) => body.includes(term)));
+    // Releasing deletes the changeset; the released changelog section then carries the same note.
+    if (bodies.length === 0) {
+      const changelog = read("CHANGELOG.md");
+      for (const term of CHANGESET_TERMS) expect(changelog, term).toContain(term);
+    } else {
+      expect(bodies).toHaveLength(1);
+    }
+  });
 });
 
 describe("legacy-name-deprecation", () => {
@@ -125,6 +151,22 @@ describe("legacy-name-deprecation", () => {
       expect(line, name).toMatch(/because|bundle|handshake|reason/);
     }
     expect(internal).toContain("plugin");
+  });
+
+  test("audit groups are present", () => {
+    const start = doc.search(/^## Remaining `ai-factory` references/m);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const rest = doc.slice(start);
+    const end = rest.slice(1).search(/\n## /);
+    const audit = end === -1 ? rest : rest.slice(0, end + 1);
+    const intentional = audit.search(/^### Intentional$/m);
+    const fixed = audit.search(/^### Fixed$/m);
+    expect(intentional).toBeGreaterThanOrEqual(0);
+    expect(fixed).toBeGreaterThan(intentional);
+    const group = audit.slice(intentional, fixed);
+    for (const word of ["alias", "changelog", "ADR", "audit", "research", "fixture"]) {
+      expect(group.toLowerCase(), word).toContain(word.toLowerCase());
+    }
   });
 
   test("ADR is indexed and name-free", () => {
