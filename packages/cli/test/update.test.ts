@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -565,5 +566,37 @@ describe("update from a 1.0.0 install migrates the managed blocks", () => {
     const plan = JSON.parse(dry.out) as { changes: { path: string; action: string }[] };
     expect(plan.changes.find((c) => c.path === "AGENTS.md")?.action).toBe("keep-user-edit");
     expect(read("AGENTS.md")).toBe(before);
+  });
+
+  test("a real update three-way merges a user-edited old block instead of overwriting it", async () => {
+    let oldBlock = "";
+    await install((files) => {
+      const text = files["AGENTS.md"] ?? "";
+      oldBlock = text.slice(0, text.indexOf(OLD_END) + OLD_END.length);
+      files["AGENTS.md"] = text.replace(
+        "\nRules for every agent:",
+        "\n- Team rule: be nice.\n\nRules for every agent:",
+      );
+    });
+    // A real install records the previous render as a git blob, the three-way merge base.
+    const base = spawnSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: root,
+      input: oldBlock,
+      encoding: "utf8",
+    });
+    const lock = JSON.parse(read("factory.lock.json")) as {
+      managed: Record<string, { blob: string }>;
+    };
+    expect(base.stdout.trim()).toBe(lock.managed["AGENTS.md"]?.blob ?? "");
+    const run = await cli(root, "update");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(run.out).toContain("merge with your edits: AGENTS.md");
+    const text = read("AGENTS.md");
+    expect(count(text, "- Team rule: be nice.")).toBe(1);
+    expect(count(text, NEW_START)).toBe(1);
+    expect(count(text, NEW_END)).toBe(1);
+    expect(text).not.toContain(OLD_START);
+    expect(text).not.toContain(OLD_END);
+    expect(text).toContain('--graph "$LOOMWRIGHT_GRAPH"');
   });
 });

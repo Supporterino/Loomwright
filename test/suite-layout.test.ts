@@ -126,6 +126,18 @@ describe("stress and meta tests are opt-in", () => {
     );
   });
 
+  test("the real-opencode E2E and graphify suites gate on the E2E variable (either name)", () => {
+    const e2e = readFileSync(join(cliTests, "opencode-runtime.e2e.test.ts"), "utf8");
+    expect(e2e).toContain('readFactoryEnv(process.env, "E2E") === "1"');
+    const graph = readFileSync(join(cliTests, "graph.test.ts"), "utf8");
+    expect(graph).toContain('readFactoryEnv(process.env, "E2E") !== "1"');
+  });
+
+  test("the ponytail stress suite gates on the STRESS variable (either name)", () => {
+    const ponytail = readFileSync(join(cliTests, "ponytail.test.ts"), "utf8");
+    expect(ponytail).toContain('test.skipIf(readFactoryEnv(process.env, "STRESS") !== "1")(');
+  });
+
   test("the golden capture still feeds the other tests", () => {
     const golden = readFileSync(join(cliTests, "events-golden.test.ts"), "utf8");
     // `beforeAll` is not gated, and the re-capture test is the only gated one.

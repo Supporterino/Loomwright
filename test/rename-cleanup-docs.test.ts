@@ -189,6 +189,15 @@ describe("package-identity", () => {
     }
   });
 
+  test("the published manifest points at the Loomwright repository", () => {
+    const manifest: unknown = JSON.parse(read("packages", "cli", "package.json"));
+    expect(manifest).toMatchObject({
+      repository: { url: NEW_REPO_URL },
+      homepage: "https://github.com/Supporterino/Loomwright#readme",
+      bugs: { url: "https://github.com/Supporterino/Loomwright/issues" },
+    });
+  });
+
   test("the root manifest points at the Loomwright repository", () => {
     const manifest: unknown = JSON.parse(read("package.json"));
     expect(manifest).toMatchObject({
