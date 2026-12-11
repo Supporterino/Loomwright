@@ -75,7 +75,7 @@ The estimator SHALL plan `baseTokens + expectedTasks × tokensPerTask` tokens pe
 #### Scenario: a known estimate
 
 - **WHEN** baseTokens is 100000, tokensPerTask is 50000, expectedTasks is 2, repeat is 2, roleShare is `{implementer: 1}`, outputRatio is 0.1, and the implementer price is 3 (input) and 15 (output)
-- **THEN** the estimate is 400000 tokens and 1.62 USD (360000 × 3 + 40000 × 15, divided by 1e6)
+- **THEN** the estimate is 400000 tokens and 1.68 USD (360000 × 3 + 40000 × 15, divided by 1e6)
 
 ### Requirement: Cost cap
 
