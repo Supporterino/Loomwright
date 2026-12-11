@@ -5,8 +5,9 @@ import { isSpecPath } from "../approval/approval.ts";
 import { maybeExport } from "../artifacts/export.ts";
 import { sessionInstructionPaths } from "../config/instructions.ts";
 import { repoLanguages } from "../config/schema.ts";
+import { reportStepResult } from "../crossrepo/report.ts";
 import { artifactSteps } from "../crossrepo/steps.ts";
-import { applyMoved, applySync, syncStep } from "../crossrepo/sync.ts";
+import { syncStep } from "../crossrepo/sync.ts";
 import { PreconditionError } from "../errors.ts";
 import { gitOk } from "../exec.ts";
 import type { InstallStep } from "../gates/install.ts";
@@ -262,38 +263,12 @@ async function checkArtifactDrift(
       force: true,
     });
     if (result.status === "skipped") continue;
+    const report = await reportStepResult(p, id, result, { drift: true });
+    for (const c of report.changed) {
+      drifted.push(c.repo);
+      if (result.status === "synced") p.out(`⚠ artifact ${result.name} drifted in ${c.repo}`);
+    }
     if (result.status === "failed") {
-      const moved = result.moved ?? [];
-      if (moved.length > 0) {
-        await p.update(id, (d) => {
-          applyMoved(d, result.key, moved);
-        });
-        for (const c of moved) {
-          if (!c.changed) continue;
-          drifted.push(c.repo);
-          p.emit("artifact.drift", { name: result.name, repo: c.repo, paths: c.paths });
-        }
-        p.emit("artifact.synced", {
-          name: result.name,
-          provider: result.provider,
-          providerHead: "",
-          changed: true,
-          consumers: moved.map(({ repo, changed, commit, paths }) => ({
-            repo,
-            changed,
-            ...(commit === undefined ? {} : { commit }),
-            paths,
-          })),
-        });
-      }
-      const reason = `artifact ${result.name} failed: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`;
-      p.emit("artifact.failed", {
-        name: result.name,
-        provider: result.provider,
-        command: result.command,
-        exitCode: result.exitCode,
-        reason: result.output === "" ? reason : `${reason}\n${result.output}`,
-      });
       return {
         drifted,
         failure: {
@@ -302,28 +277,6 @@ async function checkArtifactDrift(
         },
       };
     }
-    if (!result.changed) continue;
-    await p.update(id, (d) => {
-      applySync(d, result);
-    });
-    for (const c of result.consumers) {
-      if (!c.changed) continue;
-      drifted.push(c.repo);
-      p.emit("artifact.drift", { name: result.name, repo: c.repo, paths: c.paths });
-      p.out(`⚠ artifact ${result.name} drifted in ${c.repo}`);
-    }
-    p.emit("artifact.synced", {
-      name: result.name,
-      provider: result.provider,
-      providerHead: result.providerHead,
-      changed: true,
-      consumers: result.consumers.map(({ repo, changed, commit, paths }) => ({
-        repo,
-        changed,
-        ...(commit === undefined ? {} : { commit }),
-        paths,
-      })),
-    });
   }
   return { drifted };
 }
