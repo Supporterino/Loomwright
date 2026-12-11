@@ -137,6 +137,19 @@ describe("reapprove --allow-plan-change", () => {
     expect(readFileSync(patch, "utf8")).toContain("BROKEN");
   });
 
+  test("Replaced and removed tasks: their stale context packs are deleted, kept packs stay", async () => {
+    await pausedChange();
+    const pack = (taskId: string): string => join(fx.root, ".factory/context", ID, `${taskId}.md`);
+    expect(existsSync(pack("1.1"))).toBe(true);
+    expect(existsSync(pack("1.2"))).toBe(true);
+    writePlan([T11, { ...T12, touches: ["internal/other/**"] }]);
+
+    const res = await cli(fx.root, "reapprove", ID, "--allow-plan-change");
+    expect(res.code).toBe(ExitCode.Ok);
+    expect(existsSync(pack("1.2"))).toBe(false);
+    expect(existsSync(pack("1.1"))).toBe(true);
+  });
+
   test("Interrupted re-plan: the approval is not re-stamped, so a retry re-plans", async () => {
     await pausedChange();
     const approvalBytes = readFileSync(approvalFile());
