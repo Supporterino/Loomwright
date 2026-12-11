@@ -130,7 +130,7 @@ describe("resolveBenchDir", () => {
   });
 
   test("the default points at packages/core/test/bench", () => {
-    expect(defaultBenchDir().endsWith(join("packages", "core", "test", "bench"))).toBe(true);
+    expect(defaultBenchDir()?.endsWith(join("packages", "core", "test", "bench"))).toBe(true);
   });
 });
 
