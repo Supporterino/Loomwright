@@ -1,0 +1,21 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { App } from "./App";
+import { StatusBadge } from "./StatusBadge";
+
+const labels = { ok: "OK", degraded: "Degraded", down: "Down" } as const;
+
+for (const status of ["ok", "degraded", "down"] as const) {
+  test(`renders the ${status} badge with its label`, () => {
+    const html = renderToStaticMarkup(<StatusBadge status={status} />);
+    expect(html).toContain(`class="badge badge-${status}"`);
+    expect(html).toContain(`>${labels[status]}<`);
+  });
+}
+
+test("App shows the ok badge next to the heading", () => {
+  const html = renderToStaticMarkup(<App />);
+  expect(html).toContain("badge-ok");
+  expect(html).toContain("OK");
+  expect(html).toContain("Hello");
+});

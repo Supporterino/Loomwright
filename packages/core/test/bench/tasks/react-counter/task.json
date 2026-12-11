@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "react-counter",
+  "fixture": "ai-submodules",
+  "request": "In the frontend repo, add `src/Counter.tsx`. It must export a React component `function Counter({ initial = 0, step = 1 }: { initial?: number; step?: number })` that renders a `<button type=\"button\">` whose text is `Count: <n>` (for example `Count: 3`), starting at `initial`; clicking the button adds `step` to the count (use `useState`). It must also export a pure function `nextCount(current: number, step: number): number` that returns `current + step`, so the behaviour can be tested without a DOM. Keep the existing App test passing and add no new dependencies.",
+  "difficulty": "easy",
+  "repos": ["frontend"],
+  "expectedTasks": 1,
+  "timeoutSeconds": 900,
+  "expect": "done",
+  "requires": ["bun"],
+  "acceptTimeoutSeconds": 300
+}
