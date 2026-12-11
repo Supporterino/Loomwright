@@ -94,9 +94,9 @@ const BASELINE_TEST_CASES: Record<string, number> = {
   "usage.test.ts": 3,
   "workspace-usage.test.ts": 9,
 };
-// shortcut: a skipIf/if condition with nested parentheses is not matched, extend if one is gated.
+// shortcut: a skipIf/if condition supports one level of nested parentheses, extend if deeper.
 const TEST_DECLARATION =
-  /^\s*(?:test|it)(?:\.(?:each|skip|only|todo|concurrent|failing)|\.(?:skipIf|if)\([^)]*\))*\s*\(/gm;
+  /^\s*(?:test|it)(?:\.(?:each|skip|only|todo|concurrent|failing)|\.(?:skipIf|if)\((?:[^()]|\([^()]*\))*\))*\s*\(/gm;
 
 function declaredTests(source: string): number {
   return source.match(TEST_DECLARATION)?.length ?? 0;
@@ -344,7 +344,7 @@ describe("dependency rule", () => {
 });
 
 describe("the declaration counter", () => {
-  const gate = 'process.env.AI_FACTORY_STRESS !== "1"';
+  const gate = 'readFactoryEnv(process.env, "STRESS") !== "1"';
 
   test("a skipIf test is counted", () => {
     const source = ['test("a", () => {});', `test.skipIf(${gate})("b", () => {});`].join("\n");
@@ -362,6 +362,11 @@ describe("the declaration counter", () => {
       'it.skip("z", () => {});',
     ].join("\n");
     expect(declaredTests(source)).toBe(3);
+  });
+
+  test("a skipIf test with the old simple gate is still counted", () => {
+    const old = 'process.env.AI_FACTORY_STRESS !== "1"';
+    expect(declaredTests(`test.skipIf(${old})("e", () => {});`)).toBe(1);
   });
 
   test("describe.skipIf is not counted", () => {

@@ -299,7 +299,9 @@ describe("documentation", () => {
     expect(adr).toContain("AI_FACTORY_STRESS=1");
     expect(adr).not.toContain("Loomwright");
     expect(read("docs/decisions/README.md")).toContain("| [0056](0056-opt-in-stress-tests.md)");
-    expect(read("AGENTS.md").split("<!-- ai-factory:start")[0]).toContain("AI_FACTORY_STRESS=1");
+    expect(read("AGENTS.md").split(/<!-- (?:loomwright|ai-factory):start/)[0]).toMatch(
+      /(?:LOOMWRIGHT|AI_FACTORY)_STRESS=1/,
+    );
   });
 
   test("ADR indexed: ADR-0057 records the multi-repo operator fixes", () => {

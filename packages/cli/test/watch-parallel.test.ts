@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { readFactoryEnv } from "@loomwright/core/legacy-names";
 
 const ROOT = join(import.meta.dir, "../../..");
 const REPETITIONS = 3;
@@ -11,8 +12,8 @@ function tail(text: string, limit = 2_000): string {
 }
 
 describe("the status --watch suite is deterministic", () => {
-  // Opt-in stress test (ADR-0056): AI_FACTORY_STRESS=1 runs it.
-  test.skipIf(process.env.AI_FACTORY_STRESS !== "1")(
+  // Opt-in stress test (ADR-0056): LOOMWRIGHT_STRESS=1 (or the deprecated AI_FACTORY_STRESS=1) runs it.
+  test.skipIf(readFactoryEnv(process.env, "STRESS") !== "1")(
     `repeated parallel runs stay green (${REPETITIONS} repetitions)`,
     () => {
       const failures: string[] = [];
