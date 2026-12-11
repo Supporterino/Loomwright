@@ -1,0 +1,82 @@
+## 1. loomwright
+
+- [ ] 1.1 Add the bench config schema and loader (`schemaVersion: 1`, `models` validated with the factory config's model-id rules, `prices`, `estimate` with baseTokens/tokensPerTask/roleShare/outputRatio, `suites`, `thresholds` with defaults), the bench-dir resolution with `--dir` override and the "needs a checkout or --dir" precondition, plus unit tests
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/bench/config.ts, packages/core/test/bench-config.test.ts
+- [ ] 1.2 Add the bench fixtures `single-ts` and `ai-submodules` as file maps seeded from the test fixtures, extended with `src/index.ts`/`bunfig.toml`, a Go `health_test.go`, a `bun test` frontend with `src/App.test.tsx`, per-repo gate overrides and repo names, plus a builder that materialises a fixture into a temp dir; unit tests prove the pristine `single-ts` test gate passes and `ai-submodules` initialises as a submodules layout with backend, frontend and deploy
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/bench/fixtures.ts, packages/core/test/bench-fixtures.test.ts
+- [ ] 1.3 Add the golden task loader: `task.json` schema (`schemaVersion: 1`, id, fixture, request, difficulty, repos checked against the fixture, expectedTasks, timeoutSeconds, expect, requires, acceptTimeoutSeconds), `forbidden.json` schema, `accept/run.sh` and `accept/files/**.txt` payload mapping, id/directory match, suite resolution and unknown-id errors, plus unit tests on temp task dirs
+  - repo: loomwright
+  - deps: 1.1, 1.2
+  - touches: packages/core/src/bench/tasks.ts, packages/core/test/bench-tasks.test.ts
+- [ ] 1.4 Add the result schema (`schemaVersion: 1`, run record with every metric field, task summary, aggregate, environment), result file naming with `-n` suffixes, read/write with the unsupported-version error, median/rate aggregation and the markdown summary, plus unit tests
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/bench/result.ts, packages/core/test/bench-result.test.ts
+- [ ] 1.5 Add the cost estimator (per-run formula, per-role split, unpriced models, totals over tasks × repeats) and the actual-cost function (reported cost first, priced fallback, `costSource`), plus unit tests that include the 400000-token / 1.62 USD example
+  - repo: loomwright
+  - deps: 1.1
+  - touches: packages/core/src/bench/cost.ts, packages/core/test/bench-cost.test.ts
+- [ ] 1.6 Add environment capture (Loomwright VERSION, checkout git sha and dirty flag or `unknown`, `opencode`/`openspec`/`graphify` versions or `unavailable`, models, repeat, bench config hash, platform), with unit tests using the stubs in `test/fixtures/bin/` and an empty PATH
+  - repo: loomwright
+  - deps: 1.4
+  - touches: packages/core/src/bench/environment.ts, packages/core/test/bench-environment.test.ts
+- [ ] 1.7 Add metric collection from a finished throwaway workspace: phase/finalPass, firstAttemptPass overall and byGate from `gate.report` events, retries, fixRounds, findings by severity, diff across repos excluding `openspec/`, tokens by role, cost, rewords and specQuality; unit tests use synthetic run state, events, usage ledgers and git repos
+  - repo: loomwright
+  - deps: 1.4, 1.5
+  - touches: packages/core/src/bench/metrics.ts, packages/core/test/bench-metrics.test.ts
+- [ ] 1.8 Add the generic runner: build a fixture workspace in a temp dir, init, apply pinned models, gate overrides and a variant overlay, run, record the spec hash, auto-approve without reword, enforce the timeout with abort, check out change branches, copy the payload (refusing collisions), run `accept/run.sh` with the BENCH_* env, check forbidden paths, collect metrics, and always delete the temp dir; tests drive it with `ScriptedRuntime` against a temp bench dir with a tiny task
+  - repo: loomwright
+  - deps: 1.3, 1.7
+  - touches: packages/core/src/bench/runner.ts, packages/core/test/bench-runner.test.ts
+- [ ] 1.9 Move `bench ponytail` onto the generic runner, keeping every export of `ponytail.ts`, its flags, file names, JSON keys and markdown; add a unit test asserting `benchMarkdown` output for a fixed input is byte-identical to the pre-change output, and run the STRESS-gated `packages/cli/test/ponytail.test.ts` once by hand and report the result
+  - repo: loomwright
+  - deps: 1.8
+  - touches: packages/core/src/bench/ponytail.ts, packages/core/test/bench-ponytail.test.ts
+- [ ] 1.10 Add the compare logic: load two results by path or stem, per-task and aggregate A/B/delta rows, tasks only in one run, threshold checks (absolute drops for rates, relative increases for tokens/cost/wall time, any increase in forbidden touches), a model and repeat mismatch warning, and a table renderer; unit tests on synthetic results
+  - repo: loomwright
+  - deps: 1.1, 1.4
+  - touches: packages/core/src/bench/compare.ts, packages/core/test/bench-compare.test.ts
+- [ ] 1.11 Add the TypeScript golden tasks `ts-paginate-fix`, `ts-lru-cache` and `ts-contradictory-sum` (expect paused, forbids `src/sum.ts` and `src/sum.test.ts`, accept requires `BENCH_PHASE=paused`), each with `task.json`, `accept/run.sh`, `.txt` payloads and `forbidden.json` where needed
+  - repo: loomwright
+  - deps: 1.2, 1.3
+  - touches: packages/core/test/bench/tasks/ts-*/**
+- [ ] 1.12 Add the Go golden tasks `go-health-method` (405 with `Allow` for non-GET, forbids `repos/backend/api/openapi.yaml`) and `go-request-id` (request-id middleware), with hidden `httptest` payloads, `requires: ["go"]`
+  - repo: loomwright
+  - deps: 1.2, 1.3
+  - touches: packages/core/test/bench/tasks/go-*/**
+- [ ] 1.13 Add the React golden tasks `react-counter` and `react-status-badge` (used by `App`), with hidden `react-dom/server` payloads run by `bun test`, `requires: ["bun"]`
+  - repo: loomwright
+  - deps: 1.2, 1.3
+  - touches: packages/core/test/bench/tasks/react-*/**
+- [ ] 1.14 Add the Helm golden task `helm-resources` and the cross-repo tasks `contract-health-version` (OpenAPI `version` field, backend and regenerated frontend types) and `contract-service-port` (values-schema `service.port`, backend `PORT` env), with accept checks that assert on the OpenAPI document and `values.schema.json` using Bun's YAML parser
+  - repo: loomwright
+  - deps: 1.2, 1.3
+  - touches: packages/core/test/bench/tasks/helm-*/**, packages/core/test/bench/tasks/contract-*/**
+- [ ] 1.15 Add `packages/core/test/bench/bench.config.jsonc` (pinned models, prices, estimate parameters, `golden` suite listing all 10 tasks, default thresholds from design.md) and a catalogue test: every task validates, coverage counts, a pause task, no discoverable or compilable file in the catalogue, every task in the golden suite exactly once, and the pristine accept check of `ts-contradictory-sum` passes with `BENCH_PHASE=paused` and fails with `done`
+  - repo: loomwright
+  - deps: 1.1, 1.3, 1.11, 1.12, 1.13, 1.14
+  - touches: packages/core/test/bench/bench.config.jsonc, packages/core/test/bench-catalogue.test.ts
+- [ ] 1.16 Add `bench run` (`--suite`, `--task`, `--repeat` 1–20, `--max-cost`, `--dir`, `--yes`, `--json`) with toolchain preflight, estimate, confirmation, cost cap, result and markdown writing after every run, and exit codes from the spec; dispatch `run` from `bench.ts` and register it in subcommands and completion; CLI tests use `ScriptedRuntime` and a temp bench dir, including the untouched-workspace check
+  - repo: loomwright
+  - deps: 1.5, 1.6, 1.8
+  - touches: packages/cli/src/commands/bench.ts, packages/cli/src/commands/bench-run.ts, packages/cli/src/completion.ts, packages/cli/test/bench-run.test.ts, packages/cli/test/completion.test.ts, packages/cli/test/cli-usage.test.ts
+- [ ] 1.17 Add `bench compare <runA> <runB> [--json]` (exit 1 on regression, 2 on an unknown run) and `bench list [--json]` (suites including ponytail, tasks, past results), dispatched from `bench.ts` and registered in completion, with CLI tests
+  - repo: loomwright
+  - deps: 1.10, 1.16
+  - touches: packages/cli/src/commands/bench.ts, packages/cli/src/commands/bench-compare.ts, packages/cli/src/commands/bench-list.ts, packages/cli/src/completion.ts, packages/cli/test/bench-compare.test.ts, packages/cli/test/bench-list.test.ts, packages/cli/test/completion.test.ts
+- [ ] 1.18 Add the opt-in `bench.e2e.test.ts`, gated on `LOOMWRIGHT_E2E=1` and an installed opencode, that runs `bench run --task ts-paginate-fix --yes` against the stub model server with an isolated HOME, and asserts a schema-valid result file, a recorded environment and a removed temp dir
+  - repo: loomwright
+  - deps: 1.11, 1.15, 1.16
+  - touches: packages/cli/test/bench.e2e.test.ts
+- [ ] 1.19 Add `.github/workflows/bench.yml` (`workflow_dispatch` only, inputs suite/task/repeat and required `cost_cap`, `contents: read`, installs Bun, opencode, Go and Helm, runs `bench run … --yes --max-cost`, uploads `docs/bench/`, no push) and a test that parses it and asserts that `ci.yml` never runs or calls the bench
+  - repo: loomwright
+  - deps: 1.16
+  - touches: .github/workflows/bench.yml, test/bench-workflow.test.ts
+- [ ] 1.20 Write `docs/bench/README.md` (adding a task, payload `.txt` convention, interpreting `compare`, recommended `--repeat 3` and thresholds, cost cap), update the `docs/cli.md` `bench` section, add ADR `0060-bench-eval-harness.md` (metric definitions, why spec auto-approval is acceptable) with its README row, add the minor changeset, and refresh `test/timings.json` with `bun run test:timings`
+  - repo: loomwright
+  - deps: 1.9, 1.15, 1.17, 1.18, 1.19
+  - touches: docs/bench/README.md, docs/cli.md, docs/decisions/0060-bench-eval-harness.md, docs/decisions/README.md, .changeset/add-bench-eval-harness.md, test/timings.json, test/docs.test.ts
