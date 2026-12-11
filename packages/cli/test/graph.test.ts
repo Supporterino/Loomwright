@@ -8,6 +8,7 @@ import { resolveGates } from "@loomwright/core/gates/resolve";
 import { worktreeFiles } from "@loomwright/core/gates/targets";
 import { dependentFiles, graphFile, graphStatus, updateGraph } from "@loomwright/core/graph/graph";
 import { GraphUpdater } from "@loomwright/core/graph/updater";
+import { readFactoryEnv } from "@loomwright/core/legacy-names";
 import { loadRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
@@ -201,9 +202,9 @@ describe("workspace graph (stub graphify)", () => {
   });
 });
 
-/** Opt-in: the real graphify over the submodule fixture (AI_FACTORY_E2E=1). */
+/** Opt-in: the real graphify over the submodule fixture (LOOMWRIGHT_E2E=1). */
 const REAL_GRAPHIFY = Bun.which("graphify") ?? join(homedir(), ".local/bin/graphify");
-describe.skipIf(process.env.AI_FACTORY_E2E !== "1" || !existsSync(REAL_GRAPHIFY))(
+describe.skipIf(readFactoryEnv(process.env, "E2E") !== "1" || !existsSync(REAL_GRAPHIFY))(
   "real graphify",
   () => {
     test("one graph over the AI repo and its submodules; incremental update", async () => {

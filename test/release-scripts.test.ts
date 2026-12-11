@@ -122,7 +122,12 @@ describe("release workflows", () => {
 
   test("the e2e workflow runs the moved runtime test", () => {
     expect(E2E_WORKFLOW).toContain("bun test packages/cli/test/opencode-runtime.e2e.test.ts");
-    expect(E2E_WORKFLOW).toContain('AI_FACTORY_E2E: "1"');
+    expect(E2E_WORKFLOW).toContain('LOOMWRIGHT_E2E: "1"');
+    expect(E2E_WORKFLOW).not.toContain("AI_FACTORY_E2E");
+    for (const workflow of [CI_WORKFLOW, RELEASE_WORKFLOW]) {
+      expect(workflow).toContain('PREFIX="$RUNNER_TEMP/loomwright"');
+      expect(workflow).not.toContain("$RUNNER_TEMP/ai-factory");
+    }
     expect(E2E_WORKFLOW).toContain('opencode: ["2.1.2", "2.2.0"]');
   });
 

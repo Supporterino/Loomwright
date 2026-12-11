@@ -9,6 +9,7 @@ import { projectRunState } from "@loomwright/core/events/project";
 import { RunEvent, type RunSnapshot, reduce } from "@loomwright/core/events/protocol";
 import type { EventSink } from "@loomwright/core/events/sink";
 import { TerminalSink } from "@loomwright/core/events/terminal";
+import { readFactoryEnv } from "@loomwright/core/legacy-names";
 import { approve } from "@loomwright/core/pipeline/approve";
 import { Pipeline } from "@loomwright/core/pipeline/context";
 import { design, intake } from "@loomwright/core/pipeline/design";
@@ -420,8 +421,8 @@ describe("event goldens", () => {
     }
   });
 
-  // Opt-in stress test (ADR-0056): AI_FACTORY_STRESS=1 runs it.
-  test.skipIf(process.env.AI_FACTORY_STRESS !== "1")(
+  // Opt-in stress test (ADR-0056): LOOMWRIGHT_STRESS=1 (or the deprecated AI_FACTORY_STRESS=1) runs it.
+  test.skipIf(readFactoryEnv(process.env, "STRESS") !== "1")(
     "the goldens are committed and normalised: re-running the capture produces the same bytes",
     async () => {
       for (const kind of ["single", "submodules"] as const) {
