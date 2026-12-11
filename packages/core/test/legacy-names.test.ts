@@ -3,7 +3,7 @@ import { DEPRECATED_IN, REMOVED_IN, readFactoryEnv } from "../src/legacy-names.t
 
 describe("legacy-names", () => {
   test("constants carry the agreed versions", () => {
-    expect(DEPRECATED_IN).toBe("1.0.1");
+    expect(DEPRECATED_IN).toBe("1.6.1");
     expect(REMOVED_IN).toBe("2.0.0");
   });
 
