@@ -76,17 +76,20 @@ export function serverEnv(
     const value = base[name];
     if (value !== undefined) env[name] = value;
   }
+  const graph = join(root, "graphify-out", "graph.json");
   return {
     ...env,
     ...agentGitEnv({}),
     OPENCODE_PASSWORD: password,
     OPENCODE_DB: join(root, ".factory", "opencode", "opencode.db"),
+    LOOMWRIGHT_WORKSPACE: root,
     AI_FACTORY_WORKSPACE: root,
     // The plugin removes these from every shell it lets run, sandboxes the shell and marks it
     // `AI_FACTORY_SANDBOX=wrapped` so a nested factory run does not wrap it again.
     AI_FACTORY_SCRUB: scrubList().join(","),
     AI_FACTORY_SANDBOX: sandboxEnabled(config.security.sandbox) ? "seatbelt" : "off",
-    AI_FACTORY_GRAPH: join(root, "graphify-out", "graph.json"),
+    LOOMWRIGHT_GRAPH: graph,
+    AI_FACTORY_GRAPH: graph,
     NO_COLOR: "1",
   };
 }

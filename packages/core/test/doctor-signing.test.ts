@@ -3,13 +3,18 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FactoryConfig } from "../src/config/schema.ts";
-import { checkCommitSigning } from "../src/doctor/signing.ts";
+import { checkCommitSigning, doctorSignTimeoutMs } from "../src/doctor/signing.ts";
 import { gitOk } from "../src/exec.ts";
 
 setDefaultTimeout(30_000);
 
 const M = "anthropic/claude-sonnet-5-5";
-const ENV_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"];
+const ENV_KEYS = [
+  "LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS",
+  "AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_NOSYSTEM",
+];
 
 const config = FactoryConfig.parse({
   schemaVersion: 3,
@@ -78,5 +83,28 @@ describe("doctor commit signing", () => {
     const res = await checkCommitSigning(repo, config);
     expect(res.status).toBe("fail");
     expect(res.detail).toContain("no secret key");
+  });
+});
+
+describe("commit and doctor signing timeouts under either name (doctor)", () => {
+  test("the old name alone sets the doctor signing timeout", () => {
+    expect(doctorSignTimeoutMs({ AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS: "1000" })).toBe(1000);
+  });
+
+  test("the new name alone sets the doctor signing timeout", () => {
+    expect(doctorSignTimeoutMs({ LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS: "2000" })).toBe(2000);
+  });
+
+  test("the new name wins when both are set", () => {
+    expect(
+      doctorSignTimeoutMs({
+        LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS: "2000",
+        AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS: "1000",
+      }),
+    ).toBe(2000);
+  });
+
+  test("neither name gives the 15 s default", () => {
+    expect(doctorSignTimeoutMs({})).toBe(15000);
   });
 });

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { FactoryConfig } from "../config/schema.ts";
 import { exec } from "../exec.ts";
 import { SIGNING_KEYS } from "../git/signing.ts";
+import { readFactoryEnv } from "../legacy-names.ts";
 
 export interface SigningCheck {
   status: "ok" | "warn" | "fail";
@@ -34,11 +35,19 @@ async function configValue(root: string, key: string): Promise<string | undefine
   return res.code === 0 && value !== "" ? value : undefined;
 }
 
+const DEFAULT_SIGN_TIMEOUT_MS = 15_000;
+
+/** `LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS` (or deprecated `AI_FACTORY_` name); default 15 s. */
+export function doctorSignTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const value = Number(readFactoryEnv(env, "DOCTOR_SIGN_TIMEOUT_MS"));
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_SIGN_TIMEOUT_MS;
+}
+
 /** Makes a signed commit in a temporary repository; a hanging signer fails fast with a fix. */
 export async function checkCommitSigning(
   root: string,
   config: FactoryConfig,
-  timeoutMs = Number(process.env.AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS ?? 15_000),
+  timeoutMs = doctorSignTimeoutMs(),
 ): Promise<SigningCheck> {
   if (config.commits.sign === false)
     return {
