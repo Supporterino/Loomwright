@@ -4,6 +4,8 @@
  * config before they run any git command.
  */
 
+import { readFactoryEnv } from "../legacy-names.ts";
+
 let mode: "inherit" | false = "inherit";
 
 export function setCommitSigning(m: "inherit" | false): void {
@@ -17,9 +19,9 @@ export function signingArgs(): string[] {
 
 const DEFAULT_COMMIT_TIMEOUT_MS = 120_000;
 
-/** Tests shorten it: AI_FACTORY_COMMIT_TIMEOUT_MS. Default 120 s (the exec default). */
+/** Tests shorten it: LOOMWRIGHT_COMMIT_TIMEOUT_MS (or deprecated AI_FACTORY_COMMIT_TIMEOUT_MS). Default 120 s (the exec default). */
 export function commitTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  const value = Number(env.AI_FACTORY_COMMIT_TIMEOUT_MS);
+  const value = Number(readFactoryEnv(env, "COMMIT_TIMEOUT_MS"));
   return Number.isFinite(value) && value > 0 ? value : DEFAULT_COMMIT_TIMEOUT_MS;
 }
 

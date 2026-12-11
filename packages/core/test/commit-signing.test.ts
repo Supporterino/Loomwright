@@ -14,13 +14,18 @@ import { CommitTimeoutError } from "../src/errors.ts";
 import { gitOk } from "../src/exec.ts";
 import { commitAll, readPendingCommit } from "../src/git/commit.ts";
 import { mergeTask } from "../src/git/merge-queue.ts";
-import { setCommitSigning } from "../src/git/signing.ts";
+import { commitTimeoutMs, setCommitSigning } from "../src/git/signing.ts";
 import { addTaskWorktree } from "../src/git/worktrees.ts";
 
 setDefaultTimeout(30_000);
 
 const BIN = join(import.meta.dir, "../../../test/fixtures/bin");
-const ENV_KEYS = ["AI_FACTORY_COMMIT_TIMEOUT_MS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"];
+const ENV_KEYS = [
+  "LOOMWRIGHT_COMMIT_TIMEOUT_MS",
+  "AI_FACTORY_COMMIT_TIMEOUT_MS",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_NOSYSTEM",
+];
 
 describe("commit signing", () => {
   let tmp: string;
@@ -115,5 +120,28 @@ describe("commit signing", () => {
     expect(merged.status).toBe("merged");
     expect(await headObject()).toContain("stub-signature");
     expect(await git(repo, "log", "-1", "--format=%s%n%b")).toContain("Change-Id: x");
+  });
+});
+
+describe("commit and doctor signing timeouts under either name (commit)", () => {
+  test("the new name alone sets the commit timeout", () => {
+    expect(commitTimeoutMs({ LOOMWRIGHT_COMMIT_TIMEOUT_MS: "1500" })).toBe(1500);
+  });
+
+  test("the old name alone still sets the commit timeout", () => {
+    expect(commitTimeoutMs({ AI_FACTORY_COMMIT_TIMEOUT_MS: "1000" })).toBe(1000);
+  });
+
+  test("the new name wins when both are set", () => {
+    expect(
+      commitTimeoutMs({
+        LOOMWRIGHT_COMMIT_TIMEOUT_MS: "1500",
+        AI_FACTORY_COMMIT_TIMEOUT_MS: "1000",
+      }),
+    ).toBe(1500);
+  });
+
+  test("neither name gives the 120 s default", () => {
+    expect(commitTimeoutMs({})).toBe(120000);
   });
 });

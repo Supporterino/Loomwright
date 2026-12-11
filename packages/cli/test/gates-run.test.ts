@@ -200,8 +200,8 @@ describe("runGates (single repo, override commands)", () => {
     mkdirSync(join(fx.root, ".factory"), { recursive: true });
     try {
       const report = await run({
-        format: `test "$AI_FACTORY_AGENT" = 1 && test -z "$ANTHROPIC_API_KEY"`,
-        lint: "git config --get-regexp '^url\\.ai-factory-push-blocked' >/dev/null",
+        format: `test "$LOOMWRIGHT_AGENT" = 1 && test "$AI_FACTORY_AGENT" = 1 && test -z "$ANTHROPIC_API_KEY"`,
+        lint: "git config --get-regexp '^url\\.loomwright-push-blocked' >/dev/null",
         types: profile
           ? "! touch .factory/gate-was-here"
           : inherited

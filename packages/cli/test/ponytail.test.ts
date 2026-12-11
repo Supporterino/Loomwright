@@ -6,6 +6,7 @@ import { shortcutIn, shortcutsInDiff } from "@loomwright/core/addons/shortcuts";
 import { summarizeVariant } from "@loomwright/core/bench/ponytail";
 import { FactoryConfig, type FactoryConfigInput } from "@loomwright/core/config/schema";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { readFactoryEnv } from "@loomwright/core/legacy-names";
 import { readLock } from "@loomwright/core/lock/lock";
 import { renderWorkspace } from "@loomwright/core/render/workspace";
 import { loadRun } from "@loomwright/core/state/run";
@@ -67,6 +68,8 @@ describe("prompt injection", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(impl).not.toContain("(Yes, this file also applies");
     expect(impl).toContain("Level: full. The rules above.");
+    expect(impl).toContain('--graph "$LOOMWRIGHT_GRAPH"');
+    expect(impl).not.toContain("$AI_FACTORY_GRAPH");
 
     const reviewer = agent(cfg, "reviewer");
     expect(reviewer).toContain("## Review checklist");
@@ -290,8 +293,8 @@ describe("workspace install and pipeline", () => {
     expect(second?.prompt).toContain("src/cache.ts:1: shortcut: in-memory only");
   });
 
-  // Stress test (7 scripted pipelines, ~40 s alone): opt in with AI_FACTORY_STRESS=1 (ADR-0056).
-  test.skipIf(process.env.AI_FACTORY_STRESS !== "1")(
+  // Stress test (7 scripted pipelines, ~40 s alone): opt in with LOOMWRIGHT_STRESS=1 or the deprecated AI_FACTORY_STRESS=1 (ADR-0056).
+  test.skipIf(readFactoryEnv(process.env, "STRESS") !== "1")(
     "bench ponytail runs both variants and writes the comparison",
     async () => {
       const injected: Record<string, boolean> = {};

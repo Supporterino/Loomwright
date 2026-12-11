@@ -1,0 +1,15 @@
+{
+  "changeId": "finish-loomwright-rename-cleanup",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "6ae8b9b68880610ccf8c0c9ba3abf9afd683acba",
+  "hash": "040d367172c64e8eb2592a53b596cbc35ec283578b3781720f96af6f3cf3cf1e",
+  "approvedAt": "2026-12-11T09:08:38.756Z",
+  "history": [
+    {
+      "hash": "f979987d294e6e025c1a146ae16ccd4fa186959c65675c0670482775ab1d5e42",
+      "specCommit": "092a3016736605296b343d35b3acf9cf9693db96",
+      "at": "2026-12-11T08:34:54.182Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}

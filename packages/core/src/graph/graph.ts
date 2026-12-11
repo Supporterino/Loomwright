@@ -9,7 +9,7 @@ import { GRAPHIFY } from "../versions.ts";
 /**
  * The workspace graph (ADR-0006, ADR-0007): one Graphify graph over the AI repo and every
  * submodule, in the gitignored `graphify-out/`, updated by the CLI only. Agents query it
- * read-only with `--graph $AI_FACTORY_GRAPH`.
+ * read-only with `--graph $LOOMWRIGHT_GRAPH`.
  */
 
 export const graphDir = (root: string): string => join(root, "graphify-out");

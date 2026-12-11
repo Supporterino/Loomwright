@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { renderInitialConfig } from "@loomwright/core/config/render";
 import { FactoryConfig } from "@loomwright/core/config/schema";
 import { agentGitEnv } from "@loomwright/core/git/hooks";
-import { BLOCK_MARKERS, renderWorkspace } from "@loomwright/core/render/workspace";
+import {
+  BLOCK_MARKERS,
+  LEGACY_BLOCK_MARKERS,
+  renderWorkspace,
+} from "@loomwright/core/render/workspace";
 import { parse as parseYaml } from "yaml";
 
 const ROOT = join(import.meta.dir, "..");
@@ -79,8 +83,15 @@ describe("product voice", () => {
 });
 
 describe("compatibility surface", () => {
-  test("managed block markers are unchanged", () => {
+  test("managed block markers name loomwright and the legacy markers are still recognised", () => {
     expect(BLOCK_MARKERS).toEqual({
+      "AGENTS.md": {
+        start: "<!-- loomwright:start (managed by loomwright; edit outside this block) -->",
+        end: "<!-- loomwright:end -->",
+      },
+      ".gitignore": { start: "# loomwright:start (managed)", end: "# loomwright:end" },
+    });
+    expect(LEGACY_BLOCK_MARKERS).toEqual({
       "AGENTS.md": {
         start: "<!-- ai-factory:start (managed by ai-factory; edit outside this block) -->",
         end: "<!-- ai-factory:end -->",
@@ -95,14 +106,15 @@ describe("compatibility surface", () => {
     );
   });
 
-  test("the agent marker environment variable is unchanged", () => {
+  test("the agent marker is set under both names", () => {
     const env = agentGitEnv({});
+    expect(env.LOOMWRIGHT_AGENT).toBe("1");
     expect(env.AI_FACTORY_AGENT).toBe("1");
-    expect(env.GIT_CONFIG_KEY_0).toBe("url.ai-factory-push-blocked://.pushInsteadOf");
+    expect(env.GIT_CONFIG_KEY_0).toBe("url.loomwright-push-blocked://.pushInsteadOf");
     // Existing GIT_CONFIG_* entries are appended to, not overwritten.
     const appended = agentGitEnv({ GIT_CONFIG_COUNT: "2" });
     expect(appended.GIT_CONFIG_COUNT).toBe("3");
-    expect(appended.GIT_CONFIG_KEY_2).toBe("url.ai-factory-push-blocked://.pushInsteadOf");
+    expect(appended.GIT_CONFIG_KEY_2).toBe("url.loomwright-push-blocked://.pushInsteadOf");
   });
 
   test("the 0.12.0 install fixture is historical and never mentions Loomwright", () => {

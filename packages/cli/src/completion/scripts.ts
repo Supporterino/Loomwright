@@ -100,8 +100,15 @@ export function completionScript(shell: Shell): string {
   return FISH;
 }
 
-const START = "# >>> ai-factory completion >>>";
-const END = "# <<< ai-factory completion <<<";
+const START = "# >>> loomwright completion >>>";
+const END = "# <<< loomwright completion <<<";
+// Markers written before the rename; a block carrying them is replaced in place.
+const LEGACY_START = "# >>> ai-factory completion >>>";
+const LEGACY_END = "# <<< ai-factory completion <<<";
+const MARKERS: readonly { readonly start: string; readonly end: string }[] = [
+  { start: START, end: END },
+  { start: LEGACY_START, end: LEGACY_END },
+];
 
 const rcPath = (shell: Shell, cwd: string, override: string | undefined): string => {
   if (override !== undefined) return isAbsolute(override) ? override : resolve(cwd, override);
@@ -119,14 +126,16 @@ const sourceLine = (shell: Shell): string =>
 const block = (shell: Shell): string => `${START}\n${sourceLine(shell)}\n${END}\n`;
 
 const replaceBlock = (text: string, next: string, path: string): string => {
-  const start = text.indexOf(START);
-  if (start < 0) return text === "" ? next : `${text}${text.endsWith("\n") ? "" : "\n"}\n${next}`;
-  const end = text.indexOf(END, start);
+  const found = MARKERS.find((pair) => text.includes(pair.start));
+  if (found === undefined)
+    return text === "" ? next : `${text}${text.endsWith("\n") ? "" : "\n"}\n${next}`;
+  const start = text.indexOf(found.start);
+  const end = text.indexOf(found.end, start);
   if (end < 0)
     throw new PreconditionError(`completion block in ${path} has no end marker`, [
-      `remove the line starting with "${START}" and run the install again`,
+      `remove the line starting with "${found.start}" and run the install again`,
     ]);
-  const after = end + END.length;
+  const after = end + found.end.length;
   const skip = text.startsWith("\r\n", after) ? 2 : text[after] === "\n" ? 1 : 0;
   return `${text.slice(0, start)}${next}${text.slice(after + skip)}`;
 };
@@ -154,7 +163,7 @@ export function installCompletion(shell: Shell, cwd: string, override?: string):
   if (next === existing) return { path, changed: false };
   mkdirSync(dirname(path), { recursive: true });
   const mode = existsSync(path) ? statSync(path).mode : 0o644;
-  const tmp = `${path}.ai-factory.tmp`;
+  const tmp = `${path}.loomwright.tmp`;
   writeFileSync(tmp, next, { mode });
   renameSync(tmp, path);
   chmodSync(path, mode);
