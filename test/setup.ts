@@ -18,6 +18,7 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 // as command-scope git config, and the fixtures push to local bare remotes. Tests that
 // exercise the block set it explicitly.
 delete process.env.AI_FACTORY_AGENT;
+delete process.env.LOOMWRIGHT_AGENT;
 delete process.env.GIT_CONFIG_COUNT;
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("GIT_CONFIG_KEY_") || key.startsWith("GIT_CONFIG_VALUE_")) {

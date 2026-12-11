@@ -95,14 +95,15 @@ describe("compatibility surface", () => {
     );
   });
 
-  test("the agent marker environment variable is unchanged", () => {
+  test("the agent marker is set under both names", () => {
     const env = agentGitEnv({});
+    expect(env.LOOMWRIGHT_AGENT).toBe("1");
     expect(env.AI_FACTORY_AGENT).toBe("1");
-    expect(env.GIT_CONFIG_KEY_0).toBe("url.ai-factory-push-blocked://.pushInsteadOf");
+    expect(env.GIT_CONFIG_KEY_0).toBe("url.loomwright-push-blocked://.pushInsteadOf");
     // Existing GIT_CONFIG_* entries are appended to, not overwritten.
     const appended = agentGitEnv({ GIT_CONFIG_COUNT: "2" });
     expect(appended.GIT_CONFIG_COUNT).toBe("3");
-    expect(appended.GIT_CONFIG_KEY_2).toBe("url.ai-factory-push-blocked://.pushInsteadOf");
+    expect(appended.GIT_CONFIG_KEY_2).toBe("url.loomwright-push-blocked://.pushInsteadOf");
   });
 
   test("the 0.12.0 install fixture is historical and never mentions Loomwright", () => {
