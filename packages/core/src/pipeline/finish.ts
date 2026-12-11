@@ -273,7 +273,7 @@ async function checkArtifactDrift(
         drifted,
         failure: {
           repo: result.provider,
-          detail: `artifact ${result.name}: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`,
+          detail: report.failure ?? `artifact ${result.name} failed`,
         },
       };
     }
