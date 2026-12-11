@@ -60,7 +60,7 @@ Run state carries what the metrics need: `tasks[].failures`, `reviewRound`, `sui
 
 9. **Results.** A zod schema with `schemaVersion: 1`. The file is `docs/bench/<utc-date>-<suite>[-n].json` plus `.md`, rewritten after every run (as ponytail does today). Compare refuses other schema versions.
 
-10. **Compare semantics.** Per-task values are medians over repeats, and booleans become rates. The aggregate averages rates over tasks and sums tokens, cost and wall time. Default thresholds in the shipped config:
+10. **Compare semantics.** Per-task values are medians over repeats, and booleans become rates. The exception is `forbiddenTouches`, which takes the maximum over repeats: a median would hide a protected file touched in one repeat out of three, and the "any increase" threshold could never fire (rejected: median, which hides it; sum, which scales with the repeat count and makes runs with different repeats incomparable). The aggregate averages rates over tasks and sums tokens, cost, wall time and forbidden touches. Default thresholds in the shipped config:
     - `finalPassRate`, `acceptPassRate`, `specQualityRate`: 0.1 absolute drop.
     - `firstAttemptPassRate`: 0.15 absolute drop.
     - `tokens`, `costUsd`: 0.25 relative increase.
