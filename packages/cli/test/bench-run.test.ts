@@ -401,7 +401,7 @@ describe("bench run: throwaway workspaces", () => {
     expect(tempWorkspaces()).toEqual([]);
   });
 
-  test.skipIf(NO_STRESS)("a single task is selected and the result is complete", async () => {
+  test("a single task is selected and the result is complete", async () => {
     const res = await benchRun(new ScriptedRuntime(failFast), [
       "--dir",
       makeBench(),
