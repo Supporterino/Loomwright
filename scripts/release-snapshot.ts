@@ -14,9 +14,9 @@ const result = Bun.spawnSync(["bun", join(root, "test/fixtures/make-install-snap
     ...process.env,
     GIT_CONFIG_GLOBAL: join(root, "test/fixtures/gitconfig"),
     GIT_CONFIG_NOSYSTEM: "1",
-    AI_FACTORY_OPENSPEC_BIN: join(root, "node_modules/.bin/openspec"),
-    AI_FACTORY_OPENCODE_BIN: join(root, "test/fixtures/bin/opencode"),
-    AI_FACTORY_GRAPHIFY_BIN: join(root, "test/fixtures/bin/graphify"),
+    LOOMWRIGHT_OPENSPEC_BIN: join(root, "node_modules/.bin/openspec"),
+    LOOMWRIGHT_OPENCODE_BIN: join(root, "test/fixtures/bin/opencode"),
+    LOOMWRIGHT_GRAPHIFY_BIN: join(root, "test/fixtures/bin/graphify"),
   },
   stdio: ["inherit", "inherit", "inherit"],
 });
