@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  // Pinned so a bench run is comparable over time; change a model only together with a new baseline.
+  "models": {
+    "orchestrator": "anthropic/claude-sonnet-5-5",
+    "architect": "anthropic/claude-sonnet-5-5",
+    "reviewer": "anthropic/claude-sonnet-5-5",
+    "implementer": "anthropic/claude-sonnet-5-5",
+    "tester": "anthropic/claude-sonnet-5-5",
+    "explorer": "anthropic/claude-haiku-5-5"
+  },
+  // Assumed prices, USD per million tokens. Update when provider prices change.
+  "prices": {
+    "anthropic/claude-sonnet-5-5": { "input": 3, "output": 15 },
+    "anthropic/claude-haiku-5-5": { "input": 1, "output": 5 }
+  },
+  // Planning assumptions for `bench --estimate`, not measurements. roleShare sums to 1.
+  "estimate": {
+    "baseTokens": 150000,
+    "tokensPerTask": 60000,
+    "roleShare": {
+      "orchestrator": 0.03,
+      "explorer": 0.07,
+      "architect": 0.15,
+      "implementer": 0.5,
+      "reviewer": 0.15,
+      "tester": 0.1
+    },
+    "outputRatio": 0.08
+  },
+  "suites": {
+    "golden": [
+      "ts-paginate-fix",
+      "ts-lru-cache",
+      "ts-contradictory-sum",
+      "go-health-method",
+      "go-request-id",
+      "react-counter",
+      "react-status-badge",
+      "helm-resources",
+      "contract-health-version",
+      "contract-service-port"
+    ]
+  },
+  // Rates: absolute drop; tokens, cost and time: relative increase.
+  "thresholds": {
+    "finalPassRate": 0.1,
+    "acceptPassRate": 0.1,
+    "specQualityRate": 0.1,
+    "firstAttemptPassRate": 0.15,
+    "tokens": 0.25,
+    "costUsd": 0.25,
+    "wallTimeSeconds": 0.5
+  }
+}
