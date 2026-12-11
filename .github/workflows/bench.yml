@@ -1,0 +1,65 @@
+name: Bench
+
+# Manual only: the bench spends real model money, so it never runs from CI.
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Bench suite to run
+        type: string
+        default: golden
+      task:
+        description: Comma-separated task ids; empty runs the whole suite
+        type: string
+        default: ""
+      repeat:
+        description: Runs per task
+        type: string
+        default: "1"
+      cost_cap:
+        description: Maximum spend in USD; the run refuses or stops at it
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: bench
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.23"
+      - uses: azure/setup-helm@v5
+      - run: bun install --frozen-lockfile
+      - name: Install opencode
+        run: npm install --global @opencode/cli@2.2.0
+      - name: Run the bench
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SUITE: ${{ inputs.suite }}
+          TASK: ${{ inputs.task }}
+          REPEAT: ${{ inputs.repeat }}
+          COST_CAP: ${{ inputs.cost_cap }}
+        run: |
+          set -euo pipefail
+          args=(bench run --suite "$SUITE" --repeat "$REPEAT" --yes --max-cost "$COST_CAP")
+          if [ -n "$TASK" ]; then args+=(--task "$TASK"); fi
+          bun run dev "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-results
+          path: docs/bench/
+          if-no-files-found: warn
