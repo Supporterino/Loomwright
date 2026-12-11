@@ -12,8 +12,9 @@ import { join } from "node:path";
 import { checkApprovalHash, isSpecPath } from "../approval/approval.ts";
 import { instructionPaths } from "../config/instructions.ts";
 import { type FactoryConfig, repoLanguages } from "../config/schema.ts";
+import { reportStepResult } from "../crossrepo/report.ts";
 import { artifactSteps, type SyncStep, triggeredSteps } from "../crossrepo/steps.ts";
-import { applyMoved, applySync, syncStep } from "../crossrepo/sync.ts";
+import { syncStep } from "../crossrepo/sync.ts";
 import { CommitTimeoutError, PreconditionError } from "../errors.ts";
 import type { EventType, TruncationRef } from "../events/protocol.ts";
 import { readEventLines } from "../events/reader.ts";
@@ -653,53 +654,12 @@ export class PipelineTaskRunner implements TaskRunner {
         run: () => this.p.run(this.id),
       });
       if (result.status === "skipped") continue;
-      if (result.status === "failed") {
-        const moved = result.moved ?? [];
-        if (moved.length > 0) {
-          await this.p.update(this.id, (d) => {
-            applyMoved(d, result.key, moved);
-          });
-          this.p.emit("artifact.synced", {
-            name: result.name,
-            provider: result.provider,
-            providerHead: "",
-            changed: true,
-            consumers: moved.map(({ repo, changed, commit, paths }) => ({
-              repo,
-              changed,
-              ...(commit === undefined ? {} : { commit }),
-              paths,
-            })),
-          });
-        }
-        const reason = `artifact ${result.name} failed: \`${result.command}\` exited with ${result.exitCode ?? "no exit code"}`;
-        this.p.emit("artifact.failed", {
-          name: result.name,
-          provider: result.provider,
-          command: result.command,
-          exitCode: result.exitCode,
-          reason: result.output === "" ? reason : `${reason}\n${result.output}`,
-        });
-        progressLine(this.p, "always", `  ✗ ${reason}`);
-        return reason;
+      const report = await reportStepResult(this.p, this.id, result);
+      if (report.failure !== undefined) {
+        progressLine(this.p, "always", `  ✗ ${report.failure}`);
+        return report.failure;
       }
-      await this.p.update(this.id, (d) => {
-        applySync(d, result);
-      });
-      this.p.emit("artifact.synced", {
-        name: result.name,
-        provider: result.provider,
-        providerHead: result.providerHead,
-        changed: result.changed,
-        consumers: result.consumers.map(({ repo, changed, commit, paths }) => ({
-          repo,
-          changed,
-          ...(commit === undefined ? {} : { commit }),
-          paths,
-        })),
-      });
-      for (const c of result.consumers) {
-        if (!c.changed) continue;
+      for (const c of report.changed) {
         progressLine(
           this.p,
           "normal",
