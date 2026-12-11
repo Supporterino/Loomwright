@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { exec, git } from "../exec.ts";
 import { parseVersion, toolBin, toolEnv } from "../tools.ts";
 import { FACTORY_VERSION } from "../version.ts";
+import { runsFromSource } from "./config.ts";
 import type { Environment } from "./result.ts";
 
 export const UNAVAILABLE = "unavailable";
@@ -17,9 +18,9 @@ export interface CaptureOptions {
   readonly env?: NodeJS.ProcessEnv;
 }
 
-/** The repo root, from `packages/core/src/bench`. */
-export function loomwrightCheckout(): string {
-  return join(import.meta.dir, "..", "..", "..", "..");
+/** The repo root, from `packages/core/src/bench`; undefined in a bundle, where it is unknowable. */
+export function loomwrightCheckout(): string | undefined {
+  return runsFromSource() ? join(import.meta.dir, "..", "..", "..", "..") : undefined;
 }
 
 /** The tool's `x.y.z`, or `unavailable` when it is missing or prints no version. Never throws. */
@@ -50,10 +51,12 @@ export async function captureEnvironment(opts: CaptureOptions): Promise<Environm
   const checkout = opts.checkout ?? loomwrightCheckout();
   const env = opts.env ?? process.env;
   const [state, opencode, openspec, graphify] = await Promise.all([
-    checkoutState(checkout).catch(() => ({ gitSha: UNKNOWN, dirty: null })),
-    toolVersion("opencode", env, checkout),
-    toolVersion("openspec", env, checkout),
-    toolVersion("graphify", env, checkout),
+    checkout === undefined
+      ? { gitSha: UNKNOWN, dirty: null }
+      : checkoutState(checkout).catch(() => ({ gitSha: UNKNOWN, dirty: null })),
+    toolVersion("opencode", env, checkout ?? process.cwd()),
+    toolVersion("openspec", env, checkout ?? process.cwd()),
+    toolVersion("graphify", env, checkout ?? process.cwd()),
   ]);
   return {
     loomwright: { version: FACTORY_VERSION, ...state },

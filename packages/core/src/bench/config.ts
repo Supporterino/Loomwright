@@ -74,13 +74,23 @@ export interface LoadedBenchConfig {
   readonly hash: string;
 }
 
-/** `packages/core/test/bench` in a checkout; in the published bundle this path does not exist. */
-export function defaultBenchDir(): string {
-  return join(import.meta.dir, "..", "..", "test", "bench");
+/** True when running from `packages/core/src/bench` source; a bundle's `import.meta.dir` is elsewhere. */
+export function runsFromSource(): boolean {
+  return import.meta.dir.endsWith(join("packages", "core", "src", "bench"));
+}
+
+/** `packages/core/test/bench` when running from a checkout's source; undefined in a bundle. */
+export function defaultBenchDir(): string | undefined {
+  return runsFromSource() ? join(import.meta.dir, "..", "..", "test", "bench") : undefined;
 }
 
 export function resolveBenchDir(dir: string | undefined, cwd: string): string {
   const abs = dir === undefined ? defaultBenchDir() : resolve(cwd, dir);
+  if (abs === undefined) {
+    throw new PreconditionError("bench: no default bench directory outside a source checkout", [
+      "pass --dir <path> or run from a Loomwright checkout",
+    ]);
+  }
   if (!existsSync(abs) || !statSync(abs).isDirectory()) {
     throw new PreconditionError(`bench: no bench directory at ${abs}`, [
       "pass --dir <path> or run from a Loomwright checkout",
