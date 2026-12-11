@@ -133,7 +133,7 @@ describe("legacy-name-deprecation", () => {
       const row = rows.find((line) => line.includes(surface));
       expect(row, surface).toBeDefined();
       expect(row, surface).toContain(replacement);
-      expect(row, surface).toContain("1.0.1");
+      expect(row, surface).toContain("1.6.1");
       expect(row, surface).toContain("2.0.0");
     }
   });

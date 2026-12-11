@@ -1,5 +1,5 @@
 /** Version that first warns about the old `ai-factory` names (ADR-0059, docs/deprecations.md). */
-export const DEPRECATED_IN = "1.0.1";
+export const DEPRECATED_IN = "1.6.1";
 /** Version that removes the old names. */
 export const REMOVED_IN = "2.0.0";
 
