@@ -7,15 +7,23 @@ import { gitOk } from "../exec.ts";
  * `pre-push` hook, installed only where the hooks directory is untracked (inside .git).
  */
 
-export const HOOK_MARKER = "# ai-factory-hook v1";
-export const CHAINED_HOOK = "pre-push.ai-factory-chained";
+export const HOOK_MARKER = "# loomwright-hook v1";
+/** Marker of hooks installed by 1.0.x and earlier; such hooks are migrated in place. */
+export const LEGACY_HOOK_MARKER = "# ai-factory-hook v1";
+export const CHAINED_HOOK = "pre-push.loomwright-chained";
+export const LEGACY_CHAINED_HOOK = "pre-push.ai-factory-chained";
 /** Set in every agent process. The hook rejects pushes while it is present. */
-export const AGENT_MARKER_ENV = "AI_FACTORY_AGENT";
+export const AGENT_MARKER_ENV = "LOOMWRIGHT_AGENT";
+/** Deprecated name, still set and still honoured until 2.0.0 (1.0.x hooks test only this one). */
+export const LEGACY_AGENT_MARKER_ENV = "AI_FACTORY_AGENT";
+
+const isFactoryHook = (text: string): boolean =>
+  text.includes("# loomwright-hook") || text.includes("# ai-factory-hook");
 
 export const PRE_PUSH_HOOK = `#!/bin/sh
 ${HOOK_MARKER} (installed by Loomwright; reinstalled by \`loomwright init\`, checked by \`doctor\`)
-# Agents run with ${AGENT_MARKER_ENV} set while a change is active; they must never push.
-if [ -n "$${AGENT_MARKER_ENV}" ]; then
+# Agents run with ${AGENT_MARKER_ENV} (or the deprecated ${LEGACY_AGENT_MARKER_ENV}) set while a change is active; they must never push.
+if [ -n "$${AGENT_MARKER_ENV}" ] || [ -n "$${LEGACY_AGENT_MARKER_ENV}" ]; then
   echo "loomwright: pushes are blocked for agents while a change is active" >&2
   exit 1
 fi
@@ -60,24 +68,38 @@ export async function installPrePush(repoDir: string): Promise<HookStatus> {
   }
   mkdirSync(hooks, { recursive: true });
   const path = join(hooks, "pre-push");
+  const chained = join(hooks, CHAINED_HOOK);
+  const legacy = join(hooks, LEGACY_CHAINED_HOOK);
+  if (existsSync(chained) && existsSync(legacy)) {
+    return {
+      status: "skipped",
+      reason: `both ${LEGACY_CHAINED_HOOK} and ${CHAINED_HOOK} exist; resolve by hand`,
+    };
+  }
   let status: "installed" | "updated" | "unchanged" | "chained" = "installed";
   if (existsSync(path)) {
     const current = readFileSync(path, "utf8");
-    if (current === PRE_PUSH_HOOK) return { status: "unchanged", path };
-    if (current.includes(HOOK_MARKER)) {
+    if (current === PRE_PUSH_HOOK && !existsSync(legacy)) return { status: "unchanged", path };
+    if (isFactoryHook(current)) {
       status = "updated";
     } else {
-      const chained = join(hooks, CHAINED_HOOK);
-      if (existsSync(chained)) {
+      const existing = existsSync(chained)
+        ? CHAINED_HOOK
+        : existsSync(legacy)
+          ? LEGACY_CHAINED_HOOK
+          : null;
+      if (existing !== null) {
         return {
           status: "skipped",
-          reason: `both pre-push and ${CHAINED_HOOK} exist; resolve by hand`,
+          reason: `both pre-push and ${existing} exist; resolve by hand`,
         };
       }
       renameSync(path, chained);
       status = "chained";
     }
   }
+  // renameSync keeps the file's mode.
+  if (existsSync(legacy)) renameSync(legacy, chained);
   writeFileSync(path, PRE_PUSH_HOOK);
   chmodSync(path, 0o755);
   return { status, path };
@@ -93,8 +115,9 @@ export async function prePushState(
   const path = join(hooks, "pre-push");
   if (!existsSync(path)) return "missing";
   const text = readFileSync(path, "utf8");
-  if (text === PRE_PUSH_HOOK) return "installed";
-  return text.includes("# ai-factory-hook") ? "outdated" : "missing";
+  const leftover = existsSync(join(hooks, LEGACY_CHAINED_HOOK));
+  if (text === PRE_PUSH_HOOK) return leftover ? "outdated" : "installed";
+  return isFactoryHook(text) ? "outdated" : "missing";
 }
 
 /** True when the repo's pre-push hook is the factory's current hook. */
@@ -114,8 +137,9 @@ export function agentGitEnv(base: NodeJS.ProcessEnv = process.env): Record<strin
   const count = Number.parseInt(base.GIT_CONFIG_COUNT ?? "0", 10) || 0;
   return {
     [AGENT_MARKER_ENV]: "1",
+    [LEGACY_AGENT_MARKER_ENV]: "1",
     GIT_CONFIG_COUNT: String(count + 1),
-    [`GIT_CONFIG_KEY_${count}`]: "url.ai-factory-push-blocked://.pushInsteadOf",
+    [`GIT_CONFIG_KEY_${count}`]: "url.loomwright-push-blocked://.pushInsteadOf",
     [`GIT_CONFIG_VALUE_${count}`]: "",
     GIT_TERMINAL_PROMPT: "0",
   };
