@@ -302,6 +302,60 @@ describe("documentation", () => {
     expect(read("AGENTS.md").split("<!-- ai-factory:start")[0]).toContain("AI_FACTORY_STRESS=1");
   });
 
+  test("ADR indexed: ADR-0057 records the multi-repo operator fixes", () => {
+    const adr = read("docs/decisions/0057-multi-repo-operator-fixes.md");
+    expect(adr.startsWith("# 0057 — ")).toBe(true);
+    for (const s of ["## Context", "## Decision", "## Consequences"]) expect(adr).toContain(s);
+    for (const s of ["crossRepoArtifacts", "CommitTimeoutError", "stash"]) expect(adr).toContain(s);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain(
+      "| [0057](0057-multi-repo-operator-fixes.md)",
+    );
+  });
+
+  test("Every new flag and key is documented in the CLI reference", () => {
+    const cli = read("docs/cli.md");
+    for (const s of [
+      "loomwright discard",
+      "gates refresh",
+      "--add-touch",
+      "--answer-file",
+      "--allow-plan-change",
+      "--request-file",
+      "crossRepoArtifacts",
+      "pin",
+      "direction",
+      "commits.sign",
+      "nonBlockingWarnings",
+    ])
+      expect(cli).toContain(s);
+  });
+
+  test("Plan-source section names tasks.md before approval and retry --add-touch after", () => {
+    const cli = read("docs/cli.md");
+    const section = cli.split("### Which file holds the task plan")[1]?.split("\n### ")[0] ?? "";
+    expect(section).toContain("tasks.md");
+    expect(section).toMatch(/retry <id> --task <n> --add-touch/);
+  });
+
+  test("Answer and operator-commit guidance is in the CLI reference", () => {
+    const cli = read("docs/cli.md");
+    expect(cli).toContain("retry <id> --task <n> --answer");
+    const section =
+      cli.split("### Operator commits on a change branch")[1]?.split("\n### ")[0] ?? "";
+    expect(section).toContain("repos/<repo>");
+    expect(section).toContain("change/<id>");
+  });
+
+  test("Examples present: the full-suite e2e gate and the --request-file note", () => {
+    const cli = read("docs/cli.md");
+    // The extra e2e gate example carries both the phase and the repo limit.
+    expect(cli).toMatch(/phases: \["full"\], repos: \["client"\]/);
+    const section = cli.split("### Requests with backticks or quotes")[1]?.split("\n### ")[0] ?? "";
+    expect(section).toContain("--request-file");
+    expect(section).toContain("backticks");
+  });
+
   test("the ADR exists and is indexed (ADR-0049)", () => {
     const adr = read("docs/decisions/0049-package-runner-aliases.md");
     expect(adr.startsWith("# 0049 — ")).toBe(true);

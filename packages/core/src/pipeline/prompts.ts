@@ -182,6 +182,22 @@ ${list.join("\n")}
 Use \`task: "context-packs"\` in your handoff.`;
 }
 
+const AMENDED_TOUCHES = "touches: ";
+
+/** Globs an operator added with `retry --add-touch`, recorded in the task history. */
+function operatorTouchesLine(task: TaskState): string {
+  const added = task.history
+    .filter((h) => h.event === "amended" && h.detail?.startsWith(AMENDED_TOUCHES))
+    .flatMap((h) => (h.detail ?? "").slice(AMENDED_TOUCHES.length).split(", "));
+  return added.length > 0 ? `\nOperator-added touches: ${added.join(", ")}` : "";
+}
+
+function operatorAnswers(task: TaskState): string {
+  return task.answers.length > 0
+    ? `\n\nOperator answers (from \`loomwright retry --answer\`; treat them as part of the task):\n${task.answers.map((a) => `- ${a}`).join("\n")}`
+    : "";
+}
+
 export function taskPrompt(input: {
   task: TaskState;
   pack: string;
@@ -196,7 +212,7 @@ export function taskPrompt(input: {
     ? `\n\nThis is attempt ${task.failures + 1}. The previous attempt failed with (compacted):\n${fence(input.feedback)}\nFix exactly what this reports. Your earlier changes are still in the worktree.`
     : "";
   return `Task ${task.id}: ${task.title}
-Repo: ${task.repo}. You may change only files matching: ${task.touches.join(", ")}${testNote}.
+Repo: ${task.repo}. You may change only files matching: ${task.touches.join(", ")}${testNote}.${operatorTouchesLine(task)}${operatorAnswers(task)}
 
 ${input.pack.trim()}
 
@@ -246,7 +262,7 @@ export function testerPrompt(input: {
       ? ""
       : `\nProject instructions (follow these test conventions; paths are workspace-relative, so open \`$AI_FACTORY_WORKSPACE/<path>\` from a worktree):\n${input.instructions.map((p) => `- \`${p}\``).join("\n")}\n`;
   return `Task ${input.task.id}: make sure every scenario below that concerns repo \`${input.task.repo}\` has a test.
-You may only edit test files (${input.testGlobs.join(", ")}).
+You may only edit test files (${input.testGlobs.join(", ")}).${operatorAnswers(input.task)}
 ${instructions}
 Spec of the change:
 ${input.spec}

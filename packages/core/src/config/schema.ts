@@ -189,6 +189,8 @@ const ExtraGate = z.strictObject({
     .default({ changed: [] }),
   cwd: RelPath.default("."),
   command: z.string().min(1),
+  /** Run only for these code repos; absent means every repo the gate would otherwise run in. */
+  repos: z.array(RepoName).optional(),
   env: z.record(z.string(), z.string()).default({}),
   /** Runs before `command`, in the same cwd/env. */
   setup: z.string().min(1).optional(),
@@ -235,6 +237,12 @@ export const ContractConfig = z.strictObject({
    * generated client.
    */
   validate: z.record(RepoName, z.string().min(1)).optional(),
+  /** Consumer repo → where its pinned copy of the contract lives, and what it reads from it. */
+  pin: z
+    .record(RepoName, z.strictObject({ to: RelPath, reads: z.array(z.string().min(1)).optional() }))
+    .optional(),
+  /** json-schema only: whether the consumers read the schema as input or produce output for it. */
+  direction: z.enum(["input", "output"]).optional(),
 });
 export type ContractConfig = z.infer<typeof ContractConfig>;
 
@@ -332,6 +340,8 @@ const CommitsConfig = z.strictObject({
   style: z.enum(["conventional", "gitmoji"]).default("conventional"),
   /** Prefix task commits with the repo name, e.g. `feat(backend): ...`. */
   scopes: z.boolean().default(false),
+  /** `inherit` keeps the git config's signing; `false` makes factory commits unsigned. */
+  sign: z.union([z.literal("inherit"), z.literal(false)]).default("inherit"),
 });
 
 const QuickConfig = z.strictObject({
@@ -359,6 +369,34 @@ const ReleaseConfig = z.strictObject({
   detect: z.boolean().default(true),
 });
 
+const ArtifactConsumer = z.strictObject({
+  repo: RepoName,
+  /** Directory in the consumer, e.g. "vendor/". */
+  to: RelPath,
+  /** Run in the consumer after copying. */
+  after: z.string().min(1).optional(),
+});
+
+/** A build output of one repo that other repos consume as a file. */
+const CrossRepoArtifact = z.strictObject({
+  name: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "lowercase letters, digits and dashes, starting alphanumeric"),
+  provider: RepoName,
+  build: z.string().min(1),
+  /** One glob relative to the provider, e.g. "*.tgz". */
+  output: z.string().min(1),
+  consumers: z.array(ArtifactConsumer).min(1),
+  when: z
+    .strictObject({ changed: z.array(z.string().min(1)).default(["**"]) })
+    .default({ changed: ["**"] }),
+});
+
+const OpenspecConfig = z.strictObject({
+  /** `openspec validate` warnings that must not block the run. */
+  nonBlockingWarnings: z.array(z.string().min(1)).default([]),
+});
+
 const FactoryConfigBase = z.strictObject({
   $schema: z.string().optional(),
   /** Older versions are accepted at runtime so an existing workspace keeps working until `update`. */
@@ -373,6 +411,8 @@ const FactoryConfigBase = z.strictObject({
   routing: z.array(RoutingRule).default([]),
   gates: GatesConfig.prefault({}),
   contracts: z.array(ContractConfig).default([]),
+  crossRepoArtifacts: z.array(CrossRepoArtifact).default([]),
+  openspec: OpenspecConfig.prefault({}),
   parallel: ParallelConfig.prefault({}),
   runtime: RuntimeConfig.prefault({}),
   tokens: TokensConfig.prefault({}),
@@ -429,6 +469,14 @@ export const FactoryConfig = FactoryConfigBase.superRefine((cfg, ctx) => {
         issue(["contracts", i, "validate", repo], `"${repo}" is not a consumer of this contract`);
       }
     }
+    for (const repo of Object.keys(contract.pin ?? {})) {
+      if (!contract.consumers.includes(repo)) {
+        issue(["contracts", i, "pin", repo], `"${repo}" is not a consumer of this contract`);
+      }
+    }
+    if (contract.direction !== undefined && contract.kind !== "json-schema") {
+      issue(["contracts", i, "direction"], "direction is only allowed for json-schema contracts");
+    }
     if (!codeRepos.has(contract.provider)) {
       issue(["contracts", i, "provider"], `unknown code repo "${contract.provider}"`);
     }
@@ -445,6 +493,37 @@ export const FactoryConfig = FactoryConfigBase.superRefine((cfg, ctx) => {
     ) {
       issue(["contracts", i, "command"], `${contract.kind} contracts need a command`);
     }
+  });
+
+  const artifactNames = new Set<string>();
+  cfg.crossRepoArtifacts.forEach((artifact, i) => {
+    if (artifactNames.has(artifact.name)) {
+      issue(["crossRepoArtifacts", i, "name"], `duplicate artifact name "${artifact.name}"`);
+    }
+    artifactNames.add(artifact.name);
+    if (!codeRepos.has(artifact.provider)) {
+      issue(["crossRepoArtifacts", i, "provider"], `unknown code repo "${artifact.provider}"`);
+    }
+    artifact.consumers.forEach((consumer, j) => {
+      const path = ["crossRepoArtifacts", i, "consumers", j, "repo"];
+      if (!codeRepos.has(consumer.repo)) {
+        issue(path, `unknown code repo "${consumer.repo}"`);
+      } else if (consumer.repo === artifact.provider) {
+        // formatZodIssues joins the path with dots, so the bracket form is spelled out here.
+        issue(
+          path,
+          `crossRepoArtifacts[${i}].consumers[${j}].repo: a consumer cannot be its own provider`,
+        );
+      }
+    });
+  });
+
+  cfg.gates.extra.forEach((gate, i) => {
+    gate.repos?.forEach((repo, j) => {
+      if (!codeRepos.has(repo)) {
+        issue(["gates", "extra", i, "repos", j], `unknown code repo "${repo}"`);
+      }
+    });
   });
 
   for (const repoName of Object.keys(cfg.gates.overrides)) {

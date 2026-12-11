@@ -330,6 +330,66 @@ export function appendFacts(prior: EventFacts, events: readonly RunEvent[]): Eve
           ),
         );
         break;
+      case "task.amended": {
+        const parts = [
+          event.data.touches.length === 0 ? "" : event.data.touches.map((t) => `+${t}`).join(", "),
+          event.data.answer === undefined ? "" : "answer",
+        ].filter((part) => part !== "");
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.task.id),
+            "task",
+            `amended${parts.length === 0 ? "" : `: ${parts.join("; ")}`}`,
+          ),
+        );
+        break;
+      }
+      case "task.rebased":
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.task.id),
+            "task",
+            event.data.outcome === "rebased"
+              ? `rebased onto ${event.data.onto.slice(0, 8)}`
+              : `reset${event.data.patch === undefined ? "" : `; stale work: ${event.data.patch}`}`,
+          ),
+        );
+        break;
+      case "gates.refreshed":
+        activity.push(line(event, "run", "gate", "gates refreshed"));
+        break;
+      case "artifact.synced":
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.provider),
+            "artifact",
+            `artifact ${event.data.name} synced (${event.data.changed ? "changed" : "unchanged"})`,
+          ),
+        );
+        break;
+      case "artifact.failed":
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.provider),
+            "artifact",
+            `artifact ${event.data.name} failed: ${event.data.reason}`,
+          ),
+        );
+        break;
+      case "artifact.drift":
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.repo),
+            "artifact",
+            `artifact ${event.data.name} drifted in ${event.data.repo}`,
+          ),
+        );
+        break;
       case "gate.planned": {
         const planned = event.data.gates.map((gate) => gate.name);
         const stage = event.data.stage === undefined ? "" : `${event.data.stage}: `;

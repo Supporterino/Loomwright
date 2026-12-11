@@ -213,6 +213,53 @@ function isTimeout(err: unknown): boolean {
   return false;
 }
 
+/** Delays before each reconnect attempt when the server refuses connections (1, 2, 4, 8, 16 s). */
+const RECONNECT_DELAYS_MS: readonly number[] = [1000, 2000, 4000, 8000, 16000];
+
+/** Every string `code` on an error and its `cause` chain (Node: ECONNREFUSED; Bun: ConnectionRefused). */
+function errorCodes(err: unknown): string[] {
+  const seen = new Set<unknown>();
+  const codes: string[] = [];
+  let current: unknown = err;
+  while (current !== null && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const { code, cause } = current as { code?: unknown; cause?: unknown };
+    if (typeof code === "string") codes.push(code);
+    current = cause;
+  }
+  return codes;
+}
+
+const REFUSED = ["ECONNREFUSED", "ConnectionRefused"];
+const RESET = ["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "ConnectionClosed"];
+
+/**
+ * Whether a failed request may be sent again. Refused: nothing reached the server, so any
+ * method is safe. Reset: the request may have been delivered, so only idempotent GETs retry
+ * (a POST must never send a turn twice).
+ */
+function canReconnect(method: string, err: unknown): boolean {
+  const codes = errorCodes(err);
+  if (codes.some((c) => REFUSED.includes(c))) return true;
+  return method === "GET" && codes.some((c) => RESET.includes(c));
+}
+
+/** Resolves after `ms`; rejects with the abort reason as soon as `signal` aborts. */
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export interface OpencodeRuntimeOptions {
   readonly root: string;
   readonly config: FactoryConfig;
@@ -223,6 +270,10 @@ export interface OpencodeRuntimeOptions {
   readonly startTimeoutMs?: number;
   /** Bound on one `/wait` long-poll (tests shorten it); expiry retries the poll. */
   readonly waitPollMs?: number;
+  /** Waits before each reconnect try on a refused or reset connection (default 1, 2, 4, 8, 16 s). */
+  readonly reconnectDelaysMs?: readonly number[];
+  /** HTTP client (tests inject failures here; default: global fetch). */
+  readonly fetch?: typeof fetch;
   /** Base environment the curated server env is taken from (default: process.env). */
   readonly baseEnv?: NodeJS.ProcessEnv;
 }
@@ -239,40 +290,65 @@ export class OpencodeRuntime implements AgentRuntime {
   /** `assistantMessageID\0toolID` → tool name: `session.tool.called` does not repeat it. */
   readonly #toolNames = new Map<string, string>();
 
+  /** The server start in flight, shared by concurrent `start()` callers. */
+  #starting: Promise<void> | undefined;
+
   constructor(opts: OpencodeRuntimeOptions) {
     this.#opts = opts;
   }
 
+  /**
+   * `reconnect: false` skips the backoff (the readiness probe and best-effort calls).
+   * `backoffSignal` ends the backoff instead of `signal` when they differ: the `/wait` poll
+   * passes its slice-limited signal as `signal` and the turn's `stop` as `backoffSignal`,
+   * so a slice expiring never cuts a reconnect short.
+   */
   async #api<T>(
     method: string,
     path: string,
     body?: unknown,
     signal?: AbortSignal,
+    opts: { readonly reconnect?: boolean; readonly backoffSignal?: AbortSignal } = {},
   ): Promise<{ status: number; data: T }> {
+    const delays =
+      opts.reconnect === false ? [] : (this.#opts.reconnectDelaysMs ?? RECONNECT_DELAYS_MS);
+    const doFetch = this.#opts.fetch ?? fetch;
+    let restarted = false;
     let res: Response;
-    try {
-      res = await fetch(this.#base + path, {
-        method,
-        headers: {
-          authorization: this.#auth,
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        ...(signal ? { signal } : {}),
-      });
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      const detail = err instanceof Error ? err.message : String(err);
-      // A client-side limit, not a dead server: saying "unreachable" sends readers to the
-      // wrong layer. (The bounded /wait poll makes this rare; see WAIT_POLL_MS.)
-      if (isTimeout(err))
-        throw new TransientError(
-          `opencode client timed out during ${method} ${path}${this.#alive() ? "" : " (the server exited)"}: ${detail}`,
-        );
-      // Connection refused or reset: the server is gone, which is not the agent's fault.
-      throw new TransientError(
-        `opencode server unreachable${this.#alive() ? "" : " (it exited)"}: ${detail}`,
-      );
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await doFetch(this.#base + path, {
+          method,
+          headers: {
+            authorization: this.#auth,
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          ...(signal ? { signal } : {}),
+        });
+        break;
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        const detail = err instanceof Error ? err.message : String(err);
+        // A client-side limit, not a dead server: saying "unreachable" sends readers to the
+        // wrong layer. (The bounded /wait poll makes this rare; see WAIT_POLL_MS.)
+        if (isTimeout(err))
+          throw new TransientError(
+            `opencode client timed out during ${method} ${path}${this.#alive() ? "" : " (the server exited)"}: ${detail}`,
+          );
+        const delay = delays[attempt];
+        // Connection refused or reset: the server is gone, which is not the agent's fault.
+        if (delay === undefined || !canReconnect(method, err))
+          throw new TransientError(
+            `opencode server unreachable${this.#alive() ? "" : " (it exited)"}: ${detail}`,
+          );
+        // The process exited: start a new one once; the next fetch uses its #base and #auth.
+        if (!restarted && !this.#alive()) {
+          restarted = true;
+          await this.start();
+        }
+        await sleepAbortable(delay, opts.backoffSignal ?? signal);
+      }
     }
     const text = await res.text();
     let json: unknown = text;
@@ -302,7 +378,19 @@ export class OpencodeRuntime implements AgentRuntime {
 
   /** Starts the server, or starts a new one if the previous one died (audit P5). */
   async start(): Promise<void> {
+    if (this.#starting) return this.#starting;
     if (this.#alive()) return;
+    // One shared start: concurrent callers await it instead of each spawning a server.
+    const starting = this.#startServer();
+    this.#starting = starting;
+    try {
+      await starting;
+    } finally {
+      if (this.#starting === starting) this.#starting = undefined;
+    }
+  }
+
+  async #startServer(): Promise<void> {
     if (this.#proc !== undefined) {
       this.#events.abort();
       this.#events = new AbortController();
@@ -332,7 +420,11 @@ export class OpencodeRuntime implements AgentRuntime {
       if (this.#proc.exitCode !== null)
         throw new TransientError(`opencode serve exited (${this.#proc.exitCode}): ${stderr}`);
       try {
-        if ((await this.#api("GET", "/api/plugin")).status === 200) break;
+        if (
+          (await this.#api("GET", "/api/plugin", undefined, undefined, { reconnect: false }))
+            .status === 200
+        )
+          break;
       } catch {
         // Not listening yet.
       }
@@ -604,7 +696,9 @@ export class OpencodeRuntime implements AgentRuntime {
     for (;;) {
       const poll = AbortSignal.any([stop, AbortSignal.timeout(pollMs)]);
       try {
-        await this.#api("POST", `/api/experimental/session/${id}/wait`, undefined, poll);
+        await this.#api("POST", `/api/experimental/session/${id}/wait`, undefined, poll, {
+          backoffSignal: stop,
+        });
       } catch (err) {
         // Our slice ran out mid-turn: inspect the messages, then poll again. A stop or a
         // genuine connection failure is the real end of the turn (or of the run).
@@ -636,7 +730,15 @@ export class OpencodeRuntime implements AgentRuntime {
     } catch (err) {
       if (err instanceof TransientError) throw err; // the server died mid-turn
       interrupted = true;
-      await this.#api("POST", `/api/session/${id}/interrupt`);
+      try {
+        await this.#api("POST", `/api/session/${id}/interrupt`, undefined, undefined, {
+          reconnect: false,
+        });
+      } catch (interruptErr) {
+        // The server is down, so the interrupt cannot be delivered: report why the turn ended.
+        if (interruptErr instanceof TransientError) throw err;
+        throw interruptErr;
+      }
       try {
         await this.#api(
           "POST",

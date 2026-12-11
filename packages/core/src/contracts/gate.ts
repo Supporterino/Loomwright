@@ -144,6 +144,15 @@ function repoOf(config: FactoryConfig, name: string): RepoConfig {
   return repo;
 }
 
+/** Names the direction a JSON Schema break was judged in, and how to change or accept it. */
+function explain(b: Breaking, direction: "input" | "output"): Breaking {
+  const hint =
+    direction === "input"
+      ? 'judged as input: consumers write this data; if they only read it, set direction: "output"; set allowBreaking to accept an intended break'
+      : "judged as output: consumers read this data; set allowBreaking to accept an intended break";
+  return { ...b, message: `${b.message} (${hint})` };
+}
+
 export async function checkContract(
   input: ContractGateInput,
   contract: ContractConfig,
@@ -233,11 +242,14 @@ export async function checkContract(
       const compiled = compile(newDoc);
       if (compiled.error) consumerIssues.push(`the new schema does not compile: ${compiled.error}`);
       if (oldDoc !== undefined) {
+        const direction =
+          contract.kind === "json-schema" ? (contract.direction ?? "input") : "input";
+        const found = diffSchema(oldDoc, newDoc, direction, "", {
+          oldResolve: localResolver(oldDoc),
+          newResolve: localResolver(newDoc),
+        });
         breaking.push(
-          ...diffSchema(oldDoc, newDoc, "input", "", {
-            oldResolve: localResolver(oldDoc),
-            newResolve: localResolver(newDoc),
-          }),
+          ...(contract.kind === "json-schema" ? found.map((b) => explain(b, direction)) : found),
         );
       }
       if (contract.kind === "helm-values" && compiled.validate) {
@@ -289,6 +301,9 @@ export function summarize(result: ContractResult): string {
     ...result.breaking.map((b) => `  breaking: ${b.at}: ${b.message}`),
     ...result.consumerIssues.map((i) => `  consumer: ${i}`),
     ...result.notes.map((n) => `  note: ${n}`),
+    ...(!result.passed && result.breaking.length > 0 && !result.contract.allowBreaking
+      ? ['  hint: set "allowBreaking": true on this contract to accept intended breaking changes']
+      : []),
   ].join("\n");
 }
 

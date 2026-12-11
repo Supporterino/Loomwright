@@ -6,6 +6,7 @@ import type { EventType } from "../events/protocol.ts";
 import type { EventSink } from "../events/sink.ts";
 import { TerminalSink } from "../events/terminal.ts";
 import type { InstallStep } from "../gates/install.ts";
+import { setCommitSigning } from "../git/signing.ts";
 import type { Handoff } from "../handoff/schema.ts";
 import { appendLog } from "../logs/log.ts";
 import type { AgentRole } from "../policy/permissions.ts";
@@ -99,6 +100,7 @@ export class Pipeline {
     readonly config: FactoryConfig,
     readonly deps: PipelineDeps,
   ) {
+    setCommitSigning(config.commits.sign);
     this.agents = new Semaphore(config.parallel.maxAgents);
     this.gates = new Semaphore(config.parallel.maxGateProcesses);
     this.progress = new Progress({

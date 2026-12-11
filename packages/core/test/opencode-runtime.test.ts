@@ -72,6 +72,38 @@ describe("OpencodeRuntime long-poll bounds", () => {
     expect(polls.length).toBeGreaterThanOrEqual(2);
   }, 30_000);
 
+  test("concurrent start calls share one in-flight server start", async () => {
+    const origins = new Set<string>();
+    const recording = new OpencodeRuntime({
+      root,
+      config: FactoryConfig.parse({
+        schemaVersion: 3,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: "stub/model",
+          architect: "stub/model",
+          reviewer: "stub/model",
+          implementer: "stub/model",
+          tester: "stub/model",
+          explorer: "stub/model",
+        },
+      }),
+      changeId: "add-y",
+      fetch: ((input: string | URL | Request, init?: RequestInit) => {
+        origins.add(new URL(String(input)).origin);
+        return fetch(input, init);
+      }) as typeof fetch,
+      baseEnv: { PATH: process.env.PATH, HOME: join(root, "home") },
+    });
+    try {
+      await Promise.all([recording.start(), recording.start(), recording.start()]);
+      expect(origins.size).toBe(1);
+    } finally {
+      await recording.close();
+    }
+  }, 30_000);
+
   test("startup records the credential bridge result", async () => {
     await runtime.start();
     const logs = readdirSync(join(root, ".factory", "logs", "add-x"))

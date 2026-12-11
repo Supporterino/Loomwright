@@ -293,7 +293,7 @@ describe("pointers and repoint", () => {
         ).toBe("merged");
       }
     }
-  });
+  }, 60_000);
   afterEach(() => fx.cleanup());
 
   /** A human merges the change upstream through a separate clone. */

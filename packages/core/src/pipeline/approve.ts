@@ -8,6 +8,7 @@ import { changeBranch, currentBranch } from "../git/repo.ts";
 import { changePath, checkDesign } from "../openspec/cli.ts";
 import { now, type RunState, recordTask, TaskState } from "../state/run.ts";
 import { parseTasks } from "../tasks/parse.ts";
+import { checkTool } from "../tools.ts";
 import { snapshotDefinitions } from "../update/snapshot.ts";
 import type { Pipeline } from "./context.ts";
 import { ensureDesignBranch, specDir } from "./design.ts";
@@ -37,7 +38,9 @@ export async function approve(p: Pipeline, id: string): Promise<Approval> {
     id,
     p.codeRepos().map((r) => r.name),
     p.config.contracts,
+    { nonBlockingWarnings: p.config.openspec.nonBlockingWarnings },
   );
+  for (const w of check.warnings) p.out(`⚠ openspec warning (non-blocking): ${w}`);
   if (check.issues.length > 0) throw new PreconditionError(`${id} does not validate`, check.issues);
 
   const approver = (await git(["config", "user.email"], { cwd: p.root })).stdout.trim();
@@ -66,6 +69,7 @@ export async function approve(p: Pipeline, id: string): Promise<Approval> {
     approvedAt: now(),
   };
   p.events.emit("approval.requested", { specHash: approval.hash, specCommit });
+  const openspec = await checkTool("openspec", p.root);
   const checked = run.preserveProgress ? checkedTaskIds(dir, id) : new Set<string>();
   const updated = await p.update(id, (d) => {
     // Checked again under the run lock: another approve or resume may have moved on (P14).
@@ -73,6 +77,7 @@ export async function approve(p: Pipeline, id: string): Promise<Approval> {
     writeApproval(p.root, approval);
     d.phase = "queued";
     delete d.pausedReason;
+    if (openspec.ok) d.toolVersions.openspec = openspec.version;
     d.tasks = check.tasks.map((t) => {
       const merged = checked.has(t.id);
       const task = TaskState.parse({

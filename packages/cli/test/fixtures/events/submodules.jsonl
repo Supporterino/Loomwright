@@ -29,7 +29,7 @@
 {"v":1,"runId":"add-health","seq":29,"ts":"1970-01-01T00:00:00.000Z","type":"agent.finished","data":{"step":"context-packs","role":"architect","outcome":"succeeded","durationMs":0,"usage":{"input":1000,"output":100,"reasoning":0,"cacheRead":600,"cacheWrite":200,"cost":0.01},"sessionId":"<session>"}}
 {"v":1,"runId":"add-health","seq":30,"ts":"1970-01-01T00:00:00.000Z","type":"usage.delta","data":{"step":"intake","agent":"orchestrator","model":"anthropic/claude-sonnet-5-5","usage":{"input":1000,"output":100,"reasoning":0,"cacheRead":600,"cacheWrite":200,"cost":0.01}}}
 {"v":1,"runId":"add-health","seq":31,"ts":"1970-01-01T00:00:00.000Z","type":"progress.line","data":{"level":"always","text":"▶ implement: 3 tasks (max 1 agents)"}}
-{"v":1,"runId":"add-health","seq":32,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.1","repo":"backend","title":"Add the health path to the OpenAPI contract"},"attempt":1}}
+{"v":1,"runId":"add-health","seq":32,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.1","repo":"backend","title":"Add the health path to the OpenAPI contract"},"attempt":1,"base":"<sha>"}}
 {"v":1,"runId":"add-health","seq":33,"ts":"1970-01-01T00:00:00.000Z","type":"install.started","data":{"step":"1.1","repo":"backend"}}
 {"v":1,"runId":"add-health","seq":34,"ts":"1970-01-01T00:00:00.000Z","type":"install.finished","data":{"step":"1.1","repo":"backend","durationMs":0}}
 {"v":1,"runId":"add-health","seq":35,"ts":"1970-01-01T00:00:00.000Z","type":"agent.started","data":{"step":"1.1","agent":"implementer-backend","model":"anthropic/claude-sonnet-5-5","label":"Add the health path to the OpenAPI contract","attempt":1}}
@@ -58,7 +58,7 @@
 {"v":1,"runId":"add-health","seq":58,"ts":"1970-01-01T00:00:00.000Z","type":"gate.finished","data":{"name":"testAffected","type":"testAffected","status":"pass","durationMs":0,"step":"1.1","outputRef":{"path":".factory/logs/add-health/<date>.jsonl","offset":0,"bytes":0}}}
 {"v":1,"runId":"add-health","seq":59,"ts":"1970-01-01T00:00:00.000Z","type":"gate.report","data":{"passed":true,"results":[{"name":"format","type":"format","status":"pass","durationMs":0},{"name":"lint","type":"lint","status":"pass","durationMs":0},{"name":"types","type":"types","status":"pass","durationMs":0},{"name":"testAffected","type":"testAffected","status":"pass","durationMs":0}],"durationMs":0,"step":"1.1","stage":"gates after rebase"}}
 {"v":1,"runId":"add-health","seq":60,"ts":"1970-01-01T00:00:00.000Z","type":"task.merged","data":{"task":{"id":"1.1","repo":"backend","title":"Add the health path to the OpenAPI contract"},"commit":"<sha>"}}
-{"v":1,"runId":"add-health","seq":61,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.2","repo":"backend","title":"Add the health handler"},"attempt":1}}
+{"v":1,"runId":"add-health","seq":61,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.2","repo":"backend","title":"Add the health handler"},"attempt":1,"base":"<sha>"}}
 {"v":1,"runId":"add-health","seq":62,"ts":"1970-01-01T00:00:00.000Z","type":"install.started","data":{"step":"1.2","repo":"backend"}}
 {"v":1,"runId":"add-health","seq":63,"ts":"1970-01-01T00:00:00.000Z","type":"install.finished","data":{"step":"1.2","repo":"backend","durationMs":0}}
 {"v":1,"runId":"add-health","seq":64,"ts":"1970-01-01T00:00:00.000Z","type":"agent.started","data":{"step":"1.2","agent":"implementer-backend","model":"anthropic/claude-sonnet-5-5","label":"Add the health handler","attempt":1}}
@@ -87,7 +87,7 @@
 {"v":1,"runId":"add-health","seq":87,"ts":"1970-01-01T00:00:00.000Z","type":"gate.finished","data":{"name":"testAffected","type":"testAffected","status":"pass","durationMs":0,"step":"1.2","outputRef":{"path":".factory/logs/add-health/<date>.jsonl","offset":0,"bytes":0}}}
 {"v":1,"runId":"add-health","seq":88,"ts":"1970-01-01T00:00:00.000Z","type":"gate.report","data":{"passed":true,"results":[{"name":"format","type":"format","status":"pass","durationMs":0},{"name":"lint","type":"lint","status":"pass","durationMs":0},{"name":"types","type":"types","status":"pass","durationMs":0},{"name":"testAffected","type":"testAffected","status":"pass","durationMs":0}],"durationMs":0,"step":"1.2","stage":"gates after rebase"}}
 {"v":1,"runId":"add-health","seq":89,"ts":"1970-01-01T00:00:00.000Z","type":"task.merged","data":{"task":{"id":"1.2","repo":"backend","title":"Add the health handler"},"commit":"<sha>"}}
-{"v":1,"runId":"add-health","seq":90,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.3","repo":"backend","title":"Add a readiness metric"},"attempt":1}}
+{"v":1,"runId":"add-health","seq":90,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"1.3","repo":"backend","title":"Add a readiness metric"},"attempt":1,"base":"<sha>"}}
 {"v":1,"runId":"add-health","seq":91,"ts":"1970-01-01T00:00:00.000Z","type":"install.started","data":{"step":"1.3","repo":"backend"}}
 {"v":1,"runId":"add-health","seq":92,"ts":"1970-01-01T00:00:00.000Z","type":"install.finished","data":{"step":"1.3","repo":"backend","durationMs":0}}
 {"v":1,"runId":"add-health","seq":93,"ts":"1970-01-01T00:00:00.000Z","type":"agent.started","data":{"step":"1.3","agent":"implementer-backend","model":"anthropic/claude-sonnet-5-5","label":"Add a readiness metric","attempt":1}}
@@ -125,7 +125,7 @@
 {"v":1,"runId":"add-health","seq":125,"ts":"1970-01-01T00:00:00.000Z","type":"task.queued","data":{"task":{"id":"test-backend","repo":"backend","title":"Ensure every scenario of backend has a test"},"attempt":1}}
 {"v":1,"runId":"add-health","seq":126,"ts":"1970-01-01T00:00:00.000Z","type":"phase.changed","data":{"from":"reviewing","to":"implementing"}}
 {"v":1,"runId":"add-health","seq":127,"ts":"1970-01-01T00:00:00.000Z","type":"progress.line","data":{"level":"always","text":"▶ implement: 1 task (max 1 agents)"}}
-{"v":1,"runId":"add-health","seq":128,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"test-backend","repo":"backend","title":"Ensure every scenario of backend has a test"},"attempt":1}}
+{"v":1,"runId":"add-health","seq":128,"ts":"1970-01-01T00:00:00.000Z","type":"task.started","data":{"task":{"id":"test-backend","repo":"backend","title":"Ensure every scenario of backend has a test"},"attempt":1,"base":"<sha>"}}
 {"v":1,"runId":"add-health","seq":129,"ts":"1970-01-01T00:00:00.000Z","type":"install.started","data":{"step":"test-backend","repo":"backend"}}
 {"v":1,"runId":"add-health","seq":130,"ts":"1970-01-01T00:00:00.000Z","type":"install.finished","data":{"step":"test-backend","repo":"backend","durationMs":0}}
 {"v":1,"runId":"add-health","seq":131,"ts":"1970-01-01T00:00:00.000Z","type":"agent.started","data":{"step":"test-backend","agent":"tester","model":"anthropic/claude-sonnet-5-5","label":"Ensure every scenario of backend has a test","attempt":1}}

@@ -1,5 +1,5 @@
-import { TransientError } from "../errors.ts";
-import { MergeQueue } from "../git/merge-queue.ts";
+import { CommitTimeoutError, TransientError } from "../errors.ts";
+import { repoMergeQueue } from "../git/merge-queue.ts";
 import { loadRun, type RunState, recordTask, type TaskState, updateRun } from "../state/run.ts";
 import { dependentsOf } from "../tasks/dag.ts";
 import { touchesOverlap } from "../tasks/glob.ts";
@@ -30,13 +30,16 @@ export type AttemptResult =
    * Infrastructure failed (agent server down, rate-limited too long, dependency install):
    * retried without spending the budget; the change pauses after repeats.
    */
-  | { status: "transient"; reason: string };
+  | { status: "transient"; reason: string }
+  /** Back to pending, budget untouched; the attempt changed the task's dependencies. */
+  | { status: "requeued"; reason: string };
 
 /** Consecutive infrastructure failures after which the change pauses instead of looping. */
 const MAX_TRANSIENT = 3;
 
 export type MergeResult =
-  | { status: "merged"; commit: string }
+  /** `halt`: the merge stands but its artifact sync failed; the run pauses with this reason. */
+  | { status: "merged"; commit: string; halt?: string }
   | { status: "conflict"; conflicts: string[] }
   | { status: "gates-failed"; output: string };
 
@@ -51,6 +54,8 @@ export type TaskEvent =
       readonly task: TaskState;
       readonly attempt: number;
       readonly reason: string;
+      /** The full failure message; the event and console truncate it. */
+      readonly error?: string;
     }
   | { readonly type: "failed"; readonly task: TaskState; readonly reason: string }
   | { readonly type: "merging"; readonly task: TaskState }
@@ -78,6 +83,12 @@ export interface TaskRunner {
   ): Promise<boolean>;
   /** Drops the task's worktree and branch so it starts over from the latest change tip. */
   reset(task: TaskState): Promise<void>;
+  /**
+   * Runs right after a merge left its repo's queue, before the task counts as merged. Returns a
+   * failure reason that halts the run (the merge stands). Kept out of `merge` because it may
+   * take other repos' queues.
+   */
+  syncAfterMerge?(task: TaskState): Promise<string | undefined>;
   /** Runs after each merge, one at a time, in merge order (graph update). */
   afterMerge?(task: TaskState, mergeSeq: number): Promise<void>;
 }
@@ -108,10 +119,28 @@ export interface RunSummary {
 
 const TERMINAL = new Set(["merged", "failed", "cancelled"]);
 
-/** Puts a failed task back in the queue with a fresh budget and un-cancels its dependents. */
-export function retryTask(draft: RunState, taskId: string): void {
+export interface RetryAmendment {
+  readonly addTouches?: readonly string[];
+  readonly answer?: string;
+}
+
+/**
+ * Puts a failed task back in the queue with a fresh budget and un-cancels its dependents.
+ * Returns the touches that were actually added (those not already present).
+ */
+export function retryTask(draft: RunState, taskId: string, amend?: RetryAmendment): string[] {
   const task = draft.tasks.find((t) => t.id === taskId);
   if (task === undefined) throw new Error(`no task ${taskId}`);
+  const added: string[] = [];
+  for (const glob of amend?.addTouches ?? []) {
+    if (!task.touches.includes(glob) && !added.includes(glob)) added.push(glob);
+  }
+  task.touches.push(...added);
+  if (added.length > 0) recordTask(task, "amended", `touches: ${added.join(", ")}`);
+  if (amend?.answer !== undefined) {
+    task.answers.push(amend.answer);
+    recordTask(task, "amended", "answer added");
+  }
   task.status = "pending";
   task.failures = 0;
   delete task.lastError;
@@ -123,12 +152,13 @@ export function retryTask(draft: RunState, taskId: string): void {
       if (t && t.status === "pending") t.status = "cancelled";
     }
   }
+  return added;
 }
 
 export class Scheduler {
   readonly #opts: SchedulerOptions;
   readonly #agents: Semaphore;
-  readonly #merges = new MergeQueue();
+  readonly #merges = repoMergeQueue;
   #afterMergeChain: Promise<void> = Promise.resolve();
   readonly #abort = new AbortController();
   /** Tasks dispatched and not yet settled (pending on a slot, running, or merging). */
@@ -138,6 +168,8 @@ export class Scheduler {
   /** Consecutive infrastructure failures, and the reason once dispatch stopped for them. */
   #transient = 0;
   #halted: string | undefined;
+  /** A halt with its own complete pause reason (no "N times in a row" suffix). */
+  #haltReason: string | undefined;
   /** Last waiting line emitted, so an unchanged blocked DAG does not repeat it. */
   #lastWaiting = "";
 
@@ -248,7 +280,13 @@ export class Scheduler {
       await this.#fail(id, `${event}; retry budget (${this.#opts.maxRetries}) exhausted`);
       return false;
     }
-    this.#emit({ type: "retry", task, attempt: task.failures + 1, reason: event });
+    this.#emit({
+      type: "retry",
+      task,
+      attempt: task.failures + 1,
+      reason: event,
+      ...(output === undefined ? {} : { error: output }),
+    });
     return true;
   }
 
@@ -274,6 +312,22 @@ export class Scheduler {
       recordTask(t, "requeued serially", reason);
     });
     this.#emit({ type: "requeued", task, reason });
+  }
+
+  /**
+   * A commit timed out (a locked signer): not the task's fault. Back to pending with the
+   * gates kept, no budget spent, and the run pauses with the reason.
+   */
+  async #haltOnCommitTimeout(id: string, reason: string, gatesPassed: boolean): Promise<void> {
+    const task = await this.#mutateTask(id, (t) => {
+      t.status = "pending";
+      // A timeout before the gates (rebase, artifact commit) must not mark them passed.
+      if (gatesPassed) t.gatesPassed = true;
+      recordTask(t, "commit timed out", reason);
+    });
+    this.#haltReason ??= reason;
+    this.#halted ??= reason;
+    this.#emit({ type: "transient", task, reason });
   }
 
   /** Checks the run state for an abort another process requested (`loomwright abort`). */
@@ -313,12 +367,19 @@ export class Scheduler {
             });
           } catch (err) {
             const reason = err instanceof Error ? err.message : String(err);
+            if (err instanceof CommitTimeoutError)
+              return { status: "commit-timeout", reason, afterGates: err.afterGates } as const;
             return err instanceof TransientError
               ? ({ status: "transient", reason: `the agent runtime failed (${reason})` } as const)
-              : ({ status: "error", reason } as const);
+              : ({
+                  status: "error",
+                  reason: err instanceof Error ? `${err.name}: ${err.message}` : reason,
+                } as const);
           }
         });
         if (result === undefined || this.#aborted()) return this.#interrupted(id);
+        if (result.status === "commit-timeout")
+          return this.#haltOnCommitTimeout(id, result.reason, result.afterGates);
         if (result.status === "transient") {
           // Not the task's fault: back to pending, budget untouched; stop after repeats.
           this.#transient++;
@@ -333,6 +394,16 @@ export class Scheduler {
           }
           await new Promise((r) => setTimeout(r, 1000));
           continue;
+        }
+        if (result.status === "requeued") {
+          const task = await this.#mutateTask(id, (t) => {
+            t.status = "pending";
+            t.gatesPassed = false;
+            recordTask(t, "requeued", result.reason);
+          });
+          this.#transient = 0;
+          this.#emit({ type: "requeued", task, reason: result.reason });
+          return; // #dispatch re-checks the dependencies (the new tasks) on the next loop
         }
         if (result.status === "passed") {
           passed = true;
@@ -360,8 +431,16 @@ export class Scheduler {
         });
         this.#emit({ type: "merging", task: merging });
         const task = this.#task(id);
-        const merge = await this.#merges.run(task.repo, () => runner.merge(task));
+        let merge: Awaited<ReturnType<typeof runner.merge>>;
+        try {
+          merge = await this.#merges.run(task.repo, () => runner.merge(task));
+        } catch (err) {
+          if (err instanceof CommitTimeoutError)
+            return this.#haltOnCommitTimeout(id, err.message, true);
+          throw err;
+        }
         if (merge.status === "merged") {
+          const halt = (await runner.syncAfterMerge?.(task)) ?? merge.halt;
           const seq = (
             await this.#update((draft) => {
               draft.mergeSeq += 1;
@@ -381,6 +460,10 @@ export class Scheduler {
               runner.afterMerge?.(merged, seq),
             );
             await this.#afterMergeChain;
+          }
+          if (halt !== undefined) {
+            this.#haltReason ??= halt;
+            this.#halted ??= halt;
           }
           return;
         }
@@ -518,7 +601,7 @@ export class Scheduler {
     const summary: RunSummary = {
       status: this.#aborted()
         ? "aborted"
-        : ids("merged").length === tasks.length
+        : ids("merged").length === tasks.length && this.#haltReason === undefined
           ? "complete"
           : "paused",
       merged: ids("merged"),
@@ -530,9 +613,11 @@ export class Scheduler {
       await this.#update((draft) => {
         draft.phase = "paused";
         draft.pausedReason =
-          this.#halted !== undefined
-            ? `${this.#halted}, ${MAX_TRANSIENT} times in a row; fix it and resume (no retry budget was spent)`
-            : `failed: ${summary.failed.join(", ") || "none"}; cancelled: ${summary.cancelled.join(", ") || "none"}`;
+          this.#haltReason !== undefined
+            ? this.#haltReason
+            : this.#halted !== undefined
+              ? `${this.#halted}, ${MAX_TRANSIENT} times in a row; fix it and resume (no retry budget was spent)`
+              : `failed: ${summary.failed.join(", ") || "none"}; cancelled: ${summary.cancelled.join(", ") || "none"}`;
       });
     }
     return summary;

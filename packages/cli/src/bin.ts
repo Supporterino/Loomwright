@@ -9,4 +9,8 @@ const code = await runCli(process.argv.slice(2), {
   tty: process.stdout.isTTY === true,
   ...(process.stdin.isTTY ? { confirm: askYesNo, ask: askText } : {}),
 });
+// Pipe writes are async on macOS: wait for queued output to reach the OS before exiting.
+const flush = (stream: NodeJS.WriteStream): Promise<void> =>
+  new Promise((resolve) => stream.write("", () => resolve()));
+await Promise.all([flush(process.stdout), flush(process.stderr)]);
 process.exit(code);

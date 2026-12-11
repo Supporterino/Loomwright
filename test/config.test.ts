@@ -391,6 +391,7 @@ test("gate scripts keep their exact definitions", () => {
   expect(pkg.scripts?.typecheck).toBe("tsc --noEmit");
   expect(pkg.scripts?.test).toBe("bun test --timeout 60000 --parallel");
   expect(pkg.scripts?.["test:serial"]).toBe("bun test --timeout 60000");
+  expect(pkg.scripts?.["test:affected"]).toBe("bun scripts/test-unit.ts");
 });
 
 test("no new retention knob is added", () => {

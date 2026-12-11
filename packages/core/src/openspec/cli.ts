@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
+import { loadConfig } from "../config/load.ts";
 import { ExecError } from "../errors.ts";
 import { exec } from "../exec.ts";
 import type { ManagedFile } from "../render/workspace.ts";
@@ -86,9 +87,40 @@ export function checkProposal(dir: string, id: string): string[] {
   return issues;
 }
 
+/**
+ * Splits validation issues: a warning-level issue whose text contains one of the
+ * `nonBlocking` substrings (case-insensitive) is only a warning; everything else blocks.
+ */
+export function splitIssues(
+  issues: readonly string[],
+  nonBlocking: readonly string[],
+): { blocking: string[]; warnings: string[] } {
+  const needles = nonBlocking.map((s) => s.toLowerCase());
+  const blocking: string[] = [];
+  const warnings: string[] = [];
+  for (const issue of issues) {
+    const lower = issue.toLowerCase();
+    const soft = issue.startsWith("openspec warning:") && needles.some((n) => lower.includes(n));
+    (soft ? warnings : blocking).push(issue);
+  }
+  return { blocking, warnings };
+}
+
 export interface DesignCheck {
+  /** Blocking issues only. */
   readonly issues: string[];
+  /** Warning-level OpenSpec issues the config marks non-blocking. */
+  readonly warnings: string[];
   readonly tasks: DagTask[];
+}
+
+function configuredNonBlocking(root: string): readonly string[] {
+  try {
+    return loadConfig(root).config.openspec.nonBlockingWarnings;
+  } catch {
+    // No readable workspace config (bare directories in tests): stay strict.
+    return [];
+  }
 }
 
 /** Everything that must hold before a change can be approved (§7 step 2). */
@@ -98,10 +130,15 @@ export async function checkDesign(
   id: string,
   codeRepos: readonly string[],
   contracts: readonly ContractRef[] = [],
+  options?: { readonly nonBlockingWarnings?: readonly string[] },
 ): Promise<DesignCheck> {
-  const issues = [...checkProposal(dir, id), ...(await validateChange(root, dir, id))];
+  const nonBlocking = options?.nonBlockingWarnings ?? configuredNonBlocking(root);
+  const split = splitIssues(await validateChange(root, dir, id), nonBlocking);
+  const warnings = split.warnings;
+  const issues = [...checkProposal(dir, id), ...split.blocking];
   const tasksFile = join(changePath(dir, id), "tasks.md");
-  if (!existsSync(tasksFile)) return { issues: [...issues, "tasks.md is missing"], tasks: [] };
+  if (!existsSync(tasksFile))
+    return { issues: [...issues, "tasks.md is missing"], warnings, tasks: [] };
   const parsed = parseTasks(readFileSync(tasksFile, "utf8"));
   issues.push(...parsed.issues.map((i) => `tasks.md:${i.line}: ${i.message}`));
   if (parsed.tasks.length === 0) issues.push("tasks.md has no tasks");
@@ -112,7 +149,7 @@ export async function checkDesign(
       (i) => `tasks.md: ${i.task ? `task ${i.task}: ` : ""}${i.message}`,
     ),
   );
-  return { issues, tasks: dag.tasks };
+  return { issues, warnings, tasks: dag.tasks };
 }
 
 /** `openspec archive <id> --yes --json`. The caller has already checked that every task is done. */

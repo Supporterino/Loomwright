@@ -57,7 +57,8 @@ function compareValue(
  * Not asserted: `gates` (the run file has no per-gate map; `fullSuite`/`contractResults` are
  * different shapes), `lastSeq` (a count, not state), and any field outside the projection
  * (`handoffs`, `draft`, `serialOwner`, `graphSeq`, `reviewed`, `reReview`, `specFindings`,
- * `pointerCommit`, `pointers`, `archivedAs`, `archiveCommit`, `reportPath`). This is the
+ * `pointerCommit`, `pointers`, `archivedAs`, `archiveCommit`, `reportPath`, `artifacts`,
+ * `toolVersions`, and the task fields `answers`, `base` and `gapRounds`). This is the
  * documented boundary (design Risks).
  */
 function firstDivergence(expected: RunSnapshot, actual: RunSnapshot): FieldDivergence | undefined {

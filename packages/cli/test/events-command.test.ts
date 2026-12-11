@@ -204,13 +204,60 @@ describe("events", () => {
     expect(readdirSync(dirname(log))).toEqual([`${ID}.jsonl`]);
   }, 30_000);
 
+  describe("--task", () => {
+    function pick(lines: readonly string[], ...at: number[]): string[] {
+      return at.map((i) => lines[i] ?? "");
+    }
+
+    function seedTasks(): string[] {
+      saveRun(fx.root, newRun(ID, "Add a health endpoint", "implementing"));
+      const ref = (id: string) => ({ id, repo: "app" });
+      const lines = [
+        event(1, "task.started", { task: ref("test-server"), attempt: 1 }),
+        event(2, "task.started", { task: ref("1.1"), attempt: 1 }),
+        event(3, "gate.report", { passed: false, results: [], step: "test-server" }),
+        event(4, "gate.report", { passed: true, results: [], step: "1.1" }),
+        event(5, "task.waiting", { tasks: [{ id: "test-server", reason: "waiting on 1.1" }] }),
+        event(6, "task.failed", { task: ref("test-server"), reason: "boom" }),
+        event(7, "heartbeat", { text: "test-server" }),
+      ].map((item) => JSON.stringify(item));
+      writeLog(lines);
+      return lines;
+    }
+
+    test("Filter one task's events keeps the stored lines in order", async () => {
+      const lines = seedTasks();
+      const result = await cli(fx.root, "events", ID, "--task", "test-server");
+
+      expect(result.code).toBe(ExitCode.Ok);
+      expect(result.out.split("\n")).toEqual(pick(lines, 0, 2, 4, 5));
+    });
+
+    test("--task combines with --from", async () => {
+      const lines = seedTasks();
+      const result = await cli(fx.root, "events", ID, "--task", "test-server", "--from", "4");
+
+      expect(result.code).toBe(ExitCode.Ok);
+      expect(result.out.split("\n")).toEqual(pick(lines, 4, 5));
+    });
+
+    test("Task with no events prints nothing and exits 0", async () => {
+      seedTasks();
+      const result = await cli(fx.root, "events", ID, "--task", "9.9");
+
+      expect(result.code).toBe(ExitCode.Ok);
+      expect(result.out).toBe("");
+    });
+  });
+
   test("help and completion include the command", async () => {
     const help = await cli(fx.root, "--help");
     expect(help.out).toContain("events");
 
     const commandHelp = await cli(fx.root, "events", "--help");
     expect(commandHelp.out.split("\n")[0]).toStartWith("Usage: loomwright events");
-    for (const flag of ["--follow", "--from", "--json"]) expect(commandHelp.out).toContain(flag);
+    for (const flag of ["--follow", "--from", "--task", "--json"])
+      expect(commandHelp.out).toContain(flag);
 
     const completed = await completeWords(["ev"], fx.root);
     expect(completed.candidates?.map((candidate) => candidate.value)).toContain("events");

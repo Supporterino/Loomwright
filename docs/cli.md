@@ -125,6 +125,9 @@ A read-only health check. It looks at:
 - **Credentials:** the stored credentials of the configured providers (from `opencode auth login`) are reported without their values. They are imported into the throwaway database used by the model check, exactly as the runtime imports them into its private server.
 - **Models:** every configured model must be listed by `opencode models` when it runs with the same curated environment as the pipeline's server. A model whose provider credentials are neither stored nor exported fails here.
 - **Gates** also warn when a TypeScript repo's `tsconfig.json` does not turn on `strict` (the types gate checks what the project's config enforces).
+- **Tool scan:** the executable check skips shell reserved words and special builtins (`continue`, `case`, `eval`, `.` and the like), so a gate such as `for f in x; do …; continue; done` is not reported as a missing tool.
+- **Commit signing:** when `commit.gpgsign` is on and `commits.sign` is `inherit`, `doctor` makes one signed test commit in a temporary repository that copies the signing settings (`gpg.format`, `gpg.program`, `gpg.ssh.program`, `user.signingkey`). A signer that hangs or fails is a failing `commit signing` check with a fix: unlock the signer, or set `"commits": { "sign": false }`. The check is skipped when `commits.sign` is `false` or signing is off. The wait is 15 seconds (`AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS` shortens it in tests).
+- **Prisma TypedSQL:** a warning when an extra gate or a generated contract runs `prisma generate` without `--sql` in a repo whose schema enables `typedSql` and whose outputs cover the generated `sql/` directory. A plain generate deletes that output, so the gate would always report drift.
 - **Graph:** missing, wrong format, built by another Graphify release than the installed one, or built at another commit than `HEAD`.
 - **Changes:** an active-change lock that nothing is driving; a corrupt run file, `active.lock` or `queue.json`.
 - **Environment:** proxy variables (seen applied to local provider traffic), and that Graphify runs without auto-refresh or an LLM backend.
@@ -182,6 +185,16 @@ Runs format, lint, types and tests.
 - Gate output is redacted (tokens, credentials, env secrets) before it is printed, stored or sent to an agent.
 - `--json` prints `{ change, passed, reports: [{ repo, mode, base, passed, changed, results: [{ type, status, cwd, command, source, exitCode, durationMs, output }] }] }`. `output` is compacted (no ANSI codes, failures with context, capped at `tokens.gateOutputMaxLines`).
 
+## gates
+
+```
+loomwright gates refresh <change-id>
+```
+
+`gates refresh` rewrites a change's gate snapshot (`.factory/runs/<id>/snapshot/gates.json`) from the current `factory.config.jsonc` and the profiles, records a `gates.refreshed` event and prints the changed paths (`~ gates.overrides…`, or `no changes`). A change runs on the gate settings it was approved with, so fixing a gate command in the config does not reach a running change until you refresh it. `resume` prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them`` when the config's `gates` section differs from the snapshot; it only warns and changes nothing.
+
+It exits 4 while a live process drives the change, for a change that is not approved yet, and for a `done` change. It is the plural of `gate`, which stays the manual gate runner.
+
 ## repoint
 
 ```
@@ -211,7 +224,7 @@ Exit codes: 0 ok, including a repo that has no `change/<id>` branch (it prints `
 ## land
 
 ```
-loomwright land <change-id> [--dry-run] [--json]
+loomwright land <change-id> [--dry-run] [--yes] [--json]
 ```
 
 Merges a finished (`done`) change back into its base branches and removes what it no longer needs. It never pushes.
@@ -228,10 +241,12 @@ The command requires a `done` change, clean repo checkouts and clean change work
 
 `--dry-run` prints the planned merges and cleanup paths without changing anything. `--json` prints the same outcome as JSON.
 
+**Pointer bumps.** In a submodule workspace the AI repo is dirty after you commit inside `repos/<repo>`: its submodule pointer moved. That normally blocks `land`. When the AI repo is dirty only in submodule pointers, and each one equals the head of that submodule's `change/<id>`, `land` offers to commit them on the AI repo's `change/<id>` as `chore(submodules): point to change/<id> heads`. It asks `commit the pointer bumps of <paths> as "<subject>"?`. `--yes` commits without asking; without a terminal and without `--yes` it refuses and names `--yes`. A submodule that is itself dirty makes `land` skip the offer, and a pointer that does not equal the head of that submodule's `change/<id>` stops `land` with an exit 4 that names the repo. Any other dirty path stops `land` as before. A commit that times out on a locked signer stops `land` with the signing message and exit 4; it is safe to retry once the signer works (see `commits.sign`).
+
 ## status
 
 ```
-loomwright status [<change-id>] [--json] [--watch [--interval <seconds>]]
+loomwright status [<change-id>] [--json] [--watch [--interval <seconds>]] [--task <id>]
 ```
 
 Shows the active change and its driver, the queue, and each change's details, including token usage (by agent and task, retry overhead, wasted re-reads) and how far the graph lags behind the merges:
@@ -244,17 +259,21 @@ Shows the active change and its driver, the queue, and each change's details, in
 
 `--watch` reprints the same view after each event, and at least once per `--interval` seconds (default 2) so an idle run still gets a fresh timestamp, until Ctrl-C. It clears the screen on a terminal and prints a separator between frames when piped, so a second terminal can watch a long run. When the change has no `.factory/events/<id>.jsonl` (an older run or one that never bound), it falls back to reprinting at `--interval`. `--interval` is the heartbeat period and the fallback poll period; it does not delay a frame that an event triggers. `--watch` and `--json` exclude each other. The stream it follows is documented in [docs/events.md](events.md).
 
+`--task <id>` (needs a change id; not with `--json` or `--watch`) prints one task's full detail instead of the table: status, failures (`2 of 4`), the whole last error and last gate output, handoff risks and open questions, touches, deps, worktree, branch, the base commit the last attempt started on, the operator answers from `retry --answer`, and the last five history entries. The table truncates the last error; this does not. An unknown task is a usage error (exit 2).
+
 Without an id, `status` also prints one workspace-wide usage line and `--json` includes `workspaceUsage` (the same totals as `loomwright usage`).
 
 ## events
 
 ```
-loomwright events <change-id> [--follow] [--from <n>] [--json]
+loomwright events <change-id> [--follow] [--from <n>] [--task <id>] [--json]
 ```
 
 Prints a change's stored event stream from `.factory/events/<id>.jsonl` as JSONL, one stored line per line and unchanged. The default output is already the canonical JSONL, so `--json` is only the explicit spelling of the same bytes: it adds no wrapper, field, sort or reformatting. Corrupt lines are reported on stderr and the rest of the stream still prints. The format is documented in [docs/events.md](events.md).
 - `--follow` keeps printing new events until Ctrl-C.
 - `--from <n>` starts at sequence number `n` (inclusive, default 1).
+- `--task <id>` prints only the events that name that task: its `task`, a `tasks` list that contains it, or a gate event whose `step` is the task. Lines stay byte-for-byte as stored; run-wide events (phase changes, artifact syncs) are not task events and are left out.
+- The output is flushed before the process exits, so `loomwright events <id> | grep …` sees every line on macOS pipes (ADR 0057).
 - Exit codes: 0 ok, 2 for a non-integer or non-positive `--from`, 4 for an unknown change (no run state and no event log). An empty stream prints nothing and exits 0. A landed change keeps its event log, so its stream stays replayable after `land`.
 
 ## tui
@@ -308,10 +327,16 @@ It requires `"artifacts": { "mode": "git" }` in `factory.config.jsonc`; the defa
 ## retry
 
 ```
-loomwright retry <change-id> --task <id>
+loomwright retry <change-id> --task <id> [--add-touch <glob>]... [--answer <text> | --answer-file <path>]
 ```
 
 After a human fix: resets a failed task's retry budget and un-cancels the tasks that were cancelled because of it. Continue with `resume`.
+- `--add-touch <glob>` appends a glob to the task's `touches` (repeatable). Absolute paths, backslashes and `..` segments are refused (exit 2). Use it when a task failed with a scope violation on a file it legitimately needs.
+- `--answer <text>` records an operator answer, and `--answer-file <path>` reads it from a file (relative to the current directory, trimmed). Give one of them, not both. The next attempt's prompt shows every answer. This is how you answer a task that ended `blocked:`.
+- Both amendments are stored in the run state (`tasks[].touches`, `tasks[].answers`) and recorded as a `task.amended` event; nothing hand-edits the context pack.
+- `retry` refuses (exit 4) before `approve`: until then `openspec/changes/<id>/tasks.md` is the task plan, so edit that file instead. See [Which file holds the task plan](#which-file-holds-the-task-plan).
+- Every `task.retried` event carries the failure in `error` (500 characters at most), and the console retry line shows it, with a `loomwright status <id> --task <n>` hint when it was cut.
+- A kept task worktree is rebased onto the current head of `change/<id>` when its next attempt starts, so a commit you made meanwhile is visible to it. See [Operator commits on a change branch](#operator-commits-on-a-change-branch).
 
 ## abort
 
@@ -320,6 +345,20 @@ loomwright abort <change-id>
 ```
 
 Stops the change safely: the driver finishes in-flight merges and interrupts agents. Branches and worktrees are kept, the active-change lock is released, and the change is removed from the queue. The next queued change is not started automatically.
+
+## discard
+
+```
+loomwright discard <change-id> [--force]
+```
+
+Removes a change that is not going to land: its `openspec/changes/<id>/` folder, its local `change/<id>` and `change/<id>--<task>` branches in every repo, its worktrees, drafts, context packs, run state and its queue and active entries. It is the clean way out of a change that was started wrong; `abort` keeps everything.
+
+Before anything is removed, the run state, events, context packs, approval and change folder are copied to `.factory/discarded/<id>-<timestamp>/`, and the command prints that path.
+- An approved change needs `--force`; an unapproved one does not.
+- A change that a live process drives cannot be discarded, even with `--force`: stop it first (`abort`).
+- An unreadable config does not stop it; the branches are then handled in the workspace root only.
+- Nothing is pushed, and logs, usage and reports stay under `.factory/`.
 
 ## refine
 
@@ -345,11 +384,13 @@ gates; only the spec and approval hash are skipped. The branch stays checked out
 ## run
 
 ```
-loomwright run "<request>" [--request <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
+loomwright run "<request>" [--request <file>] [--request-file <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
 ```
 
 Starts a change and runs it up to spec approval. `--request` reads the request from a file
-(for example one written by `refine`).
+(for example one written by `refine`). `--request-file` does the same and is the one to use for
+a request with backticks, quotes or `$`, which a shell would mangle on the command line; it
+refuses a positional request or `--request` next to it. See [Requests with backticks or quotes](#requests-with-backticks-or-quotes).
 1. Intake by the orchestrator: change id, summary and likely repos.
 2. `change/<id>` in the AI repo, created before design.
 3. Explorers per likely repo, in parallel.
@@ -400,10 +441,12 @@ With the run's mode on and its own driver alive, `reword` only queues the reques
 ## reapprove
 
 ```
-loomwright reapprove <change-id> [--dry-run]
+loomwright reapprove <change-id> [--dry-run] [--resume] [--allow-plan-change] [--verbose|--quiet]
 ```
 
-Validates the current spec, commits any edit in `openspec/changes/<id>/` on `change/<id>` (same `docs(spec): reword <id>` subject) and records a new approval: new spec commit and hash, same approver, the old hash kept in `history`. The run's tasks and their progress are kept, unlike `approve`, which reloads the task DAG, so the approved task plan (ids, repos, deps, touches) must not change; start a new change for a new plan. Shows the diff it is accepting. Use it after editing the spec by hand; use `reword` to let the architect apply review findings. `--dry-run` validates and shows the diff without committing or re-stamping.
+Validates the current spec, commits any edit in `openspec/changes/<id>/` on `change/<id>` (same `docs(spec): reword <id>` subject) and records a new approval: new spec commit and hash, same approver, the old hash kept in `history`. The run's tasks and their progress are kept, unlike `approve`, which reloads the task DAG, so the approved task plan (ids, repos, deps, touches) must not change unless you pass `--allow-plan-change`; otherwise start a new change for a new plan. Shows the diff it is accepting. Use it after editing the spec by hand; use `reword` to let the architect apply review findings. `--dry-run` validates and shows the diff without committing or re-stamping.
+- `--resume` continues the change in the same command, in the same process and driver lock, right after re-approving (exit 6 when it pauses, like `resume`). It cannot be combined with `--dry-run`. A separate `resume` straight after `reapprove` or `retry` also works: a runtime whose shutdown fails no longer leaves the exited command holding the driver lock.
+- `--allow-plan-change` replaces the unmerged tasks with those in the edited `tasks.md` and branches the repos the new plan adds. Merged tasks must still be in `tasks.md` with the same repo, otherwise `reapprove` refuses and lists the problems. `--dry-run` prints how many tasks the plan would add, replace and remove. Without the flag a changed plan is refused.
 
 ## resume
 
@@ -411,7 +454,7 @@ Validates the current spec, commits any edit in `openspec/changes/<id>/` on `cha
 loomwright resume <change-id> [--rewords] [--verbose|--quiet]
 ```
 
-Continues a paused, aborted, interrupted or queued change from its last consistent state. `--rewords` turns the mode on for that run before driving; a later resume without the flag keeps it. The spec is re-checked against its approval first, and any edit other than a task checkbox voids the approval (`reapprove` accepts an intended edit). A change paused on spec findings stays paused until `reword` or `reapprove` clears them. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means it has not been landed yet.
+Continues a paused, aborted, interrupted or queued change from its last consistent state. `--rewords` turns the mode on for that run before driving; a later resume without the flag keeps it. The spec is re-checked against its approval first, and any edit other than a task checkbox voids the approval (`reapprove` accepts an intended edit). A change paused on spec findings stays paused until `reword` or `reapprove` clears them. Before it drives, `resume` compares the config's `gates` section with the change's gate snapshot and prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them`` on a difference; it never changes the snapshot itself. A run paused by a failed artifact step (`artifact <name> failed: …`) or by a commit timeout retries that step first. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means it has not been landed yet.
 
 ## graph
 
@@ -430,3 +473,143 @@ loomwright bench ponytail [--runs N] [--case ID[,ID]] [--levels lite,full,ultra]
 Runs each bench case (`slugify`, a new function; `paginate-fix`, a fix in existing code) N times (default 3) with and without the Ponytail add-on on your configured models. `--levels` compares several Ponytail levels against "without"; `--case` picks cases. Compares tokens, lines changed, first-attempt gate pass rate, retries, scenario test coverage and review findings as medians with min–max. Tokens count every run; the other metrics only runs that finished, and the table shows how many did. Results go to `docs/bench/ponytail-<date>.md` and `.json`, saved after every run (`"complete": false` until the end).
 
 It makes real model calls, so it prints an estimate first and asks for confirmation; `--yes` skips the question.
+
+## Multi-repo operator guide
+
+The workflow around a change in a submodule workspace, and the config keys that make several repos work together. ADR 0057 records why each piece is built this way.
+
+### Which file holds the task plan
+
+Before `approve`, `openspec/changes/<id>/tasks.md` is the task plan: edit it freely, then `approve`. After `approve` the plan lives in the run state (`.factory/runs/<id>.json`); editing `tasks.md` no longer changes the running tasks, and `resume` voids the approval for an edit other than a checkbox. To change the plan after approval:
+- `loomwright retry <id> --task <n> --add-touch "src/new/**"` widens one task's `touches`;
+- `loomwright reapprove <id> --allow-plan-change` re-plans the unmerged tasks from an edited `tasks.md`, keeps merged ones, and branches repos the new plan adds. Add `--resume` to continue in the same command.
+
+### Answering a blocked task
+
+A task that ends `blocked: <reason>` is waiting for a decision only you can make. Answer it and requeue it in one step:
+
+```
+loomwright retry <id> --task <n> --answer "Use the existing /v2 route; do not add a new one."
+loomwright retry <id> --task <n> --answer-file answer.md
+loomwright resume <id>
+```
+
+`retry <id> --task <n> --answer` stores the text on the task, resets its retry budget and shows the answer to the next attempt. Use `--answer-file` for anything with quotes or several lines. `loomwright status <id> --task <n>` shows the answers a task has, and `loomwright events <id> --task <n>` its events.
+
+### Operator commits on a change branch
+
+In a submodule workspace each repo has its own `change/<id>` branch inside `repos/<repo>`. To add a commit of your own (a fix the agents could not make, a lockfile), check `change/<id>` out in `repos/<repo>`, commit there, and leave the checkout on that branch:
+
+```
+git -C repos/backend switch change/add-search
+git -C repos/backend commit -am "fix: regenerate the lockfile"
+loomwright retry add-search --task 2.1     # or resume
+```
+
+The next attempt of a kept task worktree rebases onto the new head (uncommitted work travels along as a `git stash -u`). If the stale work cannot be replayed it is saved to `.factory/runs/<id>/stale/<task>-<attempt>.patch`, the worktree is reset to the head and a `task.rebased` event says so. The AI repo then shows the submodule pointer as modified. Do not commit it by hand: `loomwright land <id> --yes` commits the matching pointer bump on the AI repo's `change/<id>` and merges. Without `--yes` it asks; without a terminal it refuses.
+
+### Cross-repo artifacts
+
+When a consumer repo vendors a build output of a provider (a packed library, a generated client), declare it instead of asking agents to copy files. The factory builds in a temporary worktree of the provider's `change/<id>` head and copies the output into each consumer's `change/<id>` branch. It runs these steps itself, never inside an agent session.
+
+```jsonc
+{
+  "crossRepoArtifacts": [
+    {
+      "name": "engine-tgz",
+      "provider": "engine",
+      "build": "bun pm pack",
+      "output": "*.tgz",
+      "when": { "changed": ["src/**", "package.json"] },
+      "consumers": [{ "repo": "server", "to": "vendor/", "after": "bun install" }]
+    }
+  ]
+}
+```
+
+- `output` is one glob relative to the provider. `to` is a directory in the consumer. `after` runs in the consumer after the copy. `when.changed` limits the step to provider commits that touch those globs (default `["**"]`).
+- **Lockfile integrity is the job of the `after` command.** Copying a tarball does not refresh `bun.lock` or `package-lock.json`; `bun install` (or the equivalent) does, so the commit that lands in the consumer includes the new lockfile.
+- The step runs inside the provider task's merge, before that task counts as merged, so a dependent consumer task cannot start on stale files. It runs again whenever the provider's head moves, keyed on the recorded provider head; identical output makes no commit. A re-sync that does commit clears the gate results of the consumer's unmerged tasks and its last full-suite result.
+- A failing `build` or `after` pauses the run (exit 6) with ``artifact <name> failed: `<command>` exited with <code>``. It spends no retry budget; fix the cause and `resume`.
+- Before the full suite the factory re-runs every step against the current provider heads. A consumer whose vendored files drifted gets a re-sync commit, an `artifact.drift` event and `⚠ artifact <name> drifted in <repo>`, and its suite runs on the synced content.
+
+### Contracts: pin and direction
+
+`contracts[].pin` tells the factory that a consumer holds a pinned copy of the contract and only reads part of the code from it. By default every consumer task must depend on the provider tasks that change a contract. A pin narrows that, for that consumer only, to tasks that touch the pin:
+
+```jsonc
+{
+  "contracts": [
+    {
+      "kind": "openapi",
+      "provider": "api",
+      "path": "openapi.yaml",
+      "consumers": ["client"],
+      "pin": { "client": { "to": "contracts/openapi.yaml", "reads": ["src/api/**"] } }
+    }
+  ]
+}
+```
+
+A `client` task whose `touches` overlap `contracts/openapi.yaml` or `src/api/**` still has to come after the `api` tasks that change `openapi.yaml`; a `client` task that touches neither is free to run in parallel. A consumer without a pin keeps the strict rule. A pin also acts as an artifact step with no build: the contract file is copied to `to` in the consumer on provider merges. `pin` keys must be listed in `consumers`.
+
+`contracts[].direction` is only for `json-schema` contracts. It says how consumers use the schema, which decides which changes are breaking:
+
+```jsonc
+{
+  "kind": "json-schema",
+  "provider": "api",
+  "path": "schemas/event.json",
+  "consumers": ["worker"],
+  "direction": "output"
+}
+```
+
+`"input"` (the default) means consumers write data that the schema must accept, so tightening it breaks them. `"output"` means they read data the schema describes, so widening it (a new enum value, a new possible type) breaks them. A breaking-change message names the direction it was judged in and points at `direction` and `allowBreaking`.
+
+### Gates for one repo or one phase
+
+`gates.extra[].repos` limits an extra gate to the listed repos, in task and full mode. `phases` limits when it runs. An e2e gate that is too slow for every task and only makes sense in `client`:
+
+```jsonc
+{
+  "gates": {
+    "extra": [
+      // written as: { name: "e2e", command: "bun run test:e2e", phases: ["full"], repos: ["client"] }
+      { "name": "e2e", "command": "bun run test:e2e", "phases": ["full"], "repos": ["client"] }
+    ]
+  }
+}
+```
+
+`phases: ["full"]` keeps it out of the per-task gates and runs it with the full suite only. `loomwright gates refresh <id>` makes a running change pick up a gate edit.
+
+### Commit signing
+
+`commits.sign` is `"inherit"` (default) or `false`:
+
+```jsonc
+{ "commits": { "sign": false } }
+```
+
+`"inherit"` keeps the git config's signing. `false` makes every factory git command run with `commit.gpgsign=false` and `tag.gpgsign=false`, so commits, merges and rebases are unsigned and a locked signer cannot stall them. A factory commit, merge or rebase that times out (default 120 seconds) is not a task failure: the task goes back to pending with its gate results kept, its retry budget is untouched, and the run pauses (exit 6) with `commit signing timed out in <repo> (commit.gpgsign=…, gpg.format=…)`. Unlock the signer, or set `sign` to `false`, then `resume`. `doctor` makes a test signed commit to catch this early.
+
+### OpenSpec warnings that must not block
+
+`openspec.nonBlockingWarnings` lists substrings (case-insensitive) of OpenSpec validation warnings that must not stop `approve`, `reapprove`, `reword` or the design check:
+
+```jsonc
+{ "openspec": { "nonBlockingWarnings": ["very long"] } }
+```
+
+A matching warning prints as `⚠ openspec warning (non-blocking): …`; errors and other warnings still block. The architect is told to keep each requirement under 500 characters, which avoids the common one. The installed OpenSpec version is recorded in the lock and the run, and `doctor` and `reapprove` warn when it changes.
+
+### Requests with backticks or quotes
+
+A request on the command line goes through the shell, which runs backticks and expands `$`. Put it in a file and use `--request-file`:
+
+```
+loomwright run --request-file request.md
+```
+
+The file's text, trimmed, is the request. Use it for any request that contains backticks, quotes or code.

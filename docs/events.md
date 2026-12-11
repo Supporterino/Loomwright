@@ -85,27 +85,35 @@ when the phase moves on; `run.paused` remains the event that sets it.
 
 ### task
 
-| Event              | Payload                               |
-| ------------------ | ------------------------------------- |
-| `task.queued`      | `{ task: TaskRef, attempt? }`         |
-| `task.started`     | `{ task: TaskRef, attempt }`          |
-| `task.passed`      | `{ task: TaskRef, attempt? }`         |
-| `task.failed`      | `{ task: TaskRef, reason, attempt? }` |
-| `task.retried`     | `{ task: TaskRef, attempt, reason? }` |
-| `task.blocked`     | `{ task: TaskRef, reason, attempt? }` |
-| `task.skipped`     | `{ task: TaskRef, reason? }`          |
-| `task.merging`     | `{ task: TaskRef }`                   |
-| `task.merged`      | `{ task: TaskRef, commit }`           |
-| `task.conflict`    | `{ task: TaskRef, files: string[] }`  |
-| `task.requeued`    | `{ task: TaskRef, reason }`           |
-| `task.transient`   | `{ task: TaskRef, reason }`           |
-| `task.interrupted` | `{ task: TaskRef }`                   |
-| `task.waiting`     | `{ tasks: [{ id, reason }] }`         |
-| `task.removed`     | `{ task: TaskRef, reason? }`          |
+| Event              | Payload                                                                |
+| ------------------ | ---------------------------------------------------------------------- |
+| `task.queued`      | `{ task: TaskRef, attempt? }`                                          |
+| `task.started`     | `{ task: TaskRef, attempt, base? }`                                    |
+| `task.passed`      | `{ task: TaskRef, attempt? }`                                          |
+| `task.failed`      | `{ task: TaskRef, reason, attempt? }`                                  |
+| `task.retried`     | `{ task: TaskRef, attempt, reason?, error? }`                          |
+| `task.blocked`     | `{ task: TaskRef, reason, attempt? }`                                  |
+| `task.skipped`     | `{ task: TaskRef, reason? }`                                           |
+| `task.merging`     | `{ task: TaskRef }`                                                    |
+| `task.merged`      | `{ task: TaskRef, commit }`                                            |
+| `task.conflict`    | `{ task: TaskRef, files: string[] }`                                   |
+| `task.requeued`    | `{ task: TaskRef, reason }`                                            |
+| `task.transient`   | `{ task: TaskRef, reason }`                                            |
+| `task.interrupted` | `{ task: TaskRef }`                                                    |
+| `task.waiting`     | `{ tasks: [{ id, reason }] }`                                          |
+| `task.removed`     | `{ task: TaskRef, reason? }`                                           |
+| `task.amended`     | `{ task: TaskRef, touches: string[], answer? }`                        |
+| `task.rebased`     | `{ task: TaskRef, from, onto, outcome: "rebased" \| "reset", patch? }` |
 
 `task.removed` drops the task from the replay: the run file deletes a review-fix task whose
 finding routes to `specFindings`, so a stream without the removal would replay a phantom
 failed task.
+
+`task.started.base` is the change-branch commit the attempt started on, and
+`task.retried.error` is the error that caused the retry. `task.amended` lists only the `touches`
+globs that were added to the task. `task.rebased` records a task branch moved from one base to
+another: `outcome` is `rebased`, or `reset` when stale work was discarded, in which case `patch`
+names the file that keeps it.
 
 ### gate
 
@@ -125,6 +133,15 @@ names the run (`gates`, `gates after rebase`) when it is not the default, so the
 replays the same line it printed. `step` names the pipeline step the gates ran for (a task id
 or repo name); it is absent in older streams, where the terminal falls back to the latest
 `agent.*` or `install.*` step.
+
+### gates.refreshed
+
+| Event             | Payload                                   |
+| ----------------- | ----------------------------------------- |
+| `gates.refreshed` | `{ oldHash, newHash, changed: string[] }` |
+
+`gates.refreshed` is emitted when the resolved gate configuration changed during a run: it carries
+the hash before and after and the gates that differ.
 
 ### agent
 
@@ -147,6 +164,20 @@ turn's `usage`, so the heartbeat line keeps its token count and reaches the stre
 | `install.started`  | `{ step, repo, durationMs?, detail? }` |
 | `install.finished` | `{ step, repo, durationMs?, detail? }` |
 | `install.failed`   | `{ step, repo, durationMs?, detail? }` |
+
+### artifact
+
+| Event             | Payload                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| `artifact.synced` | `{ name, provider, providerHead, changed, consumers: [{ repo, changed, commit?, paths }] }` |
+| `artifact.failed` | `{ name, provider, command, exitCode: number \| null, reason }`                             |
+| `artifact.drift`  | `{ name, repo, paths: string[] }`                                                           |
+
+`artifact.synced` records a cross-repo artifact built in its provider and copied into each
+consumer; `changed` is false when the copy matched what the consumer already had.
+`artifact.failed` records a build or consumer step that exited non-zero (`exitCode` is `null`
+when the process did not exit normally). `artifact.drift` records a consumer whose copied files no
+longer match the provider's output.
 
 ### question
 
@@ -334,5 +365,6 @@ equivalent for it.
 
 Handoffs, context-pack paths and review bookkeeping are not replayable: the run file also keeps
 `draft`, `serialOwner`, `graphSeq`, `reviewed`, `reReview`, `specFindings`, pointer and archive
-data, and `reportPath`, and none of it is in the snapshot. A consumer that needs one of those
+data, `reportPath`, `artifacts`, `toolVersions` and the task fields `answers`, `base` and
+`gapRounds`, and none of it is in the snapshot. A consumer that needs one of those
 reads the run file; it cannot rebuild it from events.

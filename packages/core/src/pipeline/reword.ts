@@ -19,19 +19,25 @@ import {
 import { PreconditionError } from "../errors.ts";
 import { writeCommand } from "../events/inbox.ts";
 import { git, gitOk } from "../exec.ts";
+import { branchSubmodule } from "../git/branching.ts";
 import { commitPaths } from "../git/commit.ts";
 import { changeBranch, currentBranch } from "../git/repo.ts";
+import { taskBranch, worktreePath } from "../git/worktrees.ts";
 import type { Finding } from "../handoff/schema.ts";
 import { appendLog } from "../logs/log.ts";
 import { checkDesign } from "../openspec/cli.ts";
 import { auditChanges, type SessionContext } from "../policy/scope.ts";
 import { type ActiveLock, claimActive } from "../state/active.ts";
-import { loadRun, now, type RunState } from "../state/run.ts";
+import { loadRun, now, type RunState, type TaskState } from "../state/run.ts";
+import type { DagTask } from "../tasks/dag.ts";
 import { type ParsedTask, parseTasks } from "../tasks/parse.ts";
+import { checkTool } from "../tools.ts";
 import { capText } from "../util/cap.ts";
 import type { AgentResult, Pipeline } from "./context.ts";
 import { specDir } from "./design.ts";
+import { packPath } from "./implement.ts";
 import { rewordPrompt, rewordRepairPrompt } from "./prompts.ts";
+import { type Replan, replanTasks } from "./replan.ts";
 
 /**
  * `reword` and `reapprove`: the only ways past an approval hash after implementation started.
@@ -309,15 +315,105 @@ async function restamp(
 }
 
 /** Validates the change as `approve` would; throws when it no longer holds. */
-async function validate(p: Pipeline, dir: string, id: string): Promise<void> {
+async function validate(p: Pipeline, dir: string, id: string): Promise<DagTask[]> {
   const check = await checkDesign(
     p.root,
     dir,
     id,
     p.codeRepos().map((r) => r.name),
     p.config.contracts,
+    { nonBlockingWarnings: p.config.openspec.nonBlockingWarnings },
   );
+  for (const w of check.warnings) p.out(`⚠ openspec warning (non-blocking): ${w}`);
   if (check.issues.length > 0) throw new PreconditionError(`${id} does not validate`, check.issues);
+  return check.tasks;
+}
+
+const taskRef = (task: TaskState): { id: string; repo: string; title: string } => ({
+  id: task.id,
+  repo: task.repo,
+  title: task.title,
+});
+
+/** Branches the repos a new plan adds, as `activate` does; resumes an existing branch. */
+async function branchNewRepos(
+  p: Pipeline,
+  id: string,
+  repos: readonly string[],
+): Promise<Record<string, { branch: string; base: string }>> {
+  const out: Record<string, { branch: string; base: string }> = {};
+  for (const name of repos) {
+    const repo = p.repo(name);
+    if (repo.path === ".") {
+      out[name] = {
+        branch: changeBranch(id),
+        base: await gitOk(["rev-parse", "HEAD"], { cwd: p.root }),
+      };
+    } else {
+      const b = await branchSubmodule(p.root, repo, id);
+      out[name] = { branch: b.branch, base: b.base };
+    }
+  }
+  return out;
+}
+
+/**
+ * Drops a replaced or removed task's worktree and branch; both may already be gone. Commits and
+ * uncommitted work are first saved to `.factory/runs/<id>/stale/<task>-replanned.patch`.
+ */
+async function dropTaskWork(p: Pipeline, id: string, task: TaskState): Promise<void> {
+  const repo = p.repo(task.repo);
+  const repoDir = p.repoDir(repo);
+  const path = worktreePath(p.root, id, repo.name, task.id);
+  if (existsSync(path)) {
+    // Raw stdout (not `gitOk`): trimming would eat the last line of a patch.
+    const commits = await git(["format-patch", "--stdout", `${changeBranch(id)}..HEAD`], {
+      cwd: path,
+    });
+    await git(["add", "-A"], { cwd: path });
+    const pending = await git(["diff", "--cached", "--binary", "HEAD"], { cwd: path });
+    const saved = `${commits.code === 0 ? commits.stdout : ""}${pending.code === 0 ? pending.stdout : ""}`;
+    if (saved !== "") {
+      const file = join(p.root, ".factory/runs", id, "stale", `${task.id}-replanned.patch`);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, saved);
+      p.out(`  ↺ [${task.id}] work of the replaced task saved to ${file}`);
+    }
+    await git(["worktree", "remove", "--force", path], { cwd: repoDir });
+  }
+  await git(["worktree", "prune"], { cwd: repoDir });
+  await git(["branch", "-q", "-D", taskBranch(id, task.id)], { cwd: repoDir });
+}
+
+/** Swaps the run's unmerged tasks for the re-planned ones and emits what replay needs. */
+async function applyReplan(
+  p: Pipeline,
+  id: string,
+  run: RunState,
+  plan: Extract<Replan, { ok: true }>,
+  branches: Record<string, { branch: string; base: string }>,
+): Promise<void> {
+  const dropped = new Set([...plan.replaced, ...plan.removed]);
+  for (const task of run.tasks) if (dropped.has(task.id)) await dropTaskWork(p, id, task);
+  // A stale pack would describe the old task; ensureContextPacks regenerates missing ones.
+  for (const taskId of dropped) rmSync(packPath(p.root, id, taskId), { force: true });
+  const updated = await p.update(id, (d) => {
+    d.tasks = plan.tasks;
+    Object.assign(d.branches, branches);
+  });
+  p.bindRun(id);
+  for (const task of run.tasks) {
+    if (plan.removed.includes(task.id))
+      p.emit("task.removed", { task: taskRef(task), reason: "removed by a re-plan" });
+  }
+  for (const task of updated.tasks) {
+    if (plan.added.includes(task.id) || plan.replaced.includes(task.id))
+      p.emit("task.queued", { task: taskRef(task), attempt: task.failures + 1 });
+  }
+  if (Object.keys(branches).length > 0) p.emit("run.branches", { branches: updated.branches });
+  p.out(
+    `✓ re-planned ${id}: ${plan.added.length} added, ${plan.replaced.length} replaced, ${plan.removed.length} removed; merged tasks kept`,
+  );
 }
 
 /**
@@ -327,26 +423,49 @@ async function validate(p: Pipeline, dir: string, id: string): Promise<void> {
 export async function reapprove(
   p: Pipeline,
   id: string,
-  options: { readonly dryRun?: boolean } = {},
+  options: { readonly dryRun?: boolean; readonly allowPlanChange?: boolean } = {},
 ): Promise<ReapproveResult> {
   const { run, dir } = await assertRewordable(p, id);
   const prior = readApproval(p.root, id);
   if (prior === undefined) throw new PreconditionError(`${id} is not approved`);
-  await validate(p, dir, id);
+  // Before validation, so the warning shows even when validation fails.
+  const approvedWith = run.toolVersions.openspec;
+  const openspec = await checkTool("openspec", p.root);
+  if (approvedWith !== undefined && openspec.ok && openspec.version !== approvedWith) {
+    p.out(`⚠ OpenSpec changed from ${approvedWith} to ${openspec.version} since approval`);
+  }
+  const planned = await validate(p, dir, id);
   const approved = await approvedDag(dir, id, prior.specCommit);
+  let plan: Extract<Replan, { ok: true }> | undefined;
   if (approved !== undefined && approved !== dagSignature(dag(dir, id))) {
-    throw new PreconditionError(`reapprove cannot change the task plan of ${id}`, [
-      "the approved task ids, repos, deps and touches must stay the same; start a new change for a new plan",
-    ]);
+    if (options.allowPlanChange !== true) {
+      throw new PreconditionError(`reapprove cannot change the task plan of ${id}`, [
+        "the approved task ids, repos, deps and touches must stay the same; start a new change for a new plan",
+        "use --allow-plan-change to re-plan the unmerged tasks (merged tasks must stay in tasks.md with the same repo)",
+      ]);
+    }
+    const replan = replanTasks(run, planned);
+    if (!replan.ok)
+      throw new PreconditionError(`reapprove cannot re-plan ${id}`, [
+        ...replan.problems,
+        "merged tasks must stay in tasks.md with the same repo",
+      ]);
+    plan = replan;
   }
 
   if (options.dryRun) {
     p.out(`▶ reapprove ${id} (dry run)`);
     await diff(p, dir, id, prior.specCommit);
+    if (plan !== undefined)
+      p.out(
+        `${id}: the plan would add ${plan.added.length}, replace ${plan.replaced.length} and remove ${plan.removed.length} task${plan.added.length + plan.replaced.length + plan.removed.length === 1 ? "" : "s"}`,
+      );
     p.out(`${id}: nothing was committed or re-stamped`);
     return { changed: false, approval: prior, specCommit: prior.specCommit };
   }
 
+  // Before the approval moves: a repo that cannot be branched must leave the run re-approvable.
+  const branches = plan === undefined ? {} : await branchNewRepos(p, id, plan.newRepos);
   const commit = await commitPaths(dir, [specPath(id)], `docs(spec): reword ${id}`, {
     "Change-Id": id,
   });
@@ -369,6 +488,8 @@ export async function reapprove(
     }
     return { changed: false, approval: prior, specCommit: prior.specCommit };
   }
+  // Before the re-stamp: if this stops midway the approval still differs, so a retry re-plans.
+  if (plan !== undefined) await applyReplan(p, id, run, plan, branches);
   const approval = await restamp(p, id, dir, specCommit, "manual re-approval");
   await p.update(id, (d) => {
     d.specFindings = [];
@@ -500,6 +621,7 @@ export async function reword(
           id,
           p.codeRepos().map((r) => r.name),
           p.config.contracts,
+          { nonBlockingWarnings: p.config.openspec.nonBlockingWarnings },
         );
         return issues.length === 0 ? undefined : rewordRepairPrompt(issues);
       },

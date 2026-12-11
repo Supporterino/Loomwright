@@ -5,6 +5,9 @@ import { isSpecPath } from "../approval/approval.ts";
 import { maybeExport } from "../artifacts/export.ts";
 import { sessionInstructionPaths } from "../config/instructions.ts";
 import { repoLanguages } from "../config/schema.ts";
+import { reportStepResult } from "../crossrepo/report.ts";
+import { artifactSteps } from "../crossrepo/steps.ts";
+import { syncStep } from "../crossrepo/sync.ts";
 import { PreconditionError } from "../errors.ts";
 import { gitOk } from "../exec.ts";
 import type { InstallStep } from "../gates/install.ts";
@@ -19,6 +22,7 @@ import { profilesFor } from "../profiles/index.ts";
 import type { RunSummary } from "../scheduler/scheduler.ts";
 import { releaseActive } from "../state/active.ts";
 import { type RunState, recordTask, TaskState } from "../state/run.ts";
+import { opencodeGlobRegExp } from "../tasks/glob.ts";
 import { setTaskChecked } from "../tasks/parse.ts";
 import { dropAgentSnapshot } from "../update/snapshot.ts";
 import { summarizeUsage, usageReport } from "../usage/usage.ts";
@@ -133,25 +137,46 @@ export async function review(
         if (codeFindings.length > 0) codeFound = true;
         await p.update(id, (d) => {
           d.handoffs[`review:${name}`] = handoff;
+          const testGlobs = profilesFor(repoLanguages(repo)).flatMap((pr) => [...pr.testGlobs]);
+          const isTest = (f: Finding): boolean =>
+            f.file !== undefined && testGlobs.some((g) => opencodeGlobRegExp(g).test(f.file ?? ""));
+          const tests = codeFindings.filter(isTest);
+          // One task per source finding; all test-file findings share one task.
+          const groups: Finding[][] = [
+            ...codeFindings.filter((f) => !isTest(f)).map((f) => [f]),
+            ...(tests.length > 0 ? [tests] : []),
+          ];
           let n = 0;
-          for (const f of codeFindings) {
+          for (const group of groups) {
             n++;
+            const first = group[0];
+            if (first === undefined) continue;
             // Round-scoped: `addTask` drops duplicates, so a fixed id per round would collide.
             const taskId = `fix-${name}-${round}-${n}`;
+            const batch = group.length > 1;
             if (
               addTask(p, d, {
                 id: taskId,
-                title: findingTaskTitle(f),
+                title: batch
+                  ? `Fix ${group.length} test findings in ${name}`
+                  : findingTaskTitle(first),
                 repo: name,
                 deps: [],
                 touches: ["**"],
                 kind: "review-fix",
-                finding: f,
+                answers: [],
+                gapRounds: 0,
+                finding: first,
               })
             )
               added++;
             mkdirSync(join(p.root, ".factory", "context", id), { recursive: true });
-            writeFileSync(packPath(p.root, id, taskId), findingPack(f));
+            writeFileSync(
+              packPath(p.root, id, taskId),
+              batch
+                ? `These review findings all concern test files; fix them together:\n\n${group.map(findingPack).join("\n\n")}`
+                : findingPack(first),
+            );
           }
           // The implementer cannot edit the spec; these wait for `reword`/`reapprove`.
           d.specFindings.push(...specFindings);
@@ -165,6 +190,8 @@ export async function review(
                 deps: [],
                 touches: ["**"],
                 kind: "test",
+                answers: [],
+                gapRounds: 0,
               })
             )
               added++;
@@ -209,13 +236,67 @@ export interface FullSuiteResult {
 }
 
 /**
+ * Re-runs every artifact and pin step against the current provider heads. A consumer that
+ * differs from what the provider produces (a hand-edited vendored file) gets a sync commit,
+ * an `artifact.drift` event and a warning. A failing step is reported as an infrastructure
+ * failure (shown by `drive.ts` as a dependency install failure; no round is spent).
+ */
+async function checkArtifactDrift(
+  p: Pipeline,
+  id: string,
+): Promise<{
+  readonly drifted: readonly string[];
+  readonly failure?: { readonly repo: string; readonly detail: string };
+}> {
+  const drifted: string[] = [];
+  for (const full of artifactSteps(p.config)) {
+    // A consumer no task or sync branched has nothing to drift.
+    const consumers = full.consumers.filter((c) => p.run(id).branches[c.repo] !== undefined);
+    if (consumers.length === 0) continue;
+    const step = { ...full, consumers };
+    const result = await syncStep({
+      root: p.root,
+      config: p.config,
+      id,
+      step,
+      run: p.run(id),
+      force: true,
+    });
+    if (result.status === "skipped") continue;
+    const report = await reportStepResult(p, id, result, { drift: true });
+    for (const c of report.changed) {
+      drifted.push(c.repo);
+      if (result.status === "synced") p.out(`⚠ artifact ${result.name} drifted in ${c.repo}`);
+    }
+    if (result.status === "failed") {
+      return {
+        drifted,
+        failure: {
+          repo: result.provider,
+          detail: report.failure ?? `artifact ${result.name} failed`,
+        },
+      };
+    }
+  }
+  return { drifted };
+}
+
+/**
  * §7 step 10: every touched repo installs its lockfile in the checkout it gates, then runs its
  * full gate set on `change/<id>`. A failure becomes a fix task (at most two rounds). An install
  * failure is infrastructure: no gates, no fix task, no round spent. Returns both outcomes.
  */
 export async function fullSuite(p: Pipeline, id: string): Promise<FullSuiteResult> {
+  const drift = await checkArtifactDrift(p, id);
+  if (drift.failure !== undefined) return { failing: [], installFailures: [drift.failure] };
   const run = p.run(id);
-  const repos = touchedRepos(run);
+  const repos = [
+    ...new Set([
+      ...touchedRepos(run),
+      ...drift.drifted,
+      ...Object.values(run.artifacts).flatMap((a) => Object.keys(a.consumers)),
+    ]),
+  ];
   p.out(`▶ full suite: ${repos.join(", ")}`);
   const failing: string[] = [];
   const installFailures: { repo: string; detail: string }[] = [];
@@ -292,6 +373,8 @@ export async function fullSuite(p: Pipeline, id: string): Promise<FullSuiteResul
         deps: [],
         touches: ["**"],
         kind: "suite-fix",
+        answers: [],
+        gapRounds: 0,
       });
       const t = d.tasks.find((x) => x.id === taskId);
       if (t) t.lastGateOutput = d.fullSuite[name]?.output ?? "";

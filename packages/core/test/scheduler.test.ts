@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TransientError } from "../src/errors.ts";
+import { CommitTimeoutError, TransientError } from "../src/errors.ts";
+import { repoMergeQueue } from "../src/git/merge-queue.ts";
 import { taskEventPayload } from "../src/pipeline/implement.ts";
 import {
   type AttemptContext,
@@ -68,6 +69,8 @@ class FakeRunner implements TaskRunner {
   afterMerges: number[] = [];
   afterMergeRunning = 0;
   afterMergeMax = 0;
+  syncHalt = new Map<string, string>();
+  onSync?: (task: TaskState) => Promise<void>;
   onAttempt?: (task: TaskState) => Promise<void> | void;
 
   async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
@@ -87,6 +90,11 @@ class FakeRunner implements TaskRunner {
   async merge(task: TaskState): Promise<MergeResult> {
     this.log.push(`merge ${task.id}`);
     return this.merges.get(task.id)?.shift() ?? { status: "merged", commit: `m-${task.id}` };
+  }
+
+  async syncAfterMerge(task: TaskState): Promise<string | undefined> {
+    await this.onSync?.(task);
+    return this.syncHalt.get(task.id);
   }
 
   async resolveConflict(task: TaskState): Promise<boolean> {
@@ -335,6 +343,58 @@ describe("Scheduler", () => {
     expect(runner.feedback["1.1"]).toEqual([undefined, "types: broke after rebase"]);
   });
 
+  test("a merge whose artifact sync failed halts the run at once with its reason", async () => {
+    seed([{ id: "1.1" }, { id: "1.2", deps: ["1.1"] }]);
+    const runner = new FakeRunner();
+    runner.merges.set("1.1", [
+      { status: "merged", commit: "m-1.1", halt: "artifact sdk failed: `make sdk` exited with 2" },
+    ]);
+    const summary = await schedule(runner);
+    expect(summary).toEqual({
+      status: "paused",
+      merged: ["1.1"],
+      failed: [],
+      cancelled: [],
+      pending: ["1.2"],
+    });
+    expect(runner.log).not.toContain("start 1.2");
+    expect(loadRun(root, "add-x")?.pausedReason).toBe(
+      "artifact sdk failed: `make sdk` exited with 2",
+    );
+  });
+
+  test("a merge whose artifact sync failed pauses even when it was the last task", async () => {
+    seed([{ id: "1.1" }]);
+    const runner = new FakeRunner();
+    runner.merges.set("1.1", [{ status: "merged", commit: "m-1.1", halt: "artifact sdk failed" }]);
+    expect((await schedule(runner)).status).toBe("paused");
+    expect(task("1.1")).toMatchObject({ status: "merged" });
+  });
+
+  test("a sync failure after the merge halts the run with its reason", async () => {
+    seed([{ id: "1.1" }, { id: "1.2", deps: ["1.1"] }]);
+    const runner = new FakeRunner();
+    runner.syncHalt.set("1.1", "artifact sdk failed");
+    expect((await schedule(runner)).status).toBe("paused");
+    expect(runner.log).not.toContain("start 1.2");
+    expect(task("1.1")).toMatchObject({ status: "merged" });
+    expect(loadRun(root, "add-x")?.pausedReason).toBe("artifact sdk failed");
+  });
+
+  test("the sync runs outside the repo's merge queue so repos that feed each other cannot deadlock", async () => {
+    seed([{ id: "1.1", repo: "a" }]);
+    const runner = new FakeRunner();
+    let reached = false;
+    runner.onSync = async (t) => {
+      // A sync takes the consumer's queue; it would wait forever if the merge still held it.
+      await repoMergeQueue.run(t.repo, async () => {
+        reached = true;
+      });
+    };
+    expect((await schedule(runner)).status).toBe("complete");
+    expect(reached).toBe(true);
+  });
+
   test("graph updates after merges run one at a time in merge order", async () => {
     seed(["1.1", "2.1", "3.1", "4.1"].map((id) => ({ id, repo: `r${id[0]}` })));
     const runner = new FakeRunner();
@@ -372,6 +432,32 @@ describe("Scheduler", () => {
     expect((await schedule(runner)).status).toBe("complete");
     expect(runner.log.filter((l) => l.endsWith(" 1.1"))).toEqual(["merge 1.1"]);
     expect(runner.log).toContain("start 1.2");
+  });
+
+  test("a commit timeout before the gates (begin) does not mark the gates passed", async () => {
+    seed([{ id: "1.1" }]);
+    const runner = new FakeRunner();
+    runner.attempt = async () => {
+      throw new CommitTimeoutError("loomwright", { "commit.gpgsign": "true" });
+    };
+    expect((await schedule(runner)).status).not.toBe("complete");
+    expect(task("1.1")).toMatchObject({ status: "pending", failures: 0, gatesPassed: false });
+    // Resumed: the agent runs again instead of the task merging straight away.
+    const again = new FakeRunner();
+    expect((await schedule(again)).status).toBe("complete");
+    expect(again.log).toContain("start 1.1");
+  });
+
+  test("a commit timeout after the gates keeps the gates passed", async () => {
+    seed([{ id: "1.1" }]);
+    const runner = new FakeRunner();
+    runner.attempt = async () => {
+      const err = new CommitTimeoutError("loomwright", { "commit.gpgsign": "true" });
+      err.afterGates = true;
+      throw err;
+    };
+    await schedule(runner);
+    expect(task("1.1")).toMatchObject({ status: "pending", failures: 0, gatesPassed: true });
   });
 
   test("an interrupt during the re-gate spends nothing (audit P7)", async () => {
@@ -443,10 +529,15 @@ describe("Scheduler", () => {
     ]);
     const task = { id: "1.1", repo: "backend", title: "Task 1.1" };
     expect(mapped[0]?.data).toEqual({ task, attempt: 1 });
-    expect(mapped[1]?.data).toEqual({ task, attempt: 2, reason: "gate-failed" });
+    expect(mapped[1]?.data).toEqual({ task, attempt: 2, reason: "gate-failed", error: "lint" });
     expect(mapped[2]?.data).toEqual({ task, attempt: 2 });
     expect(mapped[4]?.data).toEqual({ task, files: ["main.go"] });
-    expect(mapped[5]?.data).toEqual({ task, attempt: 3, reason: "merge conflict" });
+    expect(mapped[5]?.data).toEqual({
+      task,
+      attempt: 3,
+      reason: "merge conflict",
+      error: "conflicts: main.go",
+    });
     expect(mapped[7]?.data).toEqual({ task, commit: "m-1.1" });
   });
 
