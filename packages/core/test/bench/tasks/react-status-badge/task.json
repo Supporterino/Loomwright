@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "react-status-badge",
+  "fixture": "ai-submodules",
+  "request": "In the frontend repo, add `src/StatusBadge.tsx` exporting a React component `function StatusBadge({ status }: { status: \"ok\" | \"degraded\" | \"down\" })`. It renders `<span className={`badge badge-${status}`}>` with the label `OK` for ok, `Degraded` for degraded and `Down` for down. Then render `<StatusBadge status=\"ok\" />` inside `App` (in `src/App.tsx`) next to the heading. Keep the existing App test passing and add no new dependencies.",
+  "difficulty": "medium",
+  "repos": ["frontend"],
+  "expectedTasks": 2,
+  "timeoutSeconds": 1200,
+  "expect": "done",
+  "requires": ["bun"],
+  "acceptTimeoutSeconds": 300
+}

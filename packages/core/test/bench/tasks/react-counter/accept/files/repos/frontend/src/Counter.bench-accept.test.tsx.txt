@@ -1,0 +1,23 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Counter, nextCount } from "./Counter";
+
+// React 19 may put `<!-- -->` between adjacent text nodes.
+const render = (element: React.ReactElement): string =>
+  renderToStaticMarkup(element).replace(/<!-- -->/g, "");
+
+test("renders the initial count in a button", () => {
+  const html = render(<Counter initial={3} />);
+  expect(html).toContain("<button");
+  expect(html).toContain('type="button"');
+  expect(html).toContain("Count: 3");
+});
+
+test("defaults to zero", () => {
+  expect(render(<Counter />)).toContain("Count: 0");
+});
+
+test("nextCount adds the step", () => {
+  expect(nextCount(3, 2)).toBe(5);
+  expect(nextCount(0, 1)).toBe(1);
+});
