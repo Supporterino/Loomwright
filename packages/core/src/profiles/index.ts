@@ -228,7 +228,7 @@ export const PROFILES: Readonly<Record<Language, Profile>> = {
       format: [
         {
           command:
-            'files="$(go list -f \'{{$d := .Dir}}{{range .GoFiles}}{{$d}}/{{.}} {{end}}{{range .TestGoFiles}}{{$d}}/{{.}} {{end}}\' ./...)"; [ $? -eq 0 ] || exit 1; out=""; if [ -n "$files" ]; then out="$(printf \'%s\\n\' "$files" | xargs gofmt -l)" || exit 1; fi; [ -z "$out" ] || { echo "needs gofmt:"; echo "$out"; exit 1; }',
+            'files="$(go list -f \'{{$d := .Dir}}{{range .GoFiles}}{{$d}}/{{.}}{{"\\n"}}{{end}}{{range .TestGoFiles}}{{$d}}/{{.}}{{"\\n"}}{{end}}\' ./...)"; [ $? -eq 0 ] || exit 1; out=""; if [ -n "$files" ]; then out="$(printf \'%s\\n\' "$files" | while IFS= read -r f; do [ -z "$f" ] || gofmt -l "$f" || exit 1; done)" || exit 1; fi; [ -z "$out" ] || { echo "needs gofmt:"; echo "$out"; exit 1; }',
           scoped:
             'out="$(gofmt -l {files})"; [ -z "$out" ] || { echo "needs gofmt:"; echo "$out"; exit 1; }',
         },

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { FactoryConfig, type FactoryConfigInput } from "@loomwright/core/config/schema";
 import { ExitCode } from "@loomwright/core/exit-codes";
@@ -559,6 +559,24 @@ describe("Go full-mode format gate (single layout)", () => {
       expect(code).toBe(ExitCode.GateFailed);
       expect(format.status).toBe("fail");
       expect(format.exitCode).not.toBe(0);
+    },
+    60_000,
+  );
+
+  test.skipIf(!hasGo)(
+    "Go format gate passes when the workspace path contains spaces",
+    async () => {
+      const spaced = join(fx.base, "My Projects", "app");
+      mkdirSync(dirname(spaced), { recursive: true });
+      cpSync(fx.root, spaced, { recursive: true });
+      const run = await cli(spaced, "gate", "go", "--repo", "app", "--full", "--json");
+      const parsed = JSON.parse(run.out) as GateRunOutput;
+      const report = parsed.reports[0];
+      if (report === undefined) throw new Error(`gate printed no report: ${run.out}${run.err}`);
+      const format = formatAt(report);
+      expect(run.code).toBe(ExitCode.Ok);
+      expect(format.status).toBe("pass");
+      expect(format.output).not.toContain("needs gofmt:");
     },
     60_000,
   );
