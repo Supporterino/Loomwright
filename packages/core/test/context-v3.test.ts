@@ -40,7 +40,12 @@ describe("v3 context config", () => {
     expect(cfg.skills.sources).toEqual([".opencode/skills"]);
     expect(cfg.agents).toEqual([]);
     expect(cfg.routing).toEqual([]);
-    expect(cfg.commits).toEqual({ style: "conventional", scopes: false, sign: "inherit" });
+    expect(cfg.commits).toEqual({
+      style: "conventional",
+      subjectMaxLength: 72,
+      scopes: false,
+      sign: "inherit",
+    });
     expect(cfg.workflow).toEqual({
       refine: true,
       clarifyRounds: 2,
@@ -86,6 +91,22 @@ describe("v3 context config", () => {
       notes: [],
     });
     expect(text).toContain('"rewords": false');
+  });
+
+  test("Rendered initial config includes the key", () => {
+    const text = renderInitialConfig({
+      layout: "single",
+      repos: [
+        { name: "app", path: ".", role: "code", languages: ["typescript"], initialized: true },
+      ],
+      contracts: [],
+      instructions: { workspace: [], repos: {} },
+      e2e: [],
+      tasks: [],
+      notes: [],
+    });
+    const line = text.split("\n").find((l) => l.includes('"commits":'));
+    expect(line).toContain('"subjectMaxLength": 72');
   });
 
   test("models resolve agent > repo > role > flat", () => {

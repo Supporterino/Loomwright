@@ -156,8 +156,8 @@ ${contracts}
   "security": { "sandbox": "auto" },
   // Web search provider for agents ("random" reuses an available provider) or false to disable it.
   "websearch": { "provider": "random" },
-  // Task commits: "conventional" or "gitmoji"; scopes prefixes the repo name.
-  "commits": { "style": "conventional", "scopes": false },
+  // Task commits: "conventional" or "gitmoji"; subjectMaxLength caps the subject; scopes prefixes the repo name.
+  "commits": { "style": "conventional", "subjectMaxLength": 72, "scopes": false },
   // Agent-raised clarification during design, the reviewer loop and the no-spec quick task.
   // reviewRounds > 1 re-reviews every touched repo after a fix round until a pass is clean.
   "workflow": { "refine": true, "clarifyRounds": 2, "reviewRounds": 1, "rewords": false, "quick": { "enabled": true, "branchPrefix": "task/" } },

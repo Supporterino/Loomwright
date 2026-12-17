@@ -164,6 +164,21 @@ describe("defaults", () => {
     expect(issuesOf({ commits: { sign: true } }).length).toBe(1);
   });
 
+  test("The default applies when the key is absent", () => {
+    expect(load().commits.subjectMaxLength).toBe(72);
+  });
+
+  test("A custom value is read", () => {
+    expect(load({ commits: { subjectMaxLength: 60 } }).commits.subjectMaxLength).toBe(60);
+  });
+
+  test("Out-of-range values are rejected", () => {
+    for (const value of [10, 201, "72"]) {
+      const issues = issuesOf({ commits: { subjectMaxLength: value } });
+      expect(issues.some((i) => i.includes("commits.subjectMaxLength"))).toBe(true);
+    }
+  });
+
   test("openspec.nonBlockingWarnings is read", () => {
     const config = load({ openspec: { nonBlockingWarnings: ["no scenarios"] } });
     expect(config.openspec.nonBlockingWarnings).toEqual(["no scenarios"]);

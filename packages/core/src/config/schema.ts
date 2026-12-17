@@ -338,6 +338,8 @@ const GraphConfig = z.strictObject({
 const CommitsConfig = z.strictObject({
   /** Conventional commits by default; gitmoji keeps the same type prefix. */
   style: z.enum(["conventional", "gitmoji"]).default("conventional"),
+  /** Maximum task/quick/review-fix commit subject length in characters (20–200). */
+  subjectMaxLength: z.int().min(20).max(200).default(72),
   /** Prefix task commits with the repo name, e.g. `feat(backend): ...`. */
   scopes: z.boolean().default(false),
   /** `inherit` keeps the git config's signing; `false` makes factory commits unsigned. */
