@@ -6,6 +6,7 @@ import { PreconditionError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { branchAiRepo, branchSubmodule } from "@loomwright/core/git/branching";
 import {
+  commitPaths,
   commitTask,
   conventionalCommit,
   conventionalSubject,
@@ -311,6 +312,52 @@ describe("task worktrees and the merge queue", () => {
     expect(await commitTask(wt.path, "add-x", id, title)).toMatch(/^[0-9a-f]{40}$/);
     return wt;
   }
+
+  test("scenario: a cut subject keeps the full title in the body", async () => {
+    const title =
+      "Add the change file .changes/unreleased/Added-20260101-120000.yaml, mark request 27 done in docs/roadmap.md and update the docs/driver-matrix.md row";
+    const wt = await task("1.1", "a.go", "package main\n", title);
+    const subject = await gitOut(wt.path, "log", "-1", "--format=%s");
+    expect(subject.length).toBeLessThanOrEqual(72);
+    expect(subject.startsWith("feat: add ")).toBe(true);
+    expect(await gitOut(wt.path, "log", "-1", "--format=%b")).toBe(
+      `${title}\n\nChange-Id: add-x\nTask: 1.1`,
+    );
+  });
+
+  test("scenario: an uncut subject has no extra body", async () => {
+    const wt = await task("1.1", "a.go", "package main\n", "Add health endpoint");
+    expect(await gitOut(wt.path, "log", "-1", "--format=%s")).toBe("feat: add health endpoint");
+    expect(await gitOut(wt.path, "log", "-1", "--format=%b")).toBe("Change-Id: add-x\nTask: 1.1");
+  });
+
+  test("scenario: the full finding is in the commit body", async () => {
+    const wt = await addTaskWorktree(fx.root, backend, "backend", "add-x", "1.1");
+    writeFileSync(join(wt.path, "a.go"), "package main\n");
+    const finding =
+      "must (src/a.ts): does nothing\n\nProblem: the handler ignores the request.\nFix: handle it.\nImpact: requests fail.";
+    await commitTask(wt.path, "add-x", "1.1", "Add health endpoint", undefined, {}, finding);
+    expect(await gitOut(wt.path, "log", "-1", "--format=%s")).toBe("feat: add health endpoint");
+    expect(await gitOut(wt.path, "log", "-1", "--format=%b")).toBe(
+      `${finding}\n\nChange-Id: add-x\nTask: 1.1`,
+    );
+  });
+
+  test("commitPaths keeps an explicit body before the trailers", async () => {
+    const wt = await addTaskWorktree(fx.root, backend, "backend", "add-x", "1.1");
+    writeFileSync(join(wt.path, "body.txt"), "body\n");
+    await commitPaths(
+      wt.path,
+      ["body.txt"],
+      "fix: subject",
+      { "Change-Id": "add-x" },
+      "full finding paragraph",
+    );
+    expect(await gitOut(wt.path, "log", "-1", "--format=%s")).toBe("fix: subject");
+    expect(await gitOut(wt.path, "log", "-1", "--format=%b")).toBe(
+      "full finding paragraph\n\nChange-Id: add-x",
+    );
+  });
 
   test("parallel tasks merge one at a time, rebased, with trailers, worktrees removed", async () => {
     const t1 = await task("1.1", "a.go", "package main\n// a\n", "Add a");

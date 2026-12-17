@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CommitTimeoutError } from "../src/errors.ts";
 import { gitOk } from "../src/exec.ts";
-import { commitAll, readPendingCommit } from "../src/git/commit.ts";
+import { clearPendingCommit, commitAll, readPendingCommit } from "../src/git/commit.ts";
 import { mergeTask } from "../src/git/merge-queue.ts";
 import { commitTimeoutMs, setCommitSigning } from "../src/git/signing.ts";
 import { addTaskWorktree } from "../src/git/worktrees.ts";
@@ -120,6 +120,37 @@ describe("commit signing", () => {
     expect(merged.status).toBe("merged");
     expect(await headObject()).toContain("stub-signature");
     expect(await git(repo, "log", "-1", "--format=%s%n%b")).toContain("Change-Id: x");
+  });
+
+  test("scenario: the pending marker keeps the body across a timeout", async () => {
+    await git(repo, "switch", "-q", "-c", "change/x");
+    const worktree = await addTaskWorktree(tmp, repo, "app", "x", "1.1");
+    await useSigner(hang);
+    process.env.AI_FACTORY_COMMIT_TIMEOUT_MS = "1000";
+    writeFileSync(join(worktree.path, "b.txt"), "b\n");
+
+    const error = await commitAll(
+      worktree.path,
+      "feat: b",
+      { "Change-Id": "x", Task: "1.1" },
+      "The full task title",
+    ).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(CommitTimeoutError);
+    const pending = await readPendingCommit(worktree.path);
+    expect(pending).toEqual({
+      subject: "feat: b",
+      trailers: { "Change-Id": "x", Task: "1.1" },
+      body: "The full task title",
+    });
+
+    await useSigner(sign);
+    if (pending === undefined) throw new Error("expected a pending commit marker");
+    await commitAll(worktree.path, pending.subject, pending.trailers, pending.body);
+    await clearPendingCommit(worktree.path);
+    expect(await git(worktree.path, "log", "-1", "--format=%s")).toBe("feat: b");
+    expect(await git(worktree.path, "log", "-1", "--format=%b")).toBe(
+      "The full task title\n\nChange-Id: x\nTask: 1.1",
+    );
   });
 });
 

@@ -160,9 +160,12 @@ export interface Trailers {
   readonly [key: string]: string;
 }
 
-function message(subject: string, trailers: Trailers): string[] {
+function message(subject: string, trailers: Trailers, body?: string): string[] {
   const block = Object.entries(trailers).map(([k, v]) => `${k}: ${v}`);
-  return block.length > 0 ? ["-m", subject, "-m", block.join("\n")] : ["-m", subject];
+  const bodyArgs = body !== undefined && body !== "" ? ["-m", body] : [];
+  return block.length > 0
+    ? ["-m", subject, ...bodyArgs, "-m", block.join("\n")]
+    : ["-m", subject, ...bodyArgs];
 }
 
 const PENDING_MARKER = "loomwright-pending-commit";
@@ -174,6 +177,7 @@ async function gitPath(dir: string, name: string): Promise<string> {
 export interface PendingCommit {
   readonly subject: string;
   readonly trailers: Trailers;
+  readonly body?: string;
 }
 
 /** The commit a timed-out `commitAll` left to replay, or undefined. */
@@ -184,10 +188,12 @@ export async function readPendingCommit(dir: string): Promise<PendingCommit | un
     const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (typeof raw === "object" && raw !== null && "subject" in raw && "trailers" in raw) {
       const { subject, trailers } = raw;
+      const body = "body" in raw ? raw.body : undefined;
       if (typeof subject === "string" && typeof trailers === "object" && trailers !== null)
         return {
           subject,
           trailers: Object.fromEntries(Object.entries(trailers).map(([k, v]) => [k, String(v)])),
+          ...(typeof body === "string" ? { body } : {}),
         };
     }
   } catch {
@@ -236,12 +242,14 @@ export async function commitAll(
   dir: string,
   subject: string,
   trailers: Trailers = {},
+  body?: string,
 ): Promise<string | undefined> {
   await gitOk(["add", "-A"], { cwd: dir });
   if ((await git(["diff", "--cached", "--quiet"], { cwd: dir })).code === 0) return undefined;
-  await runCommit(dir, ["commit", "-q", "--no-verify", ...message(subject, trailers)], {
+  await runCommit(dir, ["commit", "-q", "--no-verify", ...message(subject, trailers, body)], {
     subject,
     trailers,
+    ...(body === undefined ? {} : { body }),
   });
   return gitOk(["rev-parse", "HEAD"], { cwd: dir });
 }
@@ -255,6 +263,7 @@ export async function commitPaths(
   paths: readonly string[],
   subject: string,
   trailers: Trailers = {},
+  body?: string,
 ): Promise<string | undefined> {
   const usable: string[] = [];
   for (const p of paths) {
@@ -272,7 +281,7 @@ export async function commitPaths(
     "commit",
     "-q",
     "--no-verify",
-    ...message(subject, trailers),
+    ...message(subject, trailers, body),
     "--",
     ...usable,
   ]);
@@ -287,9 +296,16 @@ export function commitTask(
   title: string,
   type?: string,
   style: CommitStyle = {},
+  body?: string,
 ): Promise<string | undefined> {
-  return commitAll(worktree, conventionalSubject(title, type, style), {
-    "Change-Id": id,
-    Task: task,
-  });
+  const commit = conventionalCommit(title, type, style);
+  return commitAll(
+    worktree,
+    commit.subject,
+    {
+      "Change-Id": id,
+      Task: task,
+    },
+    body ?? commit.body,
+  );
 }
