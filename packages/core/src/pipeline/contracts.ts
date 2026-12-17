@@ -30,7 +30,7 @@ function addFixTask(
   p: Pipeline,
   draft: RunState,
   id: string,
-  task: { id: string; title: string; repo: string; pack: string },
+  task: { id: string; title: string; repo: string; pack: string; finding?: Finding },
 ): void {
   if (draft.tasks.some((t) => t.id === task.id)) return;
   const state = TaskState.parse({
@@ -40,6 +40,7 @@ function addFixTask(
     deps: [],
     touches: ["**"],
     kind: "contract-fix",
+    ...(task.finding === undefined ? {} : { finding: task.finding }),
     status: "pending",
   });
   recordTask(state, "added", "contract-fix");
@@ -174,11 +175,13 @@ export async function contractPhase(p: Pipeline, id: string): Promise<ContractOu
         p.codeRepos().find((r) => r.path !== "." && f.file?.startsWith(`${r.path}/`)) ??
         p.repo(contracts[0]?.provider ?? "");
       const relFile = f.file && repo.path !== "." ? f.file.slice(repo.path.length + 1) : f.file;
+      const finding = relFile ? { ...f, file: relFile } : f;
       addFixTask(p, d, id, {
         id: `contract-review-${i + 1}`,
-        title: findingTaskTitle({ ...f, ...(relFile ? { file: relFile } : {}) }),
+        title: findingTaskTitle(finding),
         repo: repo.name,
-        pack: findingPack({ ...f, ...(relFile ? { file: relFile } : {}) }),
+        pack: findingPack(finding),
+        finding,
       });
       added++;
     });

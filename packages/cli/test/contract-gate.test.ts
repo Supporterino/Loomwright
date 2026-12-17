@@ -6,6 +6,7 @@ import type { ContractConfig } from "@loomwright/core/config/schema";
 import { checkContract, summarize } from "@loomwright/core/contracts/gate";
 import { readEventLines } from "@loomwright/core/events/reader";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import type { Finding } from "@loomwright/core/handoff/schema";
 import { loadRun } from "@loomwright/core/state/run";
 import { parse as parseYaml, stringify as toYaml } from "yaml";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
@@ -248,6 +249,12 @@ describe("contract phase in the pipeline", () => {
       "contract-fix",
       "merged",
     ]);
+    // A fix follow-up without a finding falls back to the title-based `fix` subject.
+    const fixCommit = run?.tasks.find((t) => t.id === "contract-backend-1-1")?.commit;
+    if (fixCommit === undefined) throw new Error("contract gate fix task has no commit");
+    expect(
+      await gitOut(join(fx.root, "repos/backend"), "show", "-s", "--format=%s", fixCommit),
+    ).toBe("fix: restore compatibility of openapi contract api/openapi.yaml");
     expect(runtime.calls.filter((c) => c.agent === "contract-reviewer")).toHaveLength(1);
     // The `task.queued` event must carry the attempt the run file projects (`failures + 1`),
     // otherwise a replay of this contract failure diverges from the run file.
@@ -257,6 +264,75 @@ describe("contract phase in the pipeline", () => {
     expect(
       queued.filter((e) => e.data.task.id === "contract-backend-1-1").map((e) => e.data.attempt),
     ).toEqual([1]);
+  });
+
+  test("A contract review fix uses its finding", async () => {
+    const finding: Finding = {
+      severity: "must",
+      file: "repos/backend/health.go",
+      line: 12,
+      what: "The health handler writes plain text.",
+      problem: "Health response is not JSON.",
+      fix: "Write a JSON body.",
+      impact: "Clients fail to parse the response.",
+    };
+    const tasks: ScriptedTask[] = [
+      {
+        id: "1.1",
+        title: "Document the health endpoint",
+        repo: "backend",
+        deps: [],
+        touches: ["api/**"],
+        file: "api/openapi.yaml",
+        content: OPENAPI.replace("title: Backend API", "title: Backend API (documented)"),
+      },
+    ];
+    const base = factoryScript({
+      changeId: "contract-fix",
+      summary: "Doc",
+      repos: ["backend"],
+      tasks,
+      contractFindings: [finding],
+    });
+    const runtime = new ScriptedRuntime(async (call) => {
+      if (
+        call.agent === "implementer-backend" &&
+        call.prompt.startsWith("Task contract-review-1:")
+      ) {
+        return {
+          edits: { "health.go": "package main\n\n// JSON response.\n" },
+          handoff: { task: "contract-review-1" },
+        };
+      }
+      return base(call);
+    });
+    expect((await cliWith(runtime, fx.root, "run", "Document the API")).code).toBe(ExitCode.Ok);
+    expect((await cliWith(runtime, fx.root, "approve", "contract-fix")).code).toBe(ExitCode.Ok);
+    const run = loadRun(fx.root, "contract-fix");
+    expect(run?.phase).toBe("done");
+    const fix = run?.tasks.find((t) => t.id === "contract-review-1");
+    expect(fix?.kind).toBe("contract-fix");
+    expect(fix?.finding?.file).toBe("health.go");
+    expect(fix?.status).toBe("merged");
+    const commit = fix?.commit;
+    if (commit === undefined) throw new Error("contract review fix task has no commit");
+    const backend = join(fx.root, "repos/backend");
+    expect(await gitOut(backend, "show", "-s", "--format=%s", commit)).toBe(
+      "fix(health.go): health response is not JSON",
+    );
+    const body = await gitOut(backend, "show", "-s", "--format=%B", commit);
+    for (const text of [
+      finding.severity,
+      finding.what,
+      finding.problem,
+      finding.fix,
+      finding.impact,
+      "health.go:12",
+    ])
+      expect(body).toContain(text);
+    expect(body.trimEnd().split("\n\n").at(-1)).toBe(
+      "Change-Id: contract-fix\nTask: contract-review-1",
+    );
   });
 
   test("a contract review without a result pauses, and resume reviews again (audit P13)", async () => {

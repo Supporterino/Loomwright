@@ -25,7 +25,14 @@ import { resolveGates } from "../gates/resolve.ts";
 import { type GateEvent, type GateInfo, type GateReport, runGates } from "../gates/run.ts";
 import { worktreeFiles } from "../gates/targets.ts";
 import { branchSubmodule } from "../git/branching.ts";
-import { clearPendingCommit, commitAll, commitTask, readPendingCommit } from "../git/commit.ts";
+import {
+  type CommitStyle,
+  clearPendingCommit,
+  commitAll,
+  commitTask,
+  readPendingCommit,
+  reviewFixSubject,
+} from "../git/commit.ts";
 import { abortRebase, mergeTask } from "../git/merge-queue.ts";
 import { changeBranch, currentBranch, ensureClean, refExists, revParse } from "../git/repo.ts";
 import { rebaseTaskWorktree } from "../git/task-rebase.ts";
@@ -963,12 +970,22 @@ export class PipelineTaskRunner implements TaskRunner {
     }
     // Follow-up kinds have a fixed commit type; spec tasks derive it from the title.
     const type = task.kind === "test" ? "test" : task.kind === "task" ? undefined : "fix";
+    const style: CommitStyle = {
+      style: this.p.config.commits.style,
+      ...(this.p.config.commits.scopes ? { scope: task.repo } : {}),
+      subjectMaxLength: this.p.config.commits.subjectMaxLength,
+    };
     let commit: string | undefined;
     try {
-      commit = await commitTask(dir, this.id, task.id, task.title, type, {
-        style: this.p.config.commits.style,
-        ...(this.p.config.commits.scopes ? { scope: task.repo } : {}),
-      });
+      commit =
+        type === "fix" && task.finding !== undefined
+          ? await commitAll(
+              dir,
+              reviewFixSubject(task.finding, style),
+              { "Change-Id": this.id, Task: task.id },
+              findingPack(task.finding),
+            )
+          : await commitTask(dir, this.id, task.id, task.title, type, style);
     } catch (err: unknown) {
       // Only a timeout here follows the gates; one in #begin must not mark them passed.
       if (err instanceof CommitTimeoutError) err.afterGates = true;
@@ -1031,7 +1048,7 @@ export class PipelineTaskRunner implements TaskRunner {
       // and keeps the marker) so the work is not left uncommitted for the next task.
       const pending = await readPendingCommit(repoDir);
       if (pending) {
-        await commitAll(repoDir, pending.subject, pending.trailers);
+        await commitAll(repoDir, pending.subject, pending.trailers, pending.body);
         await clearPendingCommit(repoDir);
       }
       await this.p.update(this.id, (d) => {

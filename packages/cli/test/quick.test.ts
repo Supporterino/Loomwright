@@ -105,6 +105,27 @@ describe("quick task", () => {
     expect(readFileSync(join(fx.root, "src/quick.ts"), "utf8")).toContain("quick = 2");
   });
 
+  test("A quick task caps its commit subject and keeps the full request", async () => {
+    const request =
+      "add a quick helper for parsing very long configuration option descriptions in the workspace";
+    const runtime = new ScriptedRuntime((call) =>
+      call.agent === "reviewer"
+        ? { handoff: { task: "quick-review", findings: [] } }
+        : { edits: { "src/quick.ts": "export const quick = 1;\n" }, handoff: { task: "quick" } },
+    );
+    const res = await cliWith(runtime, fx.root, "quick", request, "--repo", "app");
+    expect(res.code).toBe(ExitCode.Ok);
+    const subject = await gitOut(fx.root, "log", "-1", "--format=%s");
+    expect(subject.length).toBeLessThanOrEqual(72);
+    expect(subject.startsWith("feat: ")).toBe(true);
+    // The cap ends on a whole word from the request, never mid-word.
+    expect(request.startsWith(`${subject.slice("feat: ".length)} `)).toBe(true);
+    const body = await gitOut(fx.root, "log", "-1", "--format=%B");
+    expect(body).toContain(request);
+    const paragraphs = body.trimEnd().split("\n\n");
+    expect(paragraphs.at(-1)).toStartWith("Change-Id: quick-");
+  });
+
   test("artifacts.mode: git commits the quick task's usage ledger", async () => {
     const config = JSON.parse(readFileSync(join(fx.root, "factory.config.jsonc"), "utf8"));
     writeFileSync(

@@ -14,7 +14,7 @@ import {
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cliWith } from "../../../test/helpers.ts";
+import { cliWith, gitOut } from "../../../test/helpers.ts";
 
 // These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
 // preload from test/setup.ts is not applied.
@@ -99,6 +99,13 @@ function looped(
       const repo = call.spec.context.repo ?? "";
       tests.set(repo, (tests.get(repo) ?? 0) + 1);
     }
+    if (call.agent.startsWith("implementer-") && call.prompt.startsWith("Task fix-")) {
+      const tid = call.prompt.match(/^Task (\S+):/)?.[1] ?? "fix";
+      return {
+        edits: { [`src/${tid}.ts`]: `export const fixed = "${tid}";\n` },
+        handoff: { task: tid },
+      };
+    }
     return team(call);
   });
   return { runtime, reviews, tests };
@@ -128,6 +135,24 @@ describe("review loop: single repo", () => {
     expect(tests.get("app")).toBe(1);
     expect(run?.tasks.find((t) => t.id === "fix-app-1-1")?.status).toBe("merged");
     expect(run?.tasks.find((t) => t.id === "test-app")?.status).toBe("merged");
+
+    // scenario: The full finding is in the commit body
+    const fixCommit = run?.tasks.find((t) => t.id === "fix-app-1-1")?.commit;
+    if (fixCommit === undefined) throw new Error("review-fix task has no commit");
+    expect(await gitOut(fx.root, "show", "-s", "--format=%s", fixCommit)).toBe(
+      "fix(src/mul.ts): multiplying by zero is not covered",
+    );
+    const body = await gitOut(fx.root, "show", "-s", "--format=%B", fixCommit);
+    for (const text of [
+      finding.severity,
+      finding.what,
+      finding.problem,
+      finding.fix,
+      finding.impact,
+      `${finding.file}:${finding.line}`,
+    ])
+      expect(body).toContain(text);
+    expect(body.trimEnd().split("\n\n").at(-1)).toBe("Change-Id: add-loop\nTask: fix-app-1-1");
   });
 
   test("the cap stops the loop but still runs the last fix round", async () => {

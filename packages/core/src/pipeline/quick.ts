@@ -5,7 +5,7 @@ import { git, gitOk } from "../exec.ts";
 import { changedFiles } from "../gates/affected.ts";
 import { installDeps } from "../gates/install.ts";
 import { runGates } from "../gates/run.ts";
-import { commitAll, conventionalSubject } from "../git/commit.ts";
+import { commitAll, conventionalCommit } from "../git/commit.ts";
 import { currentBranch, ensureClean } from "../git/repo.ts";
 import { auditChanges } from "../policy/scope.ts";
 import type { Pipeline } from "./context.ts";
@@ -261,11 +261,12 @@ export async function quickTask(
     }
   }
 
-  const subject = conventionalSubject(input.task, undefined, {
+  const { subject, body } = conventionalCommit(input.task, undefined, {
     style: p.config.commits.style,
     ...(p.config.commits.scopes ? { scope: repo.name } : {}),
+    subjectMaxLength: p.config.commits.subjectMaxLength,
   });
-  const commit = await commitAll(dir, subject, { "Change-Id": changeId });
+  const commit = await commitAll(dir, subject, { "Change-Id": changeId }, body);
   return {
     repo: repo.name,
     branch,

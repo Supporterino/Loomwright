@@ -12,7 +12,7 @@ import {
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cliWith } from "../../../test/helpers.ts";
+import { cliWith, gitOut } from "../../../test/helpers.ts";
 
 setDefaultTimeout(60_000);
 
@@ -68,6 +68,13 @@ function scripted(findingsFor: (round: number) => Finding[]) {
       seen.push(loadRun(root.dir, ID)?.tasks.find((t) => t.id === "test-app"));
       return { handoff: { task: "test-app", findings: findingsFor(seen.length) } };
     }
+    if (call.agent.startsWith("implementer-") && call.prompt.startsWith("Task fix-app-gap-")) {
+      const tid = call.prompt.match(/^Task (\S+):/)?.[1] ?? "fix-app-gap";
+      return {
+        edits: { "src/http/openapi.ts": `export const fixed = "${tid}";\n` },
+        handoff: { task: tid },
+      };
+    }
     return team(call);
   });
   return { runtime, seen, root };
@@ -88,9 +95,8 @@ describe("test task implementation gaps", () => {
   afterEach(() => fx.cleanup());
 
   test("Missing response becomes a fix task", async () => {
-    const { runtime, seen, root } = scripted((round) =>
-      round === 1 ? [gap("src/http/openapi.ts")] : [],
-    );
+    const finding = gap("src/http/openapi.ts");
+    const { runtime, seen, root } = scripted((round) => (round === 1 ? [finding] : []));
     root.dir = fx.root;
     await cliWith(runtime, fx.root, "run", "Add math helpers");
     expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Ok);
@@ -101,6 +107,24 @@ describe("test task implementation gaps", () => {
     expect(fix?.finding?.file).toBe("src/http/openapi.ts");
     expect(fix?.status).toBe("merged");
     expect(existsSync(join(fx.root, ".factory/context", ID, "fix-app-gap-1.md"))).toBe(true);
+
+    const commit = fix?.commit;
+    if (commit === undefined) throw new Error("gap fix task has no commit");
+    const subject = await gitOut(fx.root, "show", "-s", "--format=%s", commit);
+    expect(subject.length).toBeLessThanOrEqual(72);
+    expect(subject.startsWith("fix(src/http/openapi.ts): ")).toBe(true);
+    expect(subject.endsWith(" ")).toBe(false);
+    const body = await gitOut(fx.root, "show", "-s", "--format=%B", commit);
+    for (const text of [
+      finding.severity,
+      finding.what,
+      finding.problem,
+      finding.fix,
+      finding.impact,
+      `${finding.file}:${finding.line}`,
+    ])
+      expect(body).toContain(text);
+    expect(body.trimEnd().split("\n\n").at(-1)).toBe("Change-Id: add-gap\nTask: fix-app-gap-1");
 
     const test = run?.tasks.find((t) => t.id === "test-app");
     expect(test?.deps).toContain("fix-app-gap-1");
