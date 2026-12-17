@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { FactoryConfig, type FactoryConfigInput } from "@loomwright/core/config/schema";
 import { ExitCode } from "@loomwright/core/exit-codes";
-import { installDeps } from "@loomwright/core/gates/install";
+import { cacheEnv, installDeps } from "@loomwright/core/gates/install";
 import { runGates } from "@loomwright/core/gates/run";
 import {
   createInitialisedSubmoduleFixture,
@@ -414,5 +414,174 @@ describe("ai-factory gate (submodules)", () => {
       expect(existsSync(join(fx.root, ".factory/cache/go/mod"))).toBe(true);
     },
     120_000,
+  );
+});
+
+interface GateRunResult {
+  readonly type: string;
+  readonly cwd: string;
+  readonly status: string;
+  readonly output: string;
+  readonly exitCode?: number | null;
+}
+
+interface GateRunReport {
+  readonly results: readonly GateRunResult[];
+}
+
+interface GateRunOutput {
+  readonly reports: readonly GateRunReport[];
+}
+
+describe("Go full-mode format gate (single layout)", () => {
+  let fx: Fixture;
+  beforeEach(async () => {
+    fx = await createSingleRepoFixture();
+    writeFileSync(join(fx.root, ".gitignore"), ".factory/\n");
+    writeFileSync(join(fx.root, "go.mod"), "module example.com/app\n\ngo 1.23\n");
+    writeFileSync(join(fx.root, "main.go"), "package main\n\nfunc main() {}\n");
+    writeFileSync(
+      join(fx.root, "factory.config.jsonc"),
+      JSON.stringify({
+        schemaVersion: 4,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["go"], defaultBranch: "main" }],
+        models: {
+          orchestrator: M,
+          architect: M,
+          reviewer: M,
+          implementer: M,
+          tester: M,
+          explorer: M,
+        },
+        gates: { overrides: { app: { lint: "skip", types: "skip", test: "skip" } } },
+      }),
+    );
+    await fixtureGit(fx.root, "switch", "-q", "-c", "change/go");
+  });
+  afterEach(() => fx.cleanup());
+
+  function plant(rel: string, content: string): void {
+    const abs = join(fx.root, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content);
+  }
+
+  async function fullGate(): Promise<{ code: number; report: GateRunReport }> {
+    const run = await cli(fx.root, "gate", "go", "--repo", "app", "--full", "--json");
+    const parsed = JSON.parse(run.out) as GateRunOutput;
+    const report = parsed.reports[0];
+    if (report === undefined) throw new Error(`gate printed no report: ${run.out}${run.err}`);
+    return { code: run.code, report };
+  }
+
+  function formatAt(report: GateRunReport, cwd = "."): GateRunResult {
+    const result = report.results.find((r) => r.type === "format" && r.cwd === cwd);
+    if (result === undefined) {
+      throw new Error(`no format gate at ${cwd}: ${JSON.stringify(report.results)}`);
+    }
+    return result;
+  }
+
+  test.skipIf(!hasGo)(
+    "Scenario: Unformatted downloaded module is ignored",
+    async () => {
+      plant(
+        ".factory/cache/go/mod/github.com/example/dep/dep.go",
+        "package dep\nfunc   dep( ) {}\n",
+      );
+      const { code, report } = await fullGate();
+      const format = formatAt(report);
+      expect(code).toBe(ExitCode.Ok);
+      expect(format.status).toBe("pass");
+      expect(format.output).not.toContain("needs gofmt:");
+    },
+    60_000,
+  );
+
+  test.skipIf(!hasGo)(
+    "Scenario: testdata and dot directories are ignored",
+    async () => {
+      plant("testdata/legacy.go", "package legacy\nfunc   legacy( ) {}\n");
+      plant(".hidden/dep.go", "package dep\nfunc   dep( ) {}\n");
+      const { code, report } = await fullGate();
+      const format = formatAt(report);
+      expect(code).toBe(ExitCode.Ok);
+      expect(format.status).toBe("pass");
+      expect(format.output).not.toContain("needs gofmt:");
+    },
+    60_000,
+  );
+
+  test.skipIf(!hasGo)(
+    "Scenario: Each Go module target checks its own packages",
+    async () => {
+      plant("tools/go.mod", "module example.com/tools\n\ngo 1.23\n");
+      plant("tools/gen.go", "package main\nfunc   gen( ) {}\n");
+      const { code, report } = await fullGate();
+      const rootFormat = formatAt(report, ".");
+      const toolsFormat = formatAt(report, "tools");
+      expect(code).toBe(ExitCode.GateFailed);
+      expect(rootFormat.status).toBe("pass");
+      expect(rootFormat.output).not.toContain("needs gofmt:");
+      expect(toolsFormat.status).toBe("fail");
+      expect(toolsFormat.output).toContain("needs gofmt:");
+      expect(toolsFormat.output).toContain("tools/gen.go");
+    },
+    60_000,
+  );
+
+  test.skipIf(!hasGo)(
+    "Scenario: Unformatted repository file fails with needs gofmt",
+    async () => {
+      plant("main.go", "package main\nfunc   main( ) {}\n");
+      plant(
+        ".factory/cache/go/mod/github.com/example/dep/dep.go",
+        "package dep\nfunc   dep( ) {}\n",
+      );
+      const { code, report } = await fullGate();
+      const format = formatAt(report);
+      expect(code).toBe(ExitCode.GateFailed);
+      expect(format.status).toBe("fail");
+      expect(format.output).toContain("needs gofmt:");
+      expect(format.output).toContain("main.go");
+      expect(format.output).not.toContain(".factory/cache/go/mod");
+    },
+    60_000,
+  );
+
+  test.skipIf(!hasGo)(
+    "Scenario: go list failure fails the gate",
+    async () => {
+      plant("go.mod", "this is not a go.mod\n");
+      const { code, report } = await fullGate();
+      const format = formatAt(report);
+      expect(code).toBe(ExitCode.GateFailed);
+      expect(format.status).toBe("fail");
+      expect(format.exitCode).not.toBe(0);
+    },
+    60_000,
+  );
+
+  test.skipIf(!hasGo)(
+    "Scenario: Downloaded modules remain under the workspace cache",
+    async () => {
+      plant("go.sum", "");
+      const repo = { name: "app", path: ".", role: "code" as const, languages: ["go" as const] };
+      const [step] = await installDeps(fx.root, fx.root, repo);
+      expect(step).toMatchObject({ dir: ".", command: "go mod download", status: "ok" });
+      expect(existsSync(join(fx.root, ".factory/cache/go/mod"))).toBe(true);
+      expect(cacheEnv(fx.root, "app").GOMODCACHE).toBe(join(fx.root, ".factory/cache/go/mod"));
+      plant(
+        ".factory/cache/go/mod/github.com/example/dep/dep.go",
+        "package dep\nfunc   dep( ) {}\n",
+      );
+      const { code, report } = await fullGate();
+      const format = formatAt(report);
+      expect(code).toBe(ExitCode.Ok);
+      expect(format.status).toBe("pass");
+      expect(format.output).not.toContain("needs gofmt:");
+    },
+    60_000,
   );
 });
