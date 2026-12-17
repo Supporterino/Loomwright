@@ -621,6 +621,20 @@ A `client` task whose `touches` overlap `contracts/openapi.yaml` or `src/api/**`
 
 `phases: ["full"]` keeps it out of the per-task gates and runs it with the full suite only. `loomwright gates refresh <id>` makes a running change pick up a gate edit.
 
+### Commit subjects
+
+`commits.subjectMaxLength` is an integer from 20 to 200, default `72`:
+
+```jsonc
+{ "commits": { "subjectMaxLength": 72 } }
+```
+
+Task, quick and review-fix commits share one subject pipeline. A known Conventional Commit prefix (`<type>:` or `<type>(<scope>):`) is stripped; an explicit type wins and a configured scope wins. An area or package prefix (`<area>: <text>`) becomes the scope when no scope is configured. The assembled subject, including type, emoji and scope, is capped at `commits.subjectMaxLength` on a word boundary by default (a single long token is cut hard, with no ellipsis). When the subject is cut, the full title is placed in the commit body before trailers.
+
+Review-fix commits with a stored finding use `fix(<path>): <first clause>`, where `<path>` is the finding's file path and `<first clause>` is the first sentence of the problem. The full finding (severity, what, problem, fix, impact, location) goes in the commit body. If the finding has no file, the scope is omitted; a configured scope still wins. Fix follow-ups without a finding fall back to the title-based `fix` subject.
+
+Existing configs without the key keep working: it is optional with default `72`, with no schema-version bump or migration.
+
 ### Commit signing
 
 `commits.sign` is `"inherit"` (default) or `false`:

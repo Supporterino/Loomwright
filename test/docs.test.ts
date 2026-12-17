@@ -321,6 +321,32 @@ describe("documentation", () => {
     expect(bench).toContain("--repeat 3");
   });
 
+  test("README lists the config key for commit subjects", () => {
+    const readme = read("README.md");
+    const commitsRow = readme.split("\n").find((line) => line.startsWith("| `commits."));
+    expect(commitsRow).toBeDefined();
+    expect(commitsRow).toContain("subjectMaxLength");
+    expect(commitsRow).toContain("72");
+  });
+
+  test("ADR-0061 is indexed and records the subject rules", () => {
+    const adr = read("docs/decisions/0061-task-commit-subjects.md");
+    expect(adr.startsWith("# 0061 — ")).toBe(true);
+    for (const s of ["## Context", "## Decision", "## Consequences"]) expect(adr).toContain(s);
+    expect(adr).toContain("subjectMaxLength");
+    expect(adr).not.toContain("Loomwright");
+
+    expect(read("docs/decisions/README.md")).toContain("| [0061](0061-task-commit-subjects.md)");
+  });
+
+  test("CLI reference explains the subject rules", () => {
+    const cli = read("docs/cli.md");
+    expect(cli).toContain("commits.subjectMaxLength");
+    expect(cli).toContain("default `72`");
+    expect(cli).toContain("full title is placed in the commit body");
+    expect(cli).toContain("fix(<path>):");
+  });
+
   test("ADR indexed: ADR-0057 records the multi-repo operator fixes", () => {
     const adr = read("docs/decisions/0057-multi-repo-operator-fixes.md");
     expect(adr.startsWith("# 0057 — ")).toBe(true);
@@ -345,6 +371,7 @@ describe("documentation", () => {
       "pin",
       "direction",
       "commits.sign",
+      "commits.subjectMaxLength",
       "nonBlockingWarnings",
     ])
       expect(cli).toContain(s);
