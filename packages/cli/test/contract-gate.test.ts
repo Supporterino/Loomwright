@@ -249,7 +249,7 @@ describe("contract phase in the pipeline", () => {
       "contract-fix",
       "merged",
     ]);
-    // A fix follow-up without a finding falls back to the title-based `fix` subject.
+    // A contract fix follow-up without a finding also uses the title-based `fix` subject.
     const fixCommit = run?.tasks.find((t) => t.id === "contract-backend-1-1")?.commit;
     if (fixCommit === undefined) throw new Error("contract gate fix task has no commit");
     expect(

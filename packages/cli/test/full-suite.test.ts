@@ -19,7 +19,7 @@ import {
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith } from "../../../test/helpers.ts";
+import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
 
 const ID = "add-lock";
 
@@ -60,7 +60,9 @@ interface Harness {
  * by copying the checkout's lockfile over the stamp, so `cmp -s bun.lock node_modules/.lock`
  * passes only after an install ran in that directory.
  */
-async function setupFixture(options: { readonly fail?: boolean } = {}): Promise<Harness> {
+async function setupFixture(
+  options: { readonly fail?: boolean; readonly testGate?: string } = {},
+): Promise<Harness> {
   const fx = await createSingleRepoFixture();
   expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
 
@@ -77,7 +79,9 @@ async function setupFixture(options: { readonly fail?: boolean } = {}): Promise<
   // `testAffected` would compare the worktree stamp with the old lockfile. The stale checkout
   // this test targets is only visible to the full suite's `test` gate.
   const gates =
-    options.fail !== true ? { ...passAll, test: "cmp -s bun.lock node_modules/.lock" } : passAll;
+    options.fail !== true
+      ? { ...passAll, test: options.testGate ?? "cmp -s bun.lock node_modules/.lock" }
+      : passAll;
   await configure(fx.root, (t) =>
     t.replace('"overrides": {}', `"overrides": ${JSON.stringify({ app: gates })}`),
   );
@@ -228,5 +232,44 @@ describe("full suite dependency installs end to end", () => {
     expect(reasonLine).toContain("ETIMEDOUT registry");
     expect(text).toContain(`loomwright resume ${ID}`);
     expect(text).not.toContain(`retry ${ID} --task`);
+  }, 120_000);
+
+  test("scenario: a follow-up fix without a finding falls back to the title", async () => {
+    const { fx, bin } = await setupFixture({
+      testGate: "test -f ../suite-passed || { touch ../suite-passed; exit 1; }",
+    });
+    cleanups.push(() => fx.cleanup());
+    stubPath(bin);
+
+    const team = factoryScript({
+      changeId: ID,
+      summary: "Bump the lockfile",
+      repos: ["app"],
+      tasks: TASKS,
+    });
+    const runtime = new ScriptedRuntime(async (call) => {
+      if (call.agent === "implementer-app" && call.prompt.startsWith("Task suite-app-1:")) {
+        return {
+          edits: { "src/suite-fix.ts": "export const fixed = true;\n" },
+          handoff: { task: "suite-app-1" },
+        };
+      }
+      return team(call);
+    });
+    await cliWith(runtime, fx.root, "run", "Bump the lockfile");
+    const approve = await cliWith(runtime, fx.root, "approve", ID);
+
+    expect(approve.code).toBe(ExitCode.Ok);
+    const run = loadRun(fx.root, ID);
+    expect(run?.phase).toBe("done");
+    const fix = run?.tasks.find((t) => t.id === "suite-app-1");
+    expect(fix?.kind).toBe("suite-fix");
+    expect(fix?.title).toBe("Fix the full-suite failures in app");
+    expect(fix?.status).toBe("merged");
+    const commit = fix?.commit;
+    if (commit === undefined) throw new Error("suite fix task has no commit");
+    expect(await gitOut(fx.root, "show", "-s", "--format=%s", commit)).toBe(
+      "fix: fix the full-suite failures in app",
+    );
   }, 120_000);
 });
