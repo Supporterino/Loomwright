@@ -1,0 +1,7 @@
+{
+  "changeId": "fix-go-format-gate-scope",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "b2d2029b3c07a2075f5d2380a0cbc0594fcd8191",
+  "hash": "b50d03ff828d3f01dd2114fc5dc129553a878bebb90c7b695d5459c563fda425",
+  "approvedAt": "2026-12-17T20:46:48.645Z"
+}
