@@ -97,7 +97,7 @@ export async function mergeTask(input: MergeTaskInput): Promise<MergeOutcome> {
   // throws again and keeps the marker).
   const pending = await readPendingCommit(wt);
   if (pending) {
-    await commitAll(wt, pending.subject, pending.trailers);
+    await commitAll(wt, pending.subject, pending.trailers, pending.body);
     await clearPendingCommit(wt);
   }
   const resumed = await rebaseInProgress(wt);

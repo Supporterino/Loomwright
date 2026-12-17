@@ -122,6 +122,35 @@ describe("commit signing", () => {
     expect(await git(repo, "log", "-1", "--format=%s%n%b")).toContain("Change-Id: x");
   });
 
+  test("scenario: the merge replay preserves the pending body", async () => {
+    await git(repo, "switch", "-q", "-c", "change/x");
+    const worktree = await addTaskWorktree(tmp, repo, "app", "x", "1.1");
+    await useSigner(hang);
+    process.env.AI_FACTORY_COMMIT_TIMEOUT_MS = "1000";
+    writeFileSync(join(worktree.path, "b.txt"), "b\n");
+
+    const error = await commitAll(
+      worktree.path,
+      "fix(review): 🐛 address finding",
+      { "Change-Id": "x", Task: "1.1" },
+      "The full task title",
+    ).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(CommitTimeoutError);
+
+    await useSigner(sign);
+    const merged = await mergeTask({
+      repoDir: repo,
+      id: "x",
+      worktree,
+      regate: async () => true,
+    });
+    expect(merged.status).toBe("merged");
+    expect(await git(repo, "log", "-1", "--format=%s")).toBe("fix(review): 🐛 address finding");
+    expect(await git(repo, "log", "-1", "--format=%b")).toBe(
+      "The full task title\n\nChange-Id: x\nTask: 1.1",
+    );
+  });
+
   test("scenario: the pending marker keeps the body across a timeout", async () => {
     await git(repo, "switch", "-q", "-c", "change/x");
     const worktree = await addTaskWorktree(tmp, repo, "app", "x", "1.1");
