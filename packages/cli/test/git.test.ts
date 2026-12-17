@@ -113,6 +113,9 @@ describe("conventionalSubject", () => {
   test("scenario: package path becomes the scope", () => {
     expect(conventionalSubject("oplock/kube: package doc")).toBe("feat(oplock/kube): package doc");
     expect(conventionalSubject("cmd/tarn: add lease")).toBe("feat(cmd/tarn): add lease");
+    expect(conventionalSubject(".github: update workflow")).toBe("feat(.github): update workflow");
+    expect(conventionalSubject("/cmd: update tooling")).toBe("feat(/cmd): update tooling");
+    expect(conventionalSubject("-dash: update thing")).toBe("feat(-dash): update thing");
   });
 
   test("scenario: an area after a type prefix becomes the scope", () => {

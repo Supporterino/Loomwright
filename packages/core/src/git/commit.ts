@@ -35,7 +35,7 @@ const GITMOJI: Readonly<Record<string, string>> = {
 
 const KNOWN_TYPES = new Set(Object.keys(GITMOJI));
 const TYPE_PREFIX = /^([a-z]+)(?:\(([^)\s]+)\))?:\s*(.*)$/i;
-const AREA_PREFIX = /^([A-Za-z0-9_][A-Za-z0-9_./-]*):\s+(.+)$/;
+const AREA_PREFIX = /^([A-Za-z0-9_./-]+):\s+(.+)$/;
 const DEFAULT_SUBJECT_MAX_LENGTH = 72;
 
 export interface CommitStyle {
