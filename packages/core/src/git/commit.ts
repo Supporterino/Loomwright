@@ -144,10 +144,10 @@ function findingClause(problem: string): string {
 
 /**
  * A review-fix commit subject: `fix(<finding.file>): <first clause>` (configured scope wins, a
- * missing file omits the scope), capped like any task subject.
+ * missing or empty file omits the scope), capped like any task subject.
  */
 export function reviewFixSubject(finding: Finding, options: CommitStyle = {}): string {
-  const scope = options.scope ?? finding.file;
+  const scope = options.scope ?? (finding.file ? finding.file : undefined);
   const prefix = subjectPrefix("fix", scope, options.style);
   return capSubject(
     prefix,

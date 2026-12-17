@@ -195,6 +195,10 @@ describe("reviewFixSubject", () => {
     expect(subject).toBe("fix: cache entries never expire");
   });
 
+  test("scenario: a finding without a file omits the scope when file is empty", () => {
+    expect(reviewFixSubject(finding({ file: "" }))).toBe("fix: multiplying by zero is not covered");
+  });
+
   test("scenario: a configured scope wins over the finding path", () => {
     expect(reviewFixSubject(finding(), { scope: "app" })).toBe(
       "fix(app): multiplying by zero is not covered",
