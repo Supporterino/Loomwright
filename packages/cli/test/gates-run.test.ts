@@ -551,6 +551,20 @@ describe("Go full-mode format gate (single layout)", () => {
   );
 
   test.skipIf(!hasGo)(
+    "Go full-mode format gate checks package test files",
+    async () => {
+      plant("main_test.go", "package main\nfunc   helper( ) {}\n");
+      const { code, report } = await fullGate();
+      const format = formatAt(report);
+      expect(code).toBe(ExitCode.GateFailed);
+      expect(format.status).toBe("fail");
+      expect(format.output).toContain("needs gofmt:");
+      expect(format.output).toContain("main_test.go");
+    },
+    60_000,
+  );
+
+  test.skipIf(!hasGo)(
     "Scenario: go list failure fails the gate",
     async () => {
       plant("go.mod", "this is not a go.mod\n");
@@ -589,7 +603,9 @@ describe("Go full-mode format gate (single layout)", () => {
       const [step] = await installDeps(fx.root, fx.root, repo);
       expect(step).toMatchObject({ dir: ".", command: "go mod download", status: "ok" });
       expect(existsSync(join(fx.root, ".factory/cache/go/mod"))).toBe(true);
-      expect(cacheEnv(fx.root, "app").GOMODCACHE).toBe(join(fx.root, ".factory/cache/go/mod"));
+      const env = cacheEnv(fx.root, "app");
+      expect(env.GOMODCACHE).toBe(join(fx.root, ".factory/cache/go/mod"));
+      expect(env.GOCACHE).toBe(join(fx.root, ".factory/cache/go/build"));
       plant(
         ".factory/cache/go/mod/github.com/example/dep/dep.go",
         "package dep\nfunc   dep( ) {}\n",
