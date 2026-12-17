@@ -314,6 +314,33 @@ describe("task mode", () => {
   });
 });
 
+describe("go format gates", () => {
+  test("Go full-mode format gate checks only repository package files", () => {
+    const p = plan(
+      { "go.mod": "module a\n", "main.go": "package main\n" },
+      { languages: ["go"], mode: "full" },
+    );
+    const format = p.gates.find((g) => g.type === "format");
+    expect(format?.command).toBe(PROFILES.go.gates.format[0]?.command);
+    expect(format?.command).toContain("go list");
+    expect(format?.command).toContain("gofmt");
+    expect(format?.command).toContain("./...");
+    expect(format?.command).not.toContain("gofmt -l .");
+  });
+
+  test("Task mode keeps file-scoped gofmt", () => {
+    const p = plan(
+      { "go.mod": "module a\n", "internal/http/health.go": "package http\n" },
+      { languages: ["go"], mode: "task", changed: ["internal/http/health.go"] },
+    );
+    const format = p.gates.find((g) => g.type === "format");
+    expect(format?.command).toBe(
+      `out="$(gofmt -l internal/http/health.go)"; [ -z "$out" ] || { echo "needs gofmt:"; echo "$out"; exit 1; }`,
+    );
+    expect(format?.command).not.toContain("go list");
+  });
+});
+
 describe("swift gates", () => {
   test("SwiftPM packages keep the swift toolchain", () => {
     const p = plan(
