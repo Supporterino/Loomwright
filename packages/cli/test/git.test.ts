@@ -5,7 +5,12 @@ import type { RepoConfig } from "@loomwright/core/config/schema";
 import { PreconditionError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { branchAiRepo, branchSubmodule } from "@loomwright/core/git/branching";
-import { commitTask, conventionalSubject } from "@loomwright/core/git/commit";
+import {
+  commitTask,
+  conventionalCommit,
+  conventionalSubject,
+  reviewFixSubject,
+} from "@loomwright/core/git/commit";
 import { MergeQueue, mergeTask } from "@loomwright/core/git/merge-queue";
 import {
   bumpPointers,
@@ -13,6 +18,7 @@ import {
   PROVISIONAL_SUBJECT,
 } from "@loomwright/core/git/pointers";
 import { addTaskWorktree } from "@loomwright/core/git/worktrees";
+import type { Finding } from "@loomwright/core/handoff/schema";
 import {
   createInitialisedSubmoduleFixture,
   createSubmoduleFixture,
@@ -28,6 +34,9 @@ const repo = (name: string): RepoConfig => ({
   languages: [],
   defaultBranch: "main",
 });
+
+const lastWord = (subject: string): string => subject.split(" ").at(-1) ?? "";
+const wordsOf = (text: string): string[] => text.toLowerCase().split(/\s+/);
 
 describe("conventionalSubject", () => {
   test.each([
@@ -45,6 +54,157 @@ describe("conventionalSubject", () => {
     expect(
       conventionalSubject("Fix nil pointer", undefined, { style: "gitmoji", scope: "backend" }),
     ).toBe("fix(backend): 🐛 fix nil pointer");
+  });
+
+  test("scenario: long task title is capped at the default 72 characters", () => {
+    const title =
+      "Add the change file .changes/unreleased/Added-20260101-120000.yaml, mark request 27 done in docs/roadmap.md and update the docs/driver-matrix.md row";
+    const subject = conventionalSubject(title);
+    expect(subject.length).toBeLessThanOrEqual(72);
+    expect(subject.startsWith("feat: add ")).toBe(true);
+    expect(wordsOf(title)).toContain(lastWord(subject));
+    expect(subject.endsWith(" ")).toBe(false);
+  });
+
+  test("scenario: a custom limit is respected", () => {
+    const title = "Add a comprehensive health check endpoint for service monitoring";
+    const subject = conventionalSubject(title, undefined, { subjectMaxLength: 40 });
+    expect(subject.length).toBeLessThanOrEqual(40);
+    expect(wordsOf(title)).toContain(lastWord(subject));
+    expect(subject.endsWith(" ")).toBe(false);
+  });
+
+  test("scenario: a short title is unchanged", () => {
+    expect(conventionalSubject("Add health endpoint")).toBe("feat: add health endpoint");
+  });
+
+  test("scenario: a single token longer than the limit is cut at the limit", () => {
+    const subject = conventionalSubject("https://example.com/a-very-long-path", undefined, {
+      subjectMaxLength: 20,
+    });
+    expect(subject.length).toBeLessThanOrEqual(20);
+    expect(subject.startsWith("feat: https://")).toBe(true);
+    expect(subject.endsWith(" ")).toBe(false);
+  });
+
+  test("scenario: a docs or chore title is not doubled", () => {
+    expect(conventionalSubject("docs: add the change file")).toBe("docs: add the change file");
+    expect(conventionalSubject("chore: update lockfile")).toBe("chore: update lockfile");
+  });
+
+  test("scenario: a scoped prefix provides the scope", () => {
+    expect(conventionalSubject("fix(api): handle nil")).toBe("fix(api): handle nil");
+    expect(conventionalSubject("fix(api): handle nil", undefined, { scope: "backend" })).toBe(
+      "fix(backend): handle nil",
+    );
+  });
+
+  test("scenario: an explicit type argument overrides the title type", () => {
+    expect(conventionalSubject("docs: update guide", "test")).toBe("test: update guide");
+  });
+
+  test("scenario: gitmoji style uses the detected type", () => {
+    expect(conventionalSubject("docs: add guide", undefined, { style: "gitmoji" })).toBe(
+      "docs: 📝 add guide",
+    );
+  });
+
+  test("scenario: package path becomes the scope", () => {
+    expect(conventionalSubject("oplock/kube: package doc")).toBe("feat(oplock/kube): package doc");
+    expect(conventionalSubject("cmd/tarn: add lease")).toBe("feat(cmd/tarn): add lease");
+  });
+
+  test("scenario: an area after a type prefix becomes the scope", () => {
+    expect(conventionalSubject("feat: cmd/tarn: add lease")).toBe("feat(cmd/tarn): add lease");
+  });
+
+  test("scenario: a configured scope wins and keeps the area in the text", () => {
+    expect(conventionalSubject("oplock/kube: package doc", undefined, { scope: "backend" })).toBe(
+      "feat(backend): oplock/kube: package doc",
+    );
+  });
+
+  test("scenario: prose before a colon is not an area", () => {
+    expect(conventionalSubject("Update README: add the config key")).toBe(
+      "feat: update README: add the config key",
+    );
+  });
+
+  test("scenario: area scope counts toward the length limit", () => {
+    const title =
+      "oplock/kube: add the lease acquisition path with takeover, renewal and release handling";
+    const subject = conventionalSubject(title);
+    expect(subject.length).toBeLessThanOrEqual(72);
+    expect(subject.startsWith("feat(oplock/kube): ")).toBe(true);
+    expect(wordsOf(title)).toContain(lastWord(subject));
+    expect(subject.endsWith(" ")).toBe(false);
+  });
+});
+
+describe("conventionalCommit", () => {
+  test("keeps the full trimmed title as body only when the subject was cut", () => {
+    const longTitle =
+      "Add the change file .changes/unreleased/Added-20260101-120000.yaml, mark request 27 done in docs/roadmap.md and update the docs/driver-matrix.md row";
+    const cut = conventionalCommit(`  ${longTitle}  `);
+    expect(cut.body).toBe(longTitle);
+    expect(cut.subject.length).toBeLessThanOrEqual(72);
+    expect(conventionalCommit("Add health endpoint")).toEqual({
+      subject: "feat: add health endpoint",
+    });
+  });
+});
+
+describe("reviewFixSubject", () => {
+  const finding = (over: Partial<Finding> = {}): Finding => ({
+    severity: "must",
+    file: "src/mul.ts",
+    what: "multiplies numbers",
+    problem: "Multiplying by zero is not covered.",
+    fix: "add a test",
+    impact: "regressions slip in",
+    ...over,
+  });
+
+  test("scenario: finding path becomes the scope and first clause is used", () => {
+    expect(
+      reviewFixSubject(finding({ problem: "Multiplying by zero is not covered.\nExtra detail." })),
+    ).toBe("fix(src/mul.ts): multiplying by zero is not covered");
+  });
+
+  test("scenario: a long finding clause is capped at a word boundary", () => {
+    const problem =
+      "The lease acquisition path does not handle takeover, renewal or release correctly when the holder crashes and restarts unexpectedly";
+    expect(problem.length).toBeGreaterThan(100);
+    const subject = reviewFixSubject(finding({ problem }));
+    expect(subject.length).toBeLessThanOrEqual(72);
+    expect(subject.startsWith("fix(src/mul.ts): ")).toBe(true);
+    expect(wordsOf(problem)).toContain(lastWord(subject));
+    expect(subject.endsWith(" ")).toBe(false);
+  });
+
+  test("scenario: a finding without a file omits the scope", () => {
+    const subject = reviewFixSubject({
+      severity: "should",
+      what: "caches results",
+      problem: "Cache entries never expire.",
+      fix: "add a ttl",
+      impact: "stale data is served",
+    });
+    expect(subject.startsWith("fix: ")).toBe(true);
+    expect(subject).toBe("fix: cache entries never expire");
+  });
+
+  test("scenario: a configured scope wins over the finding path", () => {
+    expect(reviewFixSubject(finding(), { scope: "app" })).toBe(
+      "fix(app): multiplying by zero is not covered",
+    );
+  });
+
+  test("honors gitmoji and subjectMaxLength", () => {
+    expect(reviewFixSubject(finding(), { style: "gitmoji" })).toBe(
+      "fix(src/mul.ts): 🐛 multiplying by zero is not covered",
+    );
+    expect(reviewFixSubject(finding(), { subjectMaxLength: 30 }).length).toBeLessThanOrEqual(30);
   });
 });
 

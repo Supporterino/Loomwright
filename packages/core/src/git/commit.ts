@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { CommitTimeoutError, ExecError } from "../errors.ts";
 import { git, gitOk } from "../exec.ts";
+import type { Finding } from "../handoff/schema.ts";
 import { commitTimeoutMs, SIGNING_KEYS } from "./signing.ts";
 
 /**
@@ -32,23 +33,127 @@ const GITMOJI: Readonly<Record<string, string>> = {
   build: "🔧",
 };
 
+const KNOWN_TYPES = new Set(Object.keys(GITMOJI));
+const TYPE_PREFIX = /^([a-z]+)(?:\(([^)\s]+)\))?:\s*(.*)$/i;
+const AREA_PREFIX = /^([A-Za-z0-9_][A-Za-z0-9_./-]*):\s+(.+)$/;
+const DEFAULT_SUBJECT_MAX_LENGTH = 72;
+
 export interface CommitStyle {
   readonly style?: "conventional" | "gitmoji";
   readonly scope?: string;
+  readonly subjectMaxLength?: number;
 }
 
-/** "Add health endpoint" → "feat: add health endpoint". `type` overrides the verb mapping. */
+export interface TaskCommit {
+  readonly subject: string;
+  readonly body?: string;
+}
+
+function subjectPrefix(
+  kind: string,
+  scope: string | undefined,
+  style: CommitStyle["style"],
+): string {
+  const scopePart = scope === undefined ? "" : `(${scope})`;
+  const emoji = style === "gitmoji" ? `${GITMOJI[kind] ?? "🔧"} ` : "";
+  return `${kind}${scopePart}: ${emoji}`;
+}
+
+function capSubject(
+  prefix: string,
+  text: string,
+  maxLength: number,
+): { readonly subject: string; readonly cut: boolean } {
+  const full = `${prefix}${text}`;
+  if (full.length <= maxLength) return { subject: full, cut: false };
+  const available = maxLength - prefix.length;
+  if (available <= 0) return { subject: prefix.slice(0, maxLength).trimEnd(), cut: true };
+  const slice = text.slice(0, available);
+  if (text.charAt(available) === " ") return { subject: `${prefix}${slice}`, cut: true };
+  const lastSpace = slice.lastIndexOf(" ");
+  const clipped = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
+  return { subject: `${prefix}${clipped}`.trimEnd(), cut: true };
+}
+
+/**
+ * Builds a capped task commit from a title: strips a leading Conventional Commit type/scope and
+ * an area prefix, resolves type/scope/emoji, and returns the full trimmed title as `body` when
+ * the subject had to be cut.
+ */
+export function conventionalCommit(
+  title: string,
+  type?: string,
+  options: CommitStyle = {},
+): TaskCommit {
+  const clean = title.trim().replace(/\s+/g, " ").replace(/\.$/, "");
+  let text = clean;
+  let prefixType: string | undefined;
+  let prefixScope: string | undefined;
+  const typeMatch = TYPE_PREFIX.exec(clean);
+  const rawType = typeMatch?.[1]?.toLowerCase();
+  const rest = typeMatch?.[3];
+  if (rawType !== undefined && KNOWN_TYPES.has(rawType) && rest !== undefined) {
+    prefixType = rawType;
+    prefixScope = typeMatch?.[2];
+    text = rest;
+  }
+
+  let resolvedScope: string | undefined;
+  if (options.scope !== undefined) {
+    resolvedScope = options.scope;
+  } else if (prefixScope !== undefined) {
+    resolvedScope = prefixScope;
+  } else {
+    const areaMatch = AREA_PREFIX.exec(text);
+    const area = areaMatch?.[1];
+    const areaRest = areaMatch?.[2];
+    if (area !== undefined && areaRest !== undefined && !KNOWN_TYPES.has(area.toLowerCase())) {
+      resolvedScope = area;
+      text = areaRest;
+    }
+  }
+
+  const kind = type ?? prefixType ?? TYPE_BY_VERB.find(([re]) => re.test(text))?.[1] ?? "feat";
+  const lowered = text.charAt(0).toLowerCase() + text.slice(1);
+  const prefix = subjectPrefix(kind, resolvedScope, options.style);
+  const capped = capSubject(
+    prefix,
+    lowered,
+    options.subjectMaxLength ?? DEFAULT_SUBJECT_MAX_LENGTH,
+  );
+  return capped.cut ? { subject: capped.subject, body: title.trim() } : { subject: capped.subject };
+}
+
+/** "Add health endpoint" → "feat: add health endpoint". `type` overrides the verb and title type. */
 export function conventionalSubject(
   title: string,
   type?: string,
   options: CommitStyle = {},
 ): string {
-  const clean = title.trim().replace(/\s+/g, " ").replace(/\.$/, "");
-  const kind = type ?? TYPE_BY_VERB.find(([re]) => re.test(clean))?.[1] ?? "feat";
-  const lowered = clean.charAt(0).toLowerCase() + clean.slice(1);
-  const scope = options.scope === undefined ? "" : `(${options.scope})`;
-  const emoji = options.style === "gitmoji" ? `${GITMOJI[kind] ?? "🔧"} ` : "";
-  return `${kind}${scope}: ${emoji}${lowered}`;
+  return conventionalCommit(title, type, options).subject;
+}
+
+/** The first sentence of the first line of a finding's problem, lowercased and without periods. */
+function findingClause(problem: string): string {
+  const firstLine = problem.split("\n")[0] ?? "";
+  const dot = firstLine.indexOf(". ");
+  const sentence = dot === -1 ? firstLine : firstLine.slice(0, dot);
+  const trimmed = sentence.trim().replace(/\.+$/, "");
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
+
+/**
+ * A review-fix commit subject: `fix(<finding.file>): <first clause>` (configured scope wins, a
+ * missing file omits the scope), capped like any task subject.
+ */
+export function reviewFixSubject(finding: Finding, options: CommitStyle = {}): string {
+  const scope = options.scope ?? finding.file;
+  const prefix = subjectPrefix("fix", scope, options.style);
+  return capSubject(
+    prefix,
+    findingClause(finding.problem),
+    options.subjectMaxLength ?? DEFAULT_SUBJECT_MAX_LENGTH,
+  ).subject;
 }
 
 export interface Trailers {
