@@ -48,6 +48,16 @@ export interface AgentEnd {
   readonly problem?: string;
 }
 
+export interface WaitingStart {
+  /** Agent step whose session is waiting (e.g. `adopt` or `intake`). */
+  readonly step: string;
+  /** Clarification step shown in the line (e.g. `design` or `intake`). */
+  readonly label: string;
+  readonly questionCount: number;
+  /** Current question; only its first line is shown. */
+  readonly question: string;
+}
+
 export interface TaskCounts {
   readonly merged: number;
   readonly failed: number;
@@ -75,6 +85,7 @@ const ICON = {
   stop: "⊘",
   tool: "·",
   wait: "…",
+  ask: "?",
 } as const;
 
 interface ActiveSession {
@@ -82,6 +93,14 @@ interface ActiveSession {
   readonly startedAt: number;
   last: string | undefined;
   tokens: number;
+}
+
+interface WaitingSession {
+  readonly step: string;
+  label: string;
+  questionCount: number;
+  question: string;
+  readonly startedAt: number;
 }
 
 /** A gate or dependency install: no tool activity, but it can run for minutes. */
@@ -148,6 +167,8 @@ export class Progress {
   readonly #now: () => number;
   readonly #onHeartbeat: ((text: string) => void) | undefined;
   readonly #active = new Map<string, ActiveSession>();
+  readonly #waiting = new Map<string, WaitingSession>();
+  readonly #waited = new Map<string, number>();
   readonly #gates = new Map<string, ActiveStage>();
   readonly #installs = new Map<string, ActiveStage>();
   #changeId: string | undefined;
@@ -208,6 +229,8 @@ export class Progress {
 
   agentFinished(end: AgentEnd): void {
     this.#active.delete(end.step);
+    this.#waiting.delete(end.step);
+    this.#waited.delete(end.step);
     this.#stopHeartbeatIfIdle();
     if (!this.#normal) return;
     const icon =
@@ -226,6 +249,43 @@ export class Progress {
     if (end.problem !== undefined && end.problem.trim() !== "")
       tail[0] = `${tail[0]}: ${cap(end.problem, DETAIL_MAX)}`;
     this.line(`  ${icon} [${end.step}] ${tail.join(" · ")}`);
+  }
+
+  /** Marks a session as waiting for a clarify answer; it leaves the running list. */
+  waitingStarted(input: WaitingStart): void {
+    const existing = this.#waiting.get(input.step);
+    if (existing === undefined) {
+      this.#waiting.set(input.step, {
+        step: input.step,
+        label: input.label,
+        questionCount: input.questionCount,
+        question: input.question,
+        startedAt: this.#now(),
+      });
+    } else {
+      existing.label = input.label;
+      existing.questionCount = input.questionCount;
+      existing.question = input.question;
+    }
+    if (this.#normal) this.#startHeartbeat();
+  }
+
+  /** Ends the wait; its elapsed time is excluded from the session's agent time. */
+  waitingEnded(step: string): void {
+    const waiting = this.#waiting.get(step);
+    if (waiting === undefined) return;
+    const elapsed = Math.max(0, this.#now() - waiting.startedAt);
+    this.#waited.set(step, (this.#waited.get(step) ?? 0) + elapsed);
+    this.#waiting.delete(step);
+    this.#stopHeartbeatIfIdle();
+  }
+
+  /** Time a step spent waiting: completed waits plus a wait still in progress. */
+  waitElapsed(step: string): number {
+    const done = this.#waited.get(step) ?? 0;
+    const waiting = this.#waiting.get(step);
+    if (waiting === undefined) return done;
+    return done + Math.max(0, this.#now() - waiting.startedAt);
   }
 
   /** Live activity inside a session: heartbeat material, and lines when they matter. */
@@ -404,30 +464,49 @@ export class Progress {
     this.line(this.implementSummaryText(counts, elapsedMs));
   }
 
-  /** One heartbeat line for every session, gate and install that is still running. */
+  /** One heartbeat line for every running session, gate, install and clarify wait. */
   tick(): void {
     if (!this.#normal) return;
     const now = this.#now();
-    const sessions = [...this.#active.values()].map((session) => {
-      const bits = [`${session.step} ${formatDuration(now - session.startedAt)}`];
-      if (session.last !== undefined) bits.push(session.last);
-      if (session.tokens > 0) bits.push(`${formatTokens(session.tokens)} tok`);
-      return bits.join(" · ");
-    });
+    const sessions = [...this.#active.values()]
+      .filter((session) => !this.#waiting.has(session.step))
+      .map((session) => {
+        const waited = this.#waited.get(session.step) ?? 0;
+        const bits = [`${session.step} ${formatDuration(now - session.startedAt - waited)}`];
+        if (session.last !== undefined) bits.push(session.last);
+        if (session.tokens > 0) bits.push(`${formatTokens(session.tokens)} tok`);
+        return bits.join(" · ");
+      });
     const stages = [...this.#gates.values(), ...this.#installs.values()].map(
       (stage) => `[${stage.step}] ${stage.label} ${formatDuration(now - stage.startedAt)}`,
     );
     const entries = [...sessions, ...stages];
-    if (entries.length === 0) return;
-    const total = entries.length;
-    let text = `  ${ICON.wait} running ${total}: ${entries.join(" · ")}`;
-    // With many agents the line grows; drop items rather than wrapping the terminal.
-    while (text.length > HEARTBEAT_MAX && entries.length > 1) {
-      entries.pop();
-      text = `  ${ICON.wait} running ${total}: ${entries.join(" · ")} · +${total - entries.length} more`;
+    const waiting = [...this.#waiting.values()].map((entry) => this.#waitingLine(entry, now));
+    if (entries.length === 0 && waiting.length === 0) return;
+    let text = "";
+    if (entries.length > 0) {
+      const total = entries.length;
+      let running = `  ${ICON.wait} running ${total}: ${entries.join(" · ")}`;
+      // With many agents the line grows; drop items rather than wrapping the terminal.
+      while (running.length > HEARTBEAT_MAX && entries.length > 1) {
+        entries.pop();
+        running = `  ${ICON.wait} running ${total}: ${entries.join(" · ")} · +${total - entries.length} more`;
+      }
+      text = running;
+    }
+    if (waiting.length > 0) {
+      const waitingText = waiting.join("\n");
+      text = text === "" ? waitingText : `${text}\n${waitingText}`;
     }
     if (this.#onHeartbeat === undefined) this.line(text);
     else this.#onHeartbeat(text);
+  }
+
+  #waitingLine(waiting: WaitingSession, now: number): string {
+    const count = `${waiting.questionCount} question${waiting.questionCount === 1 ? "" : "s"}`;
+    const prefix = `  ${ICON.ask} waiting for your answer (${waiting.label}, ${count}) · ${formatDuration(now - waiting.startedAt)}`;
+    const first = oneLine(waiting.question.split("\n", 1)[0] ?? "");
+    return cap(first === "" ? prefix : `${prefix} · ${first}`, HEARTBEAT_MAX);
   }
 
   #startHeartbeat(): void {
@@ -444,13 +523,16 @@ export class Progress {
   }
 
   #stopHeartbeatIfIdle(): void {
-    if (this.#active.size + this.#gates.size + this.#installs.size === 0) this.#stopHeartbeat();
+    if (this.#active.size + this.#waiting.size + this.#gates.size + this.#installs.size === 0)
+      this.#stopHeartbeat();
   }
 
-  /** Stops the timer and forgets running sessions (the CLI's `finally`). */
+  /** Stops the timer and forgets running sessions and waits (the CLI's `finally`). */
   stop(): void {
     this.#stopHeartbeat();
     this.#active.clear();
+    this.#waiting.clear();
+    this.#waited.clear();
     this.#gates.clear();
     this.#installs.clear();
   }

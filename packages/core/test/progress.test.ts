@@ -293,4 +293,181 @@ describe("Progress", () => {
     expect(lines.at(-1)).toBe("  ✗ [1.1] format not-check-only 30ms");
     progress.stop();
   });
+
+  test("A long clarify wait prints a waiting heartbeat", () => {
+    const { lines, out } = collect();
+    let clock = 0;
+    const progress = new Progress({ out, heartbeatMs: 0, now: () => clock });
+    progress.agentStarted({
+      step: "adopt",
+      agent: "architect",
+      model: "stub/model",
+      label: "Add health endpoint",
+    });
+    progress.waitingStarted({
+      step: "adopt",
+      label: "design",
+      questionCount: 1,
+      question: "Which storage backend?",
+    });
+    clock += 2 * 3_600_000 + 51 * 60_000;
+    progress.tick();
+    const line = lines.at(-1) ?? "";
+    expect(line).toContain("waiting for your answer (design, 1 question)");
+    expect(line).toContain("2h51m");
+    expect(line).not.toContain("running");
+    progress.stop();
+    const afterStop = lines.length;
+    progress.tick();
+    expect(lines).toHaveLength(afterStop);
+  });
+
+  test("Waiting and running work are counted separately", () => {
+    const { lines, out } = collect();
+    let clock = 0;
+    const progress = new Progress({ out, heartbeatMs: 0, now: () => clock });
+    progress.agentStarted({ step: "1.1", agent: "implementer-app", model: "stub/model" });
+    progress.agentStarted({ step: "adopt", agent: "architect", model: "stub/model" });
+    progress.waitingStarted({
+      step: "adopt",
+      label: "design",
+      questionCount: 2,
+      question: "Which storage backend?\nPrefer Postgres.",
+    });
+    clock += 60_000;
+    progress.tick();
+    const withSession = lines.at(-1) ?? "";
+    expect(withSession).toContain("running 1:");
+    expect(withSession).toContain("1.1 1m00s");
+    expect(withSession).not.toContain("adopt");
+    expect(withSession).toContain("waiting for your answer (design, 2 questions)");
+
+    progress.agentFinished({
+      step: "1.1",
+      outcome: "succeeded",
+      durationMs: 60_000,
+      usage: usage(),
+    });
+    progress.gate("1.2", { phase: "start", gate: gate("test", "bun test") });
+    clock += 30_000;
+    progress.tick();
+    const withGate = lines.at(-1) ?? "";
+    expect(withGate).toContain("running 1:");
+    expect(withGate).toContain("[1.2] test");
+    expect(withGate).toContain("waiting for your answer (design, 2 questions)");
+    progress.stop();
+  });
+
+  test("The first question line repeats on every heartbeat", () => {
+    const { lines, out } = collect();
+    let clock = 0;
+    const progress = new Progress({ out, heartbeatMs: 0, now: () => clock });
+    progress.agentStarted({ step: "adopt", agent: "architect", model: "stub/model" });
+    progress.waitingStarted({
+      step: "adopt",
+      label: "design",
+      questionCount: 1,
+      question: "Which storage backend?\nPrefer Postgres.",
+    });
+    const beats: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      clock += 30_000;
+      progress.tick();
+      beats.push(lines.at(-1) ?? "");
+    }
+    for (const line of beats) {
+      expect(line).toContain("Which storage backend?");
+      expect(line).not.toContain("Prefer Postgres.");
+    }
+    progress.stop();
+  });
+
+  test("A long question is capped", () => {
+    const { lines, out } = collect();
+    let clock = 1000;
+    const progress = new Progress({ out, heartbeatMs: 0, now: () => clock });
+    progress.agentStarted({ step: "adopt", agent: "architect", model: "stub/model" });
+    const question = `Which ${"storage ".repeat(40)}backend?`;
+    progress.waitingStarted({
+      step: "adopt",
+      label: "design",
+      questionCount: 1,
+      question,
+    });
+    clock += 1000;
+    progress.tick();
+    const line = lines.at(-1) ?? "";
+    expect(line.length).toBeLessThanOrEqual(220);
+    expect(line.endsWith("…")).toBe(true);
+    expect(line).toContain("waiting for your answer (design, 1 question)");
+    expect(line).not.toContain(question);
+    progress.stop();
+  });
+
+  test("The heartbeat session elapsed pauses while waiting", () => {
+    const { lines, out } = collect();
+    let clock = 0;
+    const progress = new Progress({ out, heartbeatMs: 0, now: () => clock });
+    progress.agentStarted({ step: "adopt", agent: "architect", model: "stub/model" });
+    clock += 2 * 60_000;
+    progress.waitingStarted({
+      step: "adopt",
+      label: "design",
+      questionCount: 1,
+      question: "Which storage backend?",
+    });
+    clock += 10 * 60_000;
+    progress.tick();
+    const line = lines.at(-1) ?? "";
+    expect(line).toContain("waiting for your answer (design, 1 question)");
+    expect(line).toContain("10m00s");
+    expect(line).not.toContain("running");
+    expect(line).not.toContain("adopt");
+    progress.stop();
+  });
+
+  test("`agent.finished` excludes the wait", () => {
+    const { lines, out } = collect();
+    let clock = 0;
+    const progress = new Progress({ out, heartbeatMs: 0, now: () => clock });
+    progress.agentStarted({ step: "adopt", agent: "architect", model: "stub/model" });
+    clock += 2 * 60_000;
+    progress.waitingStarted({
+      step: "adopt",
+      label: "design",
+      questionCount: 1,
+      question: "Which storage backend?",
+    });
+    clock += 10 * 60_000;
+    progress.waitingEnded("adopt");
+    clock += 60_000;
+    expect(progress.waitElapsed("adopt")).toBe(10 * 60_000);
+    expect(clock - progress.waitElapsed("adopt")).toBe(3 * 60_000);
+    progress.tick();
+    const line = lines.at(-1) ?? "";
+    expect(line).toContain("running 1");
+    expect(line).toContain("adopt 3m00s");
+    progress.stop();
+  });
+
+  test("the heartbeat keeps ticking while a session waits", async () => {
+    const { out } = collect();
+    const beats: string[] = [];
+    const progress = new Progress({
+      out,
+      heartbeatMs: 5,
+      onHeartbeat: (text) => beats.push(text),
+    });
+    progress.waitingStarted({
+      step: "adopt",
+      label: "design",
+      questionCount: 1,
+      question: "Which storage backend?",
+    });
+    const deadline = Date.now() + 500;
+    while (beats.length < 2 && Date.now() < deadline) await Bun.sleep(5);
+    progress.stop();
+    expect(beats.length).toBeGreaterThanOrEqual(2);
+    expect(beats.every((text) => text.includes("waiting for your answer"))).toBe(true);
+  });
 });
