@@ -363,6 +363,8 @@ const WorkflowConfig = z.strictObject({
   reviewRounds: z.int().min(1).max(10).default(1),
   /** Accept `reword` while this run's own driver is alive; the driver applies it at a safe point. */
   rewords: z.boolean().default(false),
+  /** Per-question wait limit for agent-raised clarification in minutes; 0 disables the timeout. */
+  clarifyTimeoutMinutes: z.int().min(0).max(1440).default(0),
   quick: QuickConfig.prefault({}),
 });
 

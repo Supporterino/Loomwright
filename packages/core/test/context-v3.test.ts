@@ -8,6 +8,7 @@ import { renderInitialConfig } from "../src/config/render.ts";
 import { FactoryConfig, type FactoryConfigInput, modelFor } from "../src/config/schema.ts";
 import { detectContracts } from "../src/detect/contracts.ts";
 import { listFiles } from "../src/detect/walk.ts";
+import type { Detection } from "../src/detect/workspace.ts";
 import { refineRequest, requestSlug } from "../src/pipeline/refine.ts";
 import { renderWorkspace } from "../src/render/workspace.ts";
 import { agentForTask } from "../src/tasks/routing.ts";
@@ -51,6 +52,7 @@ describe("v3 context config", () => {
       clarifyRounds: 2,
       reviewRounds: 1,
       rewords: false,
+      clarifyTimeoutMinutes: 0,
       quick: { enabled: true, branchPrefix: "task/" },
     });
     expect(cfg.release).toEqual({ detect: true });
@@ -68,6 +70,63 @@ describe("v3 context config", () => {
     expect(() => config({ workflow: { reviewRounds: 0 } })).toThrow();
     expect(() => config({ workflow: { reviewRounds: 11 } })).toThrow();
     expect(config({ workflow: { reviewRounds: 3 } }).workflow.reviewRounds).toBe(3);
+  });
+
+  test("the default leaves the wait unbounded", () => {
+    expect(config().workflow.clarifyTimeoutMinutes).toBe(0);
+    expect(config({ workflow: { clarifyTimeoutMinutes: 5 } }).workflow.clarifyTimeoutMinutes).toBe(
+      5,
+    );
+    for (const value of [0, 1, 1440]) {
+      const parsed = FactoryConfig.safeParse({
+        ...config(),
+        workflow: { ...config().workflow, clarifyTimeoutMinutes: value },
+      });
+      expect(parsed.success).toBe(true);
+    }
+  });
+
+  test("Values outside the range are rejected", () => {
+    for (const value of [-1, 1441, "5"]) {
+      const parsed = FactoryConfig.safeParse({
+        ...config(),
+        workflow: { ...config().workflow, clarifyTimeoutMinutes: value },
+      });
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) {
+        expect(parsed.error.issues).toContainEqual(
+          expect.objectContaining({ path: ["workflow", "clarifyTimeoutMinutes"] }),
+        );
+      }
+    }
+  });
+
+  test("Rendered config and schema expose the key", () => {
+    const detection: Detection = {
+      layout: "single",
+      repos: [
+        {
+          name: "app",
+          path: ".",
+          role: "code",
+          languages: ["typescript"],
+          initialized: true,
+        },
+      ],
+      contracts: [],
+      instructions: { workspace: [], repos: {} },
+      e2e: [],
+      tasks: [],
+      notes: [],
+    };
+    const text = renderInitialConfig(detection);
+    const workflowLine = text.split("\n").find((l) => l.includes('"workflow":'));
+    expect(workflowLine).toContain('"clarifyTimeoutMinutes": 0');
+    const schema =
+      renderWorkspace(config()).find(
+        (f) => f.path === ".opencode/schemas/factory.config.schema.json",
+      )?.content ?? "";
+    expect(schema).toContain('"clarifyTimeoutMinutes"');
   });
 
   test("the rewords mode is off by default", () => {
