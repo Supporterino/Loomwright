@@ -75,15 +75,23 @@ function recordAt(run: RunDetail, index: number): QuestionRow | undefined {
   return run.questions[index];
 }
 
+/** Pending and unanswered records can still be answered from the pane. */
+function isAnswerable(record: QuestionRow | undefined): record is QuestionRow {
+  return record !== undefined && (record.status === "pending" || record.status === "unanswered");
+}
+
 /**
- * `Q` opens the pane only when the run asked something; the first unanswered record is selected.
- * `recorded` carries the answers already sent in earlier openings so their rows stay recorded.
+ * `Q` opens the pane only when the run asked something; the first pending record is selected,
+ * otherwise the first unanswered. `recorded` carries the answers already sent in earlier openings
+ * so their rows stay recorded.
  */
 export function openQuestions(
   run: RunDetail,
   recorded: ReadonlySet<string> = initialQuestions.recorded,
 ): QuestionsState | null {
   if (run.questions.length === 0) return null;
+  const pending = run.questions.findIndex((record) => record.status === "pending");
+  if (pending !== -1) return { ...initialQuestions, selected: pending, recorded };
   const index = run.questions.findIndex((record) => record.status === "unanswered");
   return { ...initialQuestions, selected: index === -1 ? 0 : index, recorded };
 }
@@ -181,7 +189,7 @@ export function questionsKeys(
       };
     }
     if (key.return) {
-      if (record === undefined || record.status !== "unanswered") return { state };
+      if (!isAnswerable(record)) return { state };
       // Already sent to `Factory.answer`; a re-opened pane must not compose a second answer.
       if (state.recorded.has(recordKey(record.step, record.question))) return { state };
       const offset =
@@ -197,7 +205,7 @@ export function questionsKeys(
     return { state: append(state, "\n") };
   }
   if (key.return) {
-    if (record === undefined || record.status !== "unanswered") return { state };
+    if (!isAnswerable(record)) return { state };
     // Already sent to `Factory.answer`; only `question.answered` changes the record now.
     if (state.recorded.has(recordKey(record.step, record.question))) return { state };
     const answer = state.text.trim();
@@ -229,7 +237,7 @@ export function recordAnswerInState(
 ): QuestionsState {
   const recorded = withRecordedAnswer(state.recorded, step, question);
   const next = run.questions.findIndex(
-    (record, index) => index > state.selected && record.status === "unanswered",
+    (record, index) => index > state.selected && isAnswerable(record),
   );
   const selected = next === -1 ? state.selected : next;
   const offset =
@@ -297,7 +305,11 @@ function recordLines(
       );
       break;
     case "pending":
-      lines.push(`  awaiting answer ${dash(glyphs)} Enter answers`);
+      lines.push(
+        state.recorded.has(recordKey(record.step, record.question))
+          ? `  ${recordedLabel(glyphs)}`
+          : `  awaiting answer ${dash(glyphs)} Enter answers`,
+      );
       break;
     default: {
       const unhandled: never = record.status;
@@ -322,10 +334,7 @@ function footerKeys(run: RunDetail, state: QuestionsState): PanelView["keys"] {
   }
   const keys: PanelView["keys"][number][] = [keyHint("j/k", "navigate")];
   const record = run.questions[state.selected];
-  if (
-    record?.status === "unanswered" &&
-    !state.recorded.has(recordKey(record.step, record.question))
-  ) {
+  if (isAnswerable(record) && !state.recorded.has(recordKey(record.step, record.question))) {
     keys.push(keyHint("Enter", "answer"));
   }
   keys.push(keyHint("Esc", "close"));

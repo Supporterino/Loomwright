@@ -470,6 +470,30 @@ function questionOpen(): ViewModel {
   return buildViewModel({ ...input, panel });
 }
 
+function questionPending(): ViewModel {
+  const run = runState();
+  resetSeq();
+  const events = [
+    event("question.raised", {
+      step: "design",
+      question: "Which endpoints should be public?",
+      status: "pending",
+    }),
+    event("question.raised", {
+      step: "design",
+      question: "Do health checks need auth?",
+      status: "unanswered",
+    }),
+  ];
+  const input = runInput(run, events, 0, 0);
+  const base = buildViewModel(input);
+  if (base.run === null) throw new Error("the pending question frame has no run");
+  const state = openQuestions(base.run);
+  if (state === null) throw new Error("the pending question frame has no questions");
+  const panel = questionsPanel({ run: base.run, state, glyphs: ASCII_GLYPHS });
+  return buildViewModel({ ...input, panel });
+}
+
 const LONG_LIST_COUNT = 60;
 
 /** 60 runs, oldest first: the list orders them newest first, so row 0 is `run-59`. */
@@ -803,6 +827,7 @@ type StateName =
   | "approve-and-run-confirm"
   | "approve-only-confirm"
   | "question-open"
+  | "question-pending"
   | "long-list-top"
   | "long-list-middle"
   | "long-list-bottom"
@@ -841,6 +866,7 @@ export const STATES: Record<StateName, (size: FrameSize) => ViewModel> = {
   "approve-and-run-confirm": approveAndRunConfirm,
   "approve-only-confirm": approveOnlyConfirm,
   "question-open": questionOpen,
+  "question-pending": questionPending,
   "long-list-top": longListFrame(0, () => 0),
   "long-list-middle": longListFrame(30, () => 20),
   "long-list-bottom": longListFrame(59, (size) => Math.max(0, LONG_LIST_COUNT - (size.rows - 2))),

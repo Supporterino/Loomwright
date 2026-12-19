@@ -289,6 +289,21 @@ describe("every run event folds into the activity facts", () => {
     for (const line of facts.activity) expect(line.text).not.toContain("\n");
   });
 
+  test("a pending question.raised folds to one readable activity line naming pending", () => {
+    const facts = collectFacts([
+      event(1, "question.raised", {
+        step: "design",
+        question: "Which\nendpoints?",
+        status: "pending",
+      }),
+    ]);
+    expect(facts.activity).toHaveLength(1);
+    expect(facts.activity[0]?.step).toBe("design");
+    expect(facts.activity[0]?.kind).toBe("question");
+    expect(facts.activity[0]?.text).toBe("Which endpoints? (pending)");
+    expect(facts.activity[0]?.text).not.toContain("\n");
+  });
+
   test("control characters are stripped: a payload's escape sequences never reach the terminal", () => {
     const facts = collectFacts([
       event(1, "progress.line", { level: "normal", text: "\u001b[2Jcleared\u0007" }),

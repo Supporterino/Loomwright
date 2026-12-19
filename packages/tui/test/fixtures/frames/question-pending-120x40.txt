@@ -1,0 +1,40 @@
++----------------------------------------------------------------------------------------------------------------------+
+| Questions - add-health                                                                                               |
+| openspec/changes/add-health/questions.md                                                                             |
+| > o design                                                                                                           |
+|   Which endpoints should be public?                                                                                  |
+|   awaiting answer - Enter answers                                                                                    |
+|   o design                                                                                                           |
+|   Do health checks need auth?                                                                                        |
+|   unanswered - Enter answers                                                                                         |
+|                                                                                                                      |
+| j/k navigate - Enter answer - Esc close                                                                              |
++----------------------------------------------------------------------------------------------------------------------+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+j/k navigate - Enter answer - Esc close

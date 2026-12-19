@@ -167,7 +167,7 @@ function askRun(
   records: readonly {
     readonly step: string;
     readonly question: string;
-    readonly status: "answered" | "skipped" | "unanswered";
+    readonly status: "pending" | "answered" | "skipped" | "unanswered";
     readonly answer?: string;
   }[],
   overrides: Record<string, unknown> = {},
@@ -473,6 +473,121 @@ describe("an answer is recorded, then confirmed", () => {
     const second = questionsKeys(run, recorded, "Enter", key({ return: true }));
     expect(second.answer).toBeUndefined();
     expect(second.state).toEqual(recorded);
+  });
+});
+
+describe("The TUI selects and renders a pending question", () => {
+  test("The TUI selects and renders a pending question: a pending first record is selected and awaits an Enter answer", () => {
+    const run = askRun([
+      { step: "design", question: "Which endpoints should be public?", status: "pending" },
+      {
+        step: "review",
+        question: "Do health checks need auth?",
+        status: "answered",
+        answer: "yes",
+      },
+    ]);
+    const state = openQuestions(run);
+    if (state === null) throw new Error("the pane did not open");
+    expect(state.selected).toBe(0);
+    const panel = questionsPanel({ run, state, glyphs: UNICODE_GLYPHS });
+    const text = panel.lines.join("\n");
+    expect(text).toContain("awaiting answer — Enter answers");
+    expect(text).not.toContain("unanswered");
+    expect(panel.keys.map((hint) => `${hint.key} ${hint.label}`)).toEqual([
+      "j/k navigate",
+      "Enter answer",
+      "Esc close",
+    ]);
+  });
+
+  test("The TUI selects and renders a pending question: a pending record is selected before an earlier unanswered record", () => {
+    const run = askRun([
+      { step: "intake", question: "Which repo?", status: "unanswered" },
+      { step: "design", question: "Which endpoints should be public?", status: "pending" },
+    ]);
+    const state = openQuestions(run);
+    if (state === null) throw new Error("the pane did not open");
+    expect(state.selected).toBe(1);
+    const text = panelText(run, state);
+    expect(text).toContain("awaiting answer — Enter answers");
+    expect(text).toContain("Which endpoints should be public?");
+  });
+});
+
+describe("A direct answer settles a pending record", () => {
+  test("A direct answer settles a pending record: Enter opens the composer and sends the pending answer", async () => {
+    const question = "Which endpoints should be public?";
+    const run = askRun([{ step: "design", question, status: "pending" }]);
+    const opened = openQuestions(run);
+    if (opened === null) throw new Error("the pane did not open");
+    const composing = questionsKeys(run, opened, "Enter", key({ return: true })).state;
+    expect(composing.focus).toBe("composer");
+    const typed = typeText(run, composing, "public /health");
+    const outcome = questionsKeys(run, typed, "Enter", key({ return: true }));
+    expect(outcome.answer).toEqual({
+      answer: "public /health",
+      question,
+      rawQuestion: question,
+    });
+
+    const fake = fakeFactory();
+    if (outcome.answer === undefined) throw new Error("the typed answer did not emit");
+    await recordAnswer(fake.factory, run.id, outcome.answer.answer, outcome.answer.rawQuestion);
+    expect(fake.answers).toEqual([{ id: RUN, answer: "public /health", question }]);
+
+    const recorded = recordAnswerInState(run, outcome.state, "design", question);
+    const recordedPanel = questionsPanel({ run, state: recorded, glyphs: UNICODE_GLYPHS });
+    expect(recordedPanel.lines.join("\n")).toContain(answerRecorded);
+    expect(recordedPanel.keys.map((hint) => hint.key)).toEqual(["j/k", "Esc"]);
+
+    const answeredRun = askRun([
+      { step: "design", question, status: "answered", answer: "public /health" },
+    ]);
+    const settled = openQuestions(answeredRun);
+    if (settled === null) throw new Error("the pane did not reopen");
+    const settledPanel = questionsPanel({
+      run: answeredRun,
+      state: settled,
+      glyphs: UNICODE_GLYPHS,
+    });
+    expect(settledPanel.lines.join("\n")).toContain("answered — public /health");
+    expect(settledPanel.lines.join("\n")).not.toContain("awaiting answer");
+    expect(settledPanel.keys.map((hint) => hint.key)).toEqual(["j/k", "Esc"]);
+  });
+
+  test("A direct answer settles a pending record: a recorded pending row does not emit a second answer", () => {
+    const question = "Which endpoints should be public?";
+    const run = askRun([
+      { step: "design", question, status: "pending" },
+      { step: "design", question: "Second?", status: "unanswered" },
+    ]);
+    const opened = openQuestions(run);
+    if (opened === null) throw new Error("the pane did not open");
+    const state: QuestionsState = {
+      ...opened,
+      recorded: new Set([recordKey("design", question)]),
+    };
+    const panel = questionsPanel({ run, state, glyphs: UNICODE_GLYPHS });
+    expect(panel.lines.join("\n")).toContain(answerRecorded);
+    expect(panel.keys.map((hint) => hint.key)).toEqual(["j/k", "Esc"]);
+
+    const enter = questionsKeys(run, state, "Enter", key({ return: true }));
+    expect(enter.answer).toBeUndefined();
+    expect(enter.state).toEqual(state);
+    expect(enter.state.focus).toBe("record");
+  });
+
+  test("A direct answer settles a pending record: recording advances to the next answerable record", () => {
+    const run = askRun([
+      { step: "design", question: "First?", status: "pending" },
+      { step: "review", question: "Second?", status: "pending" },
+    ]);
+    const opened = openQuestions(run);
+    if (opened === null) throw new Error("the pane did not open");
+    const recorded = recordAnswerInState(run, opened, "design", "First?");
+    expect(recorded.selected).toBe(1);
+    expect(recorded.focus).toBe("record");
   });
 });
 

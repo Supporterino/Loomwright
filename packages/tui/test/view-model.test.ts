@@ -559,6 +559,96 @@ describe("buildViewModel", () => {
     expect(questions[0]?.status).toBe("unanswered");
   });
 
+  test("a pending snapshot row from question.raised renders as awaiting answer", () => {
+    const run = runState();
+    resetSeq();
+    const events = [
+      event("question.raised", {
+        step: "design",
+        question: "Which endpoints should be public?",
+        status: "pending",
+      }),
+    ];
+    const questions = buildViewModel(runInput(run, events)).run?.questions ?? [];
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.status).toBe("pending");
+    expect(questions[0]?.step).toBe("design");
+    expect(questions[0]?.question).toBe("Which endpoints should be public?");
+    expect(questions[0]?.answer).toBeUndefined();
+    expect(questions[0]?.questionsFile).toBe("openspec/changes/add-health/questions.md");
+  });
+
+  test("a pending run-state record with no log still renders", () => {
+    const run = runState({
+      clarifications: [
+        { step: "design", question: "Which endpoints?", status: "pending", at: ISO },
+      ],
+    });
+    const questions = buildViewModel(runInput(run)).run?.questions ?? [];
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.status).toBe("pending");
+  });
+
+  test("question.answered flips a pending snapshot row to answered without duplicating it", () => {
+    const run = runState();
+    resetSeq();
+    const events = [
+      event("question.raised", {
+        step: "design",
+        question: "Which endpoints?",
+        status: "pending",
+      }),
+      event("question.answered", {
+        step: "design",
+        question: "Which endpoints?",
+        status: "answered",
+        answer: "/health",
+      }),
+    ];
+    const questions = buildViewModel(runInput(run, events)).run?.questions ?? [];
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.status).toBe("answered");
+    expect(questions[0]?.answer).toBe("/health");
+  });
+
+  test("a pending record present in both snapshot and run state is not duplicated", () => {
+    const run = runState({
+      clarifications: [
+        { step: "design", question: "Which endpoints?", status: "pending", at: ISO },
+      ],
+    });
+    resetSeq();
+    const events = [
+      event("question.raised", {
+        step: "design",
+        question: "Which endpoints?",
+        status: "pending",
+      }),
+    ];
+    const questions = buildViewModel(runInput(run, events)).run?.questions ?? [];
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.status).toBe("pending");
+  });
+
+  test("a pending run-state record beats a stale unanswered snapshot row", () => {
+    const run = runState({
+      clarifications: [
+        { step: "design", question: "Which endpoints?", status: "pending", at: ISO },
+      ],
+    });
+    resetSeq();
+    const events = [
+      event("question.raised", {
+        step: "design",
+        question: "Which endpoints?",
+        status: "unanswered",
+      }),
+    ];
+    const questions = buildViewModel(runInput(run, events)).run?.questions ?? [];
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.status).toBe("pending");
+  });
+
   test("approval: pending gives hash and change dir, granted adds commit and approver", () => {
     const run = runState({ phase: "awaiting-approval" });
     resetSeq();
