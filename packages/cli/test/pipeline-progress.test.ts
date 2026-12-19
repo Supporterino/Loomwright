@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadConfig } from "@loomwright/core/config/load";
+import { MemorySink } from "@loomwright/core/events/memory";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { Pipeline } from "@loomwright/core/pipeline/context";
+import { design, intake } from "@loomwright/core/pipeline/design";
 import { loadRun, newRun, saveRun } from "@loomwright/core/state/run";
 import { factoryScript } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
@@ -116,6 +120,112 @@ describe("pipeline: single repo", () => {
     const gate = await cli(fx.root, "gate", ID, "--repo", "app");
     expect(gate.out).not.toContain("exit 7");
     expect(gate.code).toBe(ExitCode.Ok);
+  });
+});
+
+describe("clarify waits", () => {
+  let fx: Fixture;
+  beforeEach(async () => {
+    fx = await createInitialisedSingleRepoFixture(["init"]);
+  });
+  afterEach(() => fx.cleanup());
+
+  test("A long clarify wait prints a waiting heartbeat", async () => {
+    let clock = 0;
+    const lines: string[] = [];
+    let p: Pipeline | undefined;
+    const question = "Which storage backend?";
+    const ask = async (): Promise<string> => {
+      const pipeline = p;
+      if (pipeline === undefined) throw new Error("pipeline missing");
+      clock += 2 * 3_600_000 + 51 * 60_000;
+      pipeline.progress.tick();
+      return "Postgres";
+    };
+    const base = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: SINGLE_TASKS,
+    });
+    const runtime = new ScriptedRuntime(async (call) => {
+      const step = await base(call);
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change"))
+        return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [question] } };
+      return step;
+    });
+    p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+      runtime,
+      out: (line) => lines.push(line),
+      signal: new AbortController().signal,
+      ask,
+      heartbeatMs: 0,
+      now: () => clock,
+    });
+    expect(await intake(p, "Add math helpers")).toBe(ID);
+    expect((await design(p, ID)).ok).toBe(true);
+    p.progress.stop();
+
+    const waitingLine = lines.find((line) =>
+      line.includes("waiting for your answer (design, 1 question)"),
+    );
+    expect(waitingLine).toBeDefined();
+    expect(waitingLine).toContain("2h51m");
+    expect(waitingLine).toContain(question);
+    expect(waitingLine).not.toContain("running");
+  });
+
+  test("`agent.finished` excludes the wait and elapsed resumes from work time", async () => {
+    let clock = 0;
+    const sink = new MemorySink();
+    const question = "Which storage backend?";
+    let p: Pipeline | undefined;
+    const base = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: SINGLE_TASKS,
+    });
+    const runtime = new ScriptedRuntime(async (call) => {
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change")) {
+        clock += 2 * 60_000;
+        const step = await base(call);
+        return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [question] } };
+      }
+      if (
+        call.agent === "architect" &&
+        call.prompt.includes("The user answered the open questions")
+      ) {
+        const pipeline = p;
+        if (pipeline === undefined) throw new Error("pipeline missing");
+        pipeline.progress.tick();
+        clock += 60_000;
+        return base(call);
+      }
+      return base(call);
+    });
+    const ask = async (): Promise<string> => {
+      clock += 10 * 60_000;
+      return "Postgres";
+    };
+    p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+      runtime,
+      out: () => {},
+      signal: new AbortController().signal,
+      events: { sink },
+      ask,
+      heartbeatMs: 0,
+      now: () => clock,
+    });
+    expect(await intake(p, "Add math helpers")).toBe(ID);
+    await design(p, ID);
+    p.progress.stop();
+
+    const finished = sink.ofType("agent.finished").find((event) => event.data.step === "design");
+    expect(finished?.data.durationMs).toBe(3 * 60_000);
+    expect(sink.ofType("heartbeat").some((event) => event.data.text.includes("design 2m00s"))).toBe(
+      true,
+    );
   });
 });
 

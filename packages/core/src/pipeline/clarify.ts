@@ -71,6 +71,14 @@ export function recordUnanswered(
   return questions.map((question) => ({ step, question, status: "unanswered", at }));
 }
 
+export function recordPending(
+  step: string,
+  questions: readonly string[],
+  at = new Date().toISOString(),
+): Clarification[] {
+  return questions.map((question) => ({ step, question, status: "pending", at }));
+}
+
 type PromptResult =
   | { readonly kind: "answer"; readonly text: string }
   | { readonly kind: "stopped" };
@@ -92,6 +100,8 @@ export async function askQuestions(input: {
   /** Answers from outside the terminal prompt (e.g. the inbox). */
   readonly externalAnswers?: ExternalAnswerSource;
   readonly now?: () => string;
+  /** Called when a question becomes the active prompt (questions settled externally are skipped). */
+  readonly onQuestion?: (question: string) => void;
 }): Promise<Clarification[]> {
   const at = input.now ?? (() => new Date().toISOString());
   const out: Clarification[] = [];
@@ -130,6 +140,7 @@ export async function askQuestions(input: {
         settle(question, known);
         continue;
       }
+      input.onQuestion?.(question);
       const controller = new AbortController();
       const onCallerAbort = (): void => controller.abort();
       if (input.signal !== undefined) {

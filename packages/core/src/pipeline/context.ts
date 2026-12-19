@@ -226,6 +226,8 @@ export class Pipeline {
 
   async #call(call: AgentCall, signal: AbortSignal): Promise<AgentResult> {
     const started = this.progress.now();
+    const elapsed = (): number =>
+      Math.max(0, this.progress.now() - started - this.progress.waitElapsed(call.step));
     const first = modelFor(this.config, call.modelRole, {
       ...(call.context.repo === undefined ? {} : { repo: call.context.repo }),
       agent: call.agent,
@@ -253,12 +255,13 @@ export class Pipeline {
         lastError instanceof Error
           ? lastError
           : new Error(`could not open a session for ${call.agent}`);
+      const durationMs = elapsed();
       if (this.bound)
         this.#events.emit("agent.finished", {
           step: call.step,
           role: call.role,
           outcome: "failed",
-          durationMs: this.progress.now() - started,
+          durationMs,
           usage: ZERO_USAGE,
           sessionId: "",
           problem: err.message,
@@ -267,7 +270,7 @@ export class Pipeline {
         this.progress.agentFinished({
           step: call.step,
           outcome: "failed",
-          durationMs: this.progress.now() - started,
+          durationMs,
           usage: ZERO_USAGE,
           problem: err.message,
         });
@@ -295,12 +298,13 @@ export class Pipeline {
       usage: Usage,
       problem?: string,
     ) => {
+      const durationMs = elapsed();
       if (this.bound)
         this.#events.emit("agent.finished", {
           step: call.step,
           role: call.role,
           outcome,
-          durationMs: this.progress.now() - started,
+          durationMs,
           usage,
           sessionId,
           ...(problem === undefined ? {} : { problem }),
@@ -309,7 +313,7 @@ export class Pipeline {
         this.progress.agentFinished({
           step: call.step,
           outcome,
-          durationMs: this.progress.now() - started,
+          durationMs,
           usage,
           ...(problem === undefined ? {} : { problem }),
         });

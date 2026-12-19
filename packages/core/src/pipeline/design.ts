@@ -15,6 +15,7 @@ import { recordUsage } from "../usage/usage.ts";
 import {
   type Ask,
   askQuestions,
+  recordPending,
   recordUnanswered,
   specDirFor,
   unansweredQuestions,
@@ -42,6 +43,40 @@ function asker(p: Pipeline): Ask | undefined {
 }
 
 const questionsLabel = (count: number): string => `${count} question${count === 1 ? "" : "s"}`;
+
+/** Asks the questions while marking the session as waiting for the heartbeat. */
+async function askWithWait(
+  p: Pipeline,
+  input: {
+    readonly ask: Ask;
+    readonly step: string;
+    readonly sessionStep: string;
+    readonly label: string;
+    readonly questions: readonly string[];
+  },
+): Promise<Clarification[]> {
+  const first = input.questions[0];
+  if (first === undefined) return [];
+  const waiting = (question: string): void =>
+    p.progress.waitingStarted({
+      step: input.sessionStep,
+      label: input.label,
+      questionCount: input.questions.length,
+      question,
+    });
+  waiting(first);
+  try {
+    return await askQuestions({
+      ask: input.ask,
+      step: input.step,
+      questions: input.questions,
+      signal: p.deps.signal,
+      onQuestion: waiting,
+    });
+  } finally {
+    p.progress.waitingEnded(input.sessionStep);
+  }
+}
 
 /** Emits one clarification as its event; intake replays its records once the stream is bound. */
 function emitQuestion(p: Pipeline, record: Clarification): void {
@@ -125,11 +160,12 @@ export async function intake(p: Pipeline, request: string): Promise<string> {
         return undefined;
       }
       p.out(`▶ clarify: ${questionsLabel(questions.length)} from intake`);
-      const records = await askQuestions({
+      const records = await askWithWait(p, {
         ask,
         step: "intake",
+        sessionStep: "intake",
+        label: "intake",
         questions,
-        signal: p.deps.signal,
       });
       asked.push(...records);
       if (!records.some((record) => record.status !== "unanswered")) return undefined;
@@ -246,6 +282,7 @@ export async function design(p: Pipeline, id: string): Promise<{ ok: boolean; is
     writeClarifications({ root: p.root, id, specDir: dir, records: run.clarifications });
   }
   const names = p.codeRepos().map((r) => r.name);
+  const sessionStep = adopting ? "adopt" : "design";
   const result = await p.call({
     changeId: id,
     agent: "architect",
@@ -253,7 +290,7 @@ export async function design(p: Pipeline, id: string): Promise<{ ok: boolean; is
     modelRole: "architect",
     context: { directory: dir, workspace: dir },
     title: adopting ? `adopt ${id}` : `design ${id}`,
-    step: adopting ? "adopt" : "design",
+    step: sessionStep,
     prompt: adopting
       ? adoptPrompt({
           id,
@@ -285,11 +322,23 @@ export async function design(p: Pipeline, id: string): Promise<{ ok: boolean; is
         records = recordUnanswered("design", questions);
       } else {
         p.out(`▶ clarify: ${questionsLabel(questions.length)} from design`);
-        records = await askQuestions({
+        const pending = recordPending("design", questions);
+        const pendingRun = await p.update(id, (d) => {
+          d.clarifications = upsertClarifications(d.clarifications, pending);
+        });
+        for (const record of pending) emitQuestion(p, record);
+        writeClarifications({
+          root: p.root,
+          id,
+          specDir: dir,
+          records: pendingRun.clarifications,
+        });
+        records = await askWithWait(p, {
           ask,
           step: "design",
+          sessionStep,
+          label: "design",
           questions,
-          signal: p.deps.signal,
         });
       }
       const updated = await p.update(id, (d) => {

@@ -59,6 +59,34 @@ const TASKS: ScriptedTask[] = [
 const script = () =>
   factoryScript({ changeId: ID, summary: "Math helpers", repos: ["app"], tasks: TASKS });
 
+const runtimeAsking = (question: string): ScriptedRuntime => {
+  const base = script();
+  return new ScriptedRuntime(async (call) => {
+    const step = await base(call);
+    if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change"))
+      return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [question] } };
+    return step;
+  });
+};
+
+const blockingAsk = () => {
+  let resolveAsk: (answer: string) => void = () => {};
+  let resolveAsked: () => void = () => {};
+  const asked = new Promise<void>((resolve) => {
+    resolveAsked = resolve;
+  });
+  return {
+    ask: (): Promise<string> => {
+      resolveAsked();
+      return new Promise<string>((resolve) => {
+        resolveAsk = resolve;
+      });
+    },
+    asked,
+    answer: (text: string): void => resolveAsk(text),
+  };
+};
+
 const collect = () => {
   const lines: string[] = [];
   return { lines, out: (line: string) => lines.push(line) };
@@ -237,6 +265,170 @@ describe("intake clarifications", () => {
       ]);
       const uptoSeq = sink.events.at(-1)?.seq ?? 0;
       expect(compareSnapshots(sink.events, [{ name: "after intake", run, uptoSeq }])).toEqual([]);
+    } finally {
+      fx.cleanup();
+    }
+  });
+});
+
+describe("intake clarify waits", () => {
+  test("Intake clarify waits before the run exists", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const question = "Which repos?";
+      const runtime = new ScriptedRuntime(async (call) =>
+        call.agent === "orchestrator"
+          ? {
+              handoff: {
+                task: "intake",
+                decisions: [`change-id: ${ID}`, "summary: Math helpers", "repos: app"],
+                openQuestions: [question],
+              },
+            }
+          : { handoff: {} },
+      );
+      const sink = new MemorySink();
+      const lines: string[] = [];
+      let p: Pipeline | undefined;
+      let duringWait: { runExists: boolean; events: number; beat: string | undefined } | undefined;
+      const ask = async (): Promise<string> => {
+        const pipeline = p;
+        if (pipeline === undefined) throw new Error("pipeline missing");
+        const runExists = loadRun(fx.root, ID) !== undefined;
+        const events = sink.events.length;
+        pipeline.progress.tick();
+        duringWait = { runExists, events, beat: lines.at(-1) };
+        return "app";
+      };
+      p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime,
+        out: (line) => lines.push(line),
+        signal: new AbortController().signal,
+        events: { sink },
+        ask,
+        heartbeatMs: 0,
+      });
+      const id = await intake(p, "Add math helpers");
+      p.progress.stop();
+
+      expect(id).toBe(ID);
+      expect(duringWait?.runExists).toBe(false);
+      expect(duringWait?.events).toBe(0);
+      expect(duringWait?.beat).toContain("waiting for your answer (intake, 1 question)");
+      expect(duringWait?.beat).toContain(question);
+      expect(duringWait?.beat).not.toContain("running");
+
+      const run = loadRun(fx.root, id);
+      expect(run?.clarifications).toEqual([
+        { step: "intake", question, status: "answered", answer: "app", at: expect.any(String) },
+      ]);
+      expect(sink.ofType("question.raised").map((event) => event.data)).toEqual([
+        { step: "intake", question, status: "answered", answer: "app" },
+      ]);
+      expect(sink.ofType("question.raised").some((event) => event.data.status === "pending")).toBe(
+        false,
+      );
+    } finally {
+      fx.cleanup();
+    }
+  });
+});
+
+describe("design clarify wait lifecycle", () => {
+  test("Pending is recorded and announced before asking; Settling replaces the pending record", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const question = "Which storage backend?";
+      const sink = new MemorySink();
+      const blocker = blockingAsk();
+      const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime: runtimeAsking(question),
+        out: () => {},
+        signal: new AbortController().signal,
+        events: { sink },
+        ask: blocker.ask,
+        heartbeatMs: 0,
+      });
+      expect(await intake(p, "Add math helpers")).toBe(ID);
+      const designing = design(p, ID);
+      await blocker.asked;
+
+      expect(loadRun(fx.root, ID)?.clarifications).toEqual([
+        { step: "design", question, status: "pending", at: expect.any(String) },
+      ]);
+      const questionsFile = join(fx.root, `openspec/changes/${ID}/questions.md`);
+      const localFile = join(fx.root, `.factory/clarifications/${ID}.md`);
+      expect(readFileSync(questionsFile, "utf8")).toContain("_(awaiting answer)_");
+      expect(readFileSync(localFile, "utf8")).toContain("_(awaiting answer)_");
+      expect(sink.ofType("question.raised").map((event) => event.data)).toEqual([
+        { step: "design", question, status: "pending" },
+      ]);
+
+      blocker.answer("Postgres");
+      await designing;
+      p.progress.stop();
+
+      const run = loadRun(fx.root, ID);
+      expect(run?.clarifications).toEqual([
+        {
+          step: "design",
+          question,
+          status: "answered",
+          answer: "Postgres",
+          at: expect.any(String),
+        },
+      ]);
+      expect(run?.clarifications.some((record) => record.status === "pending")).toBe(false);
+      expect(sink.ofType("question.raised").map((event) => event.data)).toEqual([
+        { step: "design", question, status: "pending" },
+        { step: "design", question, status: "answered", answer: "Postgres" },
+      ]);
+      expect(readFileSync(questionsFile, "utf8")).toContain("**Answer:** Postgres");
+      expect(readFileSync(questionsFile, "utf8")).not.toContain("_(awaiting answer)_");
+      expect(readFileSync(localFile, "utf8")).not.toContain("_(awaiting answer)_");
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  test("Parity holds while pending", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const question = "Which storage backend?";
+      const sink = new MemorySink();
+      const blocker = blockingAsk();
+      const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime: runtimeAsking(question),
+        out: () => {},
+        signal: new AbortController().signal,
+        events: { sink },
+        ask: blocker.ask,
+        heartbeatMs: 0,
+      });
+      expect(await intake(p, "Add math helpers")).toBe(ID);
+      const designing = design(p, ID);
+      await blocker.asked;
+
+      const pendingRun = loadRun(fx.root, ID);
+      if (pendingRun === undefined) throw new Error("the pending run state is missing");
+      const pendingSeq = sink.events.at(-1)?.seq ?? 0;
+      expect(pendingRun.clarifications).toEqual([
+        { step: "design", question, status: "pending", at: expect.any(String) },
+      ]);
+
+      blocker.answer("Postgres");
+      await designing;
+      p.progress.stop();
+
+      const settledRun = loadRun(fx.root, ID);
+      if (settledRun === undefined) throw new Error("the settled run state is missing");
+      const settledSeq = sink.events.at(-1)?.seq ?? 0;
+      expect(
+        compareSnapshots(sink.events, [
+          { name: "while pending", run: pendingRun, uptoSeq: pendingSeq },
+          { name: "after settling", run: settledRun, uptoSeq: settledSeq },
+        ]),
+      ).toEqual([]);
     } finally {
       fx.cleanup();
     }

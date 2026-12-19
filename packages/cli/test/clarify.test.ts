@@ -9,6 +9,7 @@ import {
   askQuestions,
   mergeQuestionsBlock,
   normalizePendingClarifications,
+  recordPending,
   renderQuestions,
   unansweredQuestions,
   upsertClarifications,
@@ -138,6 +139,26 @@ describe("clarification records", () => {
       ["Q2", "skipped", undefined],
     ]);
     expect(merged.some((r) => r.status === "pending")).toBe(false);
+  });
+
+  test("Pending is recorded and announced before asking: recordPending marks every question pending", () => {
+    expect(recordPending("design", ["Q1", "Q2"], "t")).toEqual([
+      { step: "design", question: "Q1", status: "pending", at: "t" },
+      { step: "design", question: "Q2", status: "pending", at: "t" },
+    ]);
+  });
+
+  test("askQuestions reports each question that becomes the active prompt", async () => {
+    const seen: string[] = [];
+    await askQuestions({
+      ask: async (question) => `answer ${question}`,
+      step: "design",
+      questions: ["Q1", "Q2", "Q3"],
+      now: () => "t",
+      onQuestion: (question) => seen.push(question),
+      externalAnswers: { existing: (question) => (question === "Q2" ? "known" : undefined) },
+    });
+    expect(seen).toEqual(["Q1", "Q3"]);
   });
 
   test("Resume normalizes a stale pending record", () => {
