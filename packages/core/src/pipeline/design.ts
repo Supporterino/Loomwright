@@ -12,6 +12,7 @@ import { readActive } from "../state/active.ts";
 import { factoryDir } from "../state/files.ts";
 import { type Clarification, loadRun, newRun, saveRun } from "../state/run.ts";
 import { recordUsage } from "../usage/usage.ts";
+import { inboxAnswerSource } from "./answer.ts";
 import {
   type Ask,
   askQuestions,
@@ -53,6 +54,8 @@ async function askWithWait(
     readonly sessionStep: string;
     readonly label: string;
     readonly questions: readonly string[];
+    /** The run owning `answer` commands in the inbox; absent during intake (no run yet). */
+    readonly runId?: string;
   },
 ): Promise<Clarification[]> {
   const first = input.questions[0];
@@ -72,6 +75,16 @@ async function askWithWait(
       questions: input.questions,
       signal: p.deps.signal,
       onQuestion: waiting,
+      ...(input.runId === undefined
+        ? {}
+        : {
+            externalAnswers: inboxAnswerSource({
+              target: p,
+              id: input.runId,
+              step: input.step,
+              questions: input.questions,
+            }),
+          }),
     });
   } finally {
     p.progress.waitingEnded(input.sessionStep);
@@ -339,6 +352,7 @@ export async function design(p: Pipeline, id: string): Promise<{ ok: boolean; is
           sessionStep,
           label: "design",
           questions,
+          runId: id,
         });
       }
       const updated = await p.update(id, (d) => {

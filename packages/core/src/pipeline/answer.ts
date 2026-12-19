@@ -1,11 +1,15 @@
+import { readCommands, removeCommand, reportCommandProblem } from "../events/inbox.ts";
+import type { EventType } from "../events/protocol.ts";
 import {
   type Clarification,
   now as defaultNow,
+  loadRun,
   type RunState,
   saveRun,
   withRunLock,
 } from "../state/run.ts";
-import { specDirFor, writeClarifications } from "./clarify.ts";
+import { type ExternalAnswerSource, specDirFor, writeClarifications } from "./clarify.ts";
+import type { Pipeline } from "./context.ts";
 
 export type AnswerResult = "applied" | "unchanged" | "deferred" | "missing-run";
 
@@ -87,4 +91,164 @@ export async function applyAnswerCommand(
     return { result: "applied", record: answered };
   });
   return locked.result;
+}
+
+export type InboxAnswerResult = AnswerResult | "error";
+
+export interface InboxAnswerTarget {
+  readonly root: string;
+  emit(type: EventType, data: unknown): void;
+}
+
+/**
+ * Applies one inbox `answer` file through the shared transition: emits `question.answered`,
+ * reports failures and removes the file once applied or unchanged. Both `consumeCommands` and
+ * the live clarify wait use this path.
+ */
+export async function applyInboxAnswer(
+  target: InboxAnswerTarget,
+  id: string,
+  file: string,
+  command: { readonly answer: string; readonly question?: string },
+  options?: AnswerOptions,
+): Promise<InboxAnswerResult> {
+  try {
+    const result = await applyAnswerCommand(target.root, id, command, {
+      ...(options?.whenLocked === undefined ? {} : { whenLocked: options.whenLocked }),
+      ...(options?.now === undefined ? {} : { now: options.now }),
+      onApplied: (record) => {
+        target.emit("question.answered", {
+          step: record.step,
+          question: record.question,
+          status: "answered",
+          answer: record.answer ?? command.answer,
+        });
+        options?.onApplied?.(record);
+      },
+    });
+    switch (result) {
+      case "missing-run":
+        reportCommandProblem(target, `${file}: no run state for ${id}`);
+        return result;
+      case "deferred":
+        return result;
+      case "applied":
+      case "unchanged":
+        removeCommand(file);
+        return result;
+      default: {
+        const unhandled: never = result;
+        throw new Error(`unhandled answer result: ${String(unhandled)}`);
+      }
+    }
+  } catch (err: unknown) {
+    reportCommandProblem(target, `${file}: ${err instanceof Error ? err.message : String(err)}`);
+    return "error";
+  }
+}
+
+const INBOX_POLL_MS = 25;
+
+/**
+ * Polls `.factory/commands/<id>/` while a clarify round waits. Only answers naming a pending
+ * question of this round are applied; every other command or file is left for `consumeCommands`.
+ */
+export function inboxAnswerSource(input: {
+  readonly target: Pick<Pipeline, "root" | "emit">;
+  readonly id: string;
+  readonly step: string;
+  readonly questions: readonly string[];
+  readonly pollMs?: number;
+}): ExternalAnswerSource {
+  const { target, id, step } = input;
+  const round = new Set(input.questions);
+  const pollMs = input.pollMs ?? INBOX_POLL_MS;
+  return {
+    existing: (question) => {
+      const run = loadRun(target.root, id);
+      const record = run?.clarifications.find(
+        (entry) =>
+          entry.step === step && entry.question === question && entry.status === "answered",
+      );
+      return record?.answer;
+    },
+    subscribe: (onAnswer) => {
+      let stopped = false;
+      let polling = false;
+      const notified = new Set<string>();
+      const notify = (question: string, answer: string): void => {
+        if (notified.has(question)) return;
+        notified.add(question);
+        onAnswer(question, answer);
+      };
+      // An answer applied to run state without the inbox (a direct `Factory.answer` path) still
+      // closes the prompt.
+      const notifyFromRunState = (): void => {
+        const run = loadRun(target.root, id);
+        for (const question of input.questions) {
+          if (notified.has(question)) continue;
+          const record = run?.clarifications.find(
+            (entry) =>
+              entry.step === step && entry.question === question && entry.status === "answered",
+          );
+          if (record?.answer !== undefined) notify(question, record.answer);
+        }
+      };
+      const poll = async (): Promise<void> => {
+        if (polling || stopped) return;
+        polling = true;
+        try {
+          notifyFromRunState();
+          for (const entry of readCommands(target.root, id)) {
+            if (stopped) return;
+            const command = entry.command;
+            if (entry.error !== undefined || command === undefined) continue;
+            if (command.command !== "answer" || command.runId !== id) continue;
+            const question = command.question;
+            if (question === undefined || !round.has(question)) continue;
+            const result = await applyInboxAnswer(
+              target,
+              id,
+              entry.file,
+              { answer: command.answer, question },
+              {
+                whenLocked: (run) =>
+                  run.clarifications.some(
+                    (record) =>
+                      record.step === step &&
+                      record.question === question &&
+                      record.status === "pending",
+                  ),
+              },
+            );
+            if (result === "applied" || result === "unchanged") {
+              const stored = loadRun(target.root, id)?.clarifications.find(
+                (record) => record.step === step && record.question === question,
+              );
+              notify(question, stored?.answer ?? command.answer);
+            }
+          }
+          notifyFromRunState();
+        } finally {
+          polling = false;
+        }
+      };
+      const tick = (): void => {
+        poll().catch((err: unknown) => {
+          reportCommandProblem(
+            target,
+            `.factory/commands/${id}/: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+      };
+      const timer = setInterval(() => {
+        if (!stopped) tick();
+      }, pollMs);
+      tick();
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+      };
+    },
+  };
 }

@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeCommand } from "@loomwright/core/events/inbox";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import type { Handoff } from "@loomwright/core/handoff/schema";
+import { inboxAnswerSource } from "@loomwright/core/pipeline/answer";
 import {
   askQuestions,
   mergeQuestionsBlock,
@@ -16,7 +18,7 @@ import {
   writeClarifications,
 } from "@loomwright/core/pipeline/clarify";
 import { clarifyPrompt } from "@loomwright/core/pipeline/prompts";
-import type { Clarification } from "@loomwright/core/state/run";
+import { type Clarification, loadRun, newRun, saveRun } from "@loomwright/core/state/run";
 import { askText, runCli } from "../src/main.ts";
 
 const mainPath = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -307,6 +309,216 @@ describe("clarification records", () => {
       ["Q1", "skipped", undefined],
       ["Q2", "answered", "not asked"],
     ]);
+  });
+});
+
+describe("inbox answers while a clarify prompt waits", () => {
+  const id = "add-search";
+  const roots: string[] = [];
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  const waitFor = async (label: string, check: () => boolean): Promise<void> => {
+    const deadline = Date.now() + 3000;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
+      await Bun.sleep(5);
+    }
+  };
+
+  const seed = (questions: readonly string[]) => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-inbox-"));
+    roots.push(root);
+    const run = newRun(id, "Add search", "design");
+    run.clarifications = recordPending("design", questions, "t");
+    mkdirSync(join(root, "openspec", "changes", id), { recursive: true });
+    saveRun(root, run);
+    const events: { readonly type: string; readonly data: unknown }[] = [];
+    const target = {
+      root,
+      emit: (type: string, data: unknown): void => {
+        events.push({ type, data });
+      },
+    };
+    return { root, events, target };
+  };
+
+  test("A TUI answer resolves the waiting prompt", async () => {
+    const question = "Which storage backend?";
+    const { root, events, target } = seed([question]);
+    let promptSignal: AbortSignal | undefined;
+    const asked: string[] = [];
+    const answers = askQuestions({
+      ask: (q, _initial, signal) => {
+        asked.push(q);
+        promptSignal = signal;
+        return new Promise<string>(() => {});
+      },
+      step: "design",
+      questions: [question],
+      now: () => "t",
+      externalAnswers: inboxAnswerSource({
+        target,
+        id,
+        step: "design",
+        questions: [question],
+        pollMs: 5,
+      }),
+    });
+    await waitFor("the prompt to start", () => asked.includes(question));
+    const file = writeCommand(root, {
+      command: "answer",
+      runId: id,
+      question,
+      answer: "Postgres",
+    });
+    expect(existsSync(file)).toBe(true);
+
+    const records = await answers;
+
+    expect(promptSignal?.aborted).toBe(true);
+    expect(asked).toEqual([question]);
+    expect(records).toEqual([
+      { step: "design", question, status: "answered", answer: "Postgres", at: "t" },
+    ]);
+    expect(events).toEqual([
+      {
+        type: "question.answered",
+        data: { step: "design", question, status: "answered", answer: "Postgres" },
+      },
+    ]);
+    expect(loadRun(root, id)?.clarifications).toMatchObject([
+      { step: "design", question, status: "answered", answer: "Postgres" },
+    ]);
+    expect(existsSync(file)).toBe(false);
+    expect(readFileSync(join(root, ".factory", "clarifications", `${id}.md`), "utf8")).toContain(
+      "**Answer:** Postgres",
+    );
+    expect(readFileSync(join(root, "openspec", "changes", id, "questions.md"), "utf8")).toContain(
+      "**Answer:** Postgres",
+    );
+  });
+
+  test("A later pending question can be answered first", async () => {
+    const first = "Which storage backend?";
+    const second = "Which migration tool?";
+    const { root, events, target } = seed([first, second]);
+    let promptSignal: AbortSignal | undefined;
+    const asked: string[] = [];
+    const answers = askQuestions({
+      ask: (q, _initial, signal) => {
+        asked.push(q);
+        promptSignal = signal;
+        return new Promise<string>(() => {});
+      },
+      step: "design",
+      questions: [first, second],
+      now: () => "t",
+      externalAnswers: inboxAnswerSource({
+        target,
+        id,
+        step: "design",
+        questions: [first, second],
+        pollMs: 5,
+      }),
+    });
+    await waitFor("the first prompt", () => asked.includes(first));
+    const secondFile = writeCommand(root, {
+      command: "answer",
+      runId: id,
+      question: second,
+      answer: "Prisma",
+    });
+
+    await waitFor("the second answer to apply", () => events.length === 1);
+    expect(loadRun(root, id)?.clarifications.find((r) => r.question === second)).toMatchObject({
+      status: "answered",
+      answer: "Prisma",
+    });
+    expect(asked).toEqual([first]);
+    expect(promptSignal?.aborted).toBe(false);
+    expect(existsSync(secondFile)).toBe(false);
+
+    const firstFile = writeCommand(root, {
+      command: "answer",
+      runId: id,
+      question: first,
+      answer: "Postgres",
+    });
+    const records = await answers;
+
+    expect(asked).toEqual([first]);
+    expect(promptSignal?.aborted).toBe(true);
+    expect(existsSync(firstFile)).toBe(false);
+    expect(events.map((event) => event.data)).toEqual([
+      { step: "design", question: second, status: "answered", answer: "Prisma" },
+      { step: "design", question: first, status: "answered", answer: "Postgres" },
+    ]);
+    expect(records).toEqual([
+      { step: "design", question: first, status: "answered", answer: "Postgres", at: "t" },
+      { step: "design", question: second, status: "answered", answer: "Prisma", at: "t" },
+    ]);
+  });
+
+  test("Other inbox commands wait for a safe point", async () => {
+    const question = "Which storage backend?";
+    const { root, events, target } = seed([question]);
+    const asked: string[] = [];
+    let promptSignal: AbortSignal | undefined;
+    let release: (text: string) => void = () => {};
+    const answers = askQuestions({
+      ask: (q, _initial, signal) => {
+        asked.push(q);
+        promptSignal = signal;
+        return new Promise<string>((resolve) => {
+          release = resolve;
+        });
+      },
+      step: "design",
+      questions: [question],
+      now: () => "t",
+      externalAnswers: inboxAnswerSource({
+        target,
+        id,
+        step: "design",
+        questions: [question],
+        pollMs: 5,
+      }),
+    });
+    await waitFor("the prompt to start", () => asked.includes(question));
+    const pauseFile = writeCommand(root, { command: "pause", runId: id });
+    const rewordFile = writeCommand(root, { command: "reword", runId: id, prompt: "tighten" });
+    const otherQuestionFile = writeCommand(root, {
+      command: "answer",
+      runId: id,
+      question: "Not pending?",
+      answer: "x",
+    });
+    const questionlessFile = writeCommand(root, {
+      command: "answer",
+      runId: id,
+      answer: "x",
+    });
+    const inbox = join(root, ".factory", "commands", id);
+    const invalidFile = join(inbox, "broken.json");
+    writeFileSync(invalidFile, "not json");
+
+    await Bun.sleep(80);
+
+    expect(asked).toEqual([question]);
+    expect(promptSignal?.aborted).toBe(false);
+    expect(events).toEqual([]);
+    expect(loadRun(root, id)?.clarifications).toMatchObject([{ status: "pending" }]);
+    const files = [pauseFile, rewordFile, otherQuestionFile, questionlessFile, invalidFile];
+    for (const file of files) expect(existsSync(file)).toBe(true);
+
+    release("Postgres");
+    const records = await answers;
+
+    expect(records).toMatchObject([{ question, status: "answered", answer: "Postgres" }]);
+    for (const file of files) expect(existsSync(file)).toBe(true);
+    expect(events).toEqual([]);
   });
 });
 

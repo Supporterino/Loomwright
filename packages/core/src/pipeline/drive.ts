@@ -6,7 +6,7 @@ import type { RunSummary } from "../scheduler/scheduler.ts";
 import { claimActive, dequeue, readActive, releaseActive, releaseDriver } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
 import { loadRun, type Phase } from "../state/run.ts";
-import { applyAnswerCommand } from "./answer.ts";
+import { applyInboxAnswer } from "./answer.ts";
 import { verifyApproval } from "./approve.ts";
 import { ChangeAborted, type Pipeline } from "./context.ts";
 import { contractPhase } from "./contracts.ts";
@@ -153,37 +153,10 @@ async function consumeCommands(p: Pipeline, id: string): Promise<boolean> {
         return true;
       }
       case "answer": {
-        try {
-          const result = await applyAnswerCommand(
-            p.root,
-            id,
-            {
-              answer: command.answer,
-              ...(command.question === undefined ? {} : { question: command.question }),
-            },
-            {
-              onApplied: (record) =>
-                p.emit("question.answered", {
-                  step: record.step,
-                  question: record.question,
-                  status: "answered",
-                  answer: record.answer ?? command.answer,
-                }),
-            },
-          );
-          if (result === "missing-run") {
-            reportCommandProblem(p, `${entry.file}: no run state for ${id}`);
-            continue;
-          }
-          // A live driver never defers; leaving the file would only re-deliver it.
-          if (result === "deferred") continue;
-          removeCommand(entry.file);
-        } catch (err: unknown) {
-          reportCommandProblem(
-            p,
-            `${entry.file}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+        await applyInboxAnswer(p, id, entry.file, {
+          answer: command.answer,
+          ...(command.question === undefined ? {} : { question: command.question }),
+        });
         continue;
       }
       case "reword": {

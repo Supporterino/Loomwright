@@ -25,6 +25,7 @@ import { RunEvent, reduce } from "../src/events/protocol.ts";
 import { readEventLines } from "../src/events/reader.ts";
 import { TerminalSink } from "../src/events/terminal.ts";
 import { ExitCode } from "../src/exit-codes.ts";
+import { open } from "../src/factory.ts";
 import type { Finding } from "../src/handoff/schema.ts";
 import { approve } from "../src/pipeline/approve.ts";
 import { Pipeline } from "../src/pipeline/context.ts";
@@ -32,6 +33,7 @@ import { design, intake } from "../src/pipeline/design.ts";
 import { drive } from "../src/pipeline/drive.ts";
 import { Progress } from "../src/pipeline/progress.ts";
 import type { AgentRuntime, Usage } from "../src/runtime/types.ts";
+import { claimActive, releaseActive } from "../src/state/active.ts";
 import { loadRun, newRun, saveRun } from "../src/state/run.ts";
 
 const ID = "add-health";
@@ -387,6 +389,66 @@ describe("design clarify wait lifecycle", () => {
       expect(readFileSync(questionsFile, "utf8")).not.toContain("_(awaiting answer)_");
       expect(readFileSync(localFile, "utf8")).not.toContain("_(awaiting answer)_");
     } finally {
+      fx.cleanup();
+    }
+  });
+
+  test("A TUI answer resolves the waiting prompt", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const question = "Which storage backend?";
+      const runtime = runtimeAsking(question);
+      const sink = new MemorySink();
+      const blocker = blockingAsk();
+      const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        events: { sink },
+        ask: blocker.ask,
+        heartbeatMs: 0,
+      });
+      expect(await intake(p, "Add math helpers")).toBe(ID);
+      // A live driver owns the run, so the TUI answer travels through the command inbox.
+      await claimActive(fx.root, ID);
+      const designing = design(p, ID);
+      await blocker.asked;
+      const factory = await open(fx.root);
+
+      await factory.answer(ID, "Postgres", question);
+      await designing;
+      p.progress.stop();
+
+      const run = loadRun(fx.root, ID);
+      expect(run?.clarifications).toEqual([
+        {
+          step: "design",
+          question,
+          status: "answered",
+          answer: "Postgres",
+          at: expect.any(String),
+        },
+      ]);
+      expect(sink.ofType("question.answered").map((event) => event.data)).toEqual([
+        { step: "design", question, status: "answered", answer: "Postgres" },
+      ]);
+      expect(sink.ofType("question.raised").map((event) => event.data)).toEqual([
+        { step: "design", question, status: "pending" },
+        { step: "design", question, status: "answered", answer: "Postgres" },
+      ]);
+      expect(readdirSync(join(fx.root, `.factory/commands/${ID}`))).toEqual([]);
+      expect(readFileSync(join(fx.root, `openspec/changes/${ID}/questions.md`), "utf8")).toContain(
+        "**Answer:** Postgres",
+      );
+      expect(readFileSync(join(fx.root, `.factory/clarifications/${ID}.md`), "utf8")).toContain(
+        "**Answer:** Postgres",
+      );
+      const architectCalls = runtime.calls.filter((call) => call.agent === "architect");
+      expect(architectCalls.some((call) => call.prompt.includes("Postgres"))).toBe(true);
+    } finally {
+      await releaseActive(fx.root, ID).catch(() => {
+        // The fixture removes the workspace; a missing lock is fine.
+      });
       fx.cleanup();
     }
   });

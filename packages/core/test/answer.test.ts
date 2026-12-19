@@ -61,6 +61,45 @@ describe("applyAnswerCommand", () => {
     expect(readFileSync(questionsFile(), "utf8")).toContain("**Answer:** yes");
   });
 
+  test("A direct answer settles a pending record", async () => {
+    save([{ ...unanswered, status: "pending" }]);
+    const events: string[] = [];
+
+    const result = await applyAnswerCommand(
+      root,
+      ID,
+      { question: "Ship it?", answer: "yes" },
+      { onApplied: (record) => events.push(`${record.step}:${record.question}:${record.status}`) },
+    );
+
+    expect(result).toBe("applied");
+    expect(events).toEqual(["design:Ship it?:answered"]);
+    expect(loadRun(root, ID)?.clarifications).toEqual([
+      {
+        step: "design",
+        question: "Ship it?",
+        status: "answered",
+        answer: "yes",
+        at: expect.any(String),
+      },
+    ]);
+    expect(readFileSync(localFile(), "utf8")).toContain("**Answer:** yes");
+    expect(readFileSync(questionsFile(), "utf8")).toContain("**Answer:** yes");
+
+    const repeat = await applyAnswerCommand(
+      root,
+      ID,
+      { question: "Ship it?", answer: "second" },
+      { onApplied: (record) => events.push(`${record.step}:${record.question}`) },
+    );
+    expect(repeat).toBe("unchanged");
+    expect(events).toHaveLength(1);
+    expect(loadRun(root, ID)?.clarifications[0]).toMatchObject({
+      status: "answered",
+      answer: "yes",
+    });
+  });
+
   test("a live driver owns the answer and both clarification files are rewritten", async () => {
     save([unanswered]);
     let applied = 0;
