@@ -849,6 +849,51 @@ describe("clarify interrupt guidance", () => {
     }
   });
 
+  test("Ctrl-C on the second of two questions starts no follow-up architect turn", async () => {
+    const second = "Which auth method?";
+    const base = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: TASKS,
+    });
+    const runtime = new ScriptedRuntime(async (call) => {
+      const step = await base(call);
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change"))
+        return {
+          ...step,
+          handoff: { ...(step.handoff ?? {}), task: "design", openQuestions: [question, second] },
+        };
+      return step;
+    });
+    const asked: string[] = [];
+    const ask = (q: string): Promise<string | undefined> => {
+      asked.push(q);
+      if (asked.length === 1) return Promise.resolve("Postgres");
+      process.emit("SIGINT");
+      return Promise.resolve(undefined);
+    };
+    const before = process.listenerCount("SIGINT");
+    const code = await runCli(["run", "Add math helpers"], {
+      cwd: fx.root,
+      out: () => {},
+      err: () => {},
+      runtime: () => runtime,
+      ask,
+    });
+    expect(code).toBe(ExitCode.Paused);
+    expect(asked).toEqual([question, second]);
+    expect(runtime.calls.filter((call) => call.agent === "architect")).toHaveLength(1);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+    const run = loadRun(fx.root, ID);
+    if (run === undefined) throw new Error("the interrupted design left no run state");
+    expect(run.phase).toBe("design");
+    expect(run.clarifications.map((record) => [record.question, record.status])).toEqual([
+      [question, "answered"],
+      [second, "unanswered"],
+    ]);
+  });
+
   test("The CLI withPipeline signal handler prints the resume guidance", async () => {
     const runtime = askingRuntime();
     const err: string[] = [];

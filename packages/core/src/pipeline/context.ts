@@ -372,13 +372,17 @@ export class Pipeline {
           this.#waiting = false;
         }
         if (this.deps.signal.aborted) this.#interruptedWait = true;
-        if (next === undefined) break;
+        if (next === undefined || signal.aborted) break;
         turn = await promptForHandoff(session, next, signal);
         usage = addUsage(usage, turn.usage);
       }
-      for (let attempt = 1; call.retry && turn.outcome === "succeeded"; attempt++) {
+      for (
+        let attempt = 1;
+        call.retry && turn.outcome === "succeeded" && !signal.aborted;
+        attempt++
+      ) {
         const next = await call.retry(turn.handoff, attempt);
-        if (next === undefined) break;
+        if (next === undefined || signal.aborted) break;
         turn = await promptForHandoff(session, next, signal);
         usage = addUsage(usage, turn.usage);
       }
