@@ -310,6 +310,7 @@ async function step(p: Pipeline, id: string): Promise<Step> {
     case "intake":
     case "design": {
       const result = await design(p, id);
+      if (p.deps.signal.aborted) return stop({ id, phase: p.run(id).phase, detail: "interrupted" });
       if (!result.ok) return stop({ id, phase: "paused", detail: result.issues.join("\n") });
       return go(id);
     }

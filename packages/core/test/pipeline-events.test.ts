@@ -696,6 +696,46 @@ describe("clarify wait interrupts", () => {
     }
   });
 
+  test("Ctrl-C during a design clarify wait on an invalid spec returns interrupted", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const controller = new AbortController();
+      const prompt = waitForPrompt();
+      const base = script();
+      const runtime = new ScriptedRuntime(async (call) => {
+        const step = await base(call);
+        if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change"))
+          return {
+            edits: {
+              [`openspec/changes/${ID}/proposal.md`]: "## What Changes\n- Add math helpers\n",
+              [`openspec/changes/${ID}/tasks.md`]: tasksMd(TASKS),
+            },
+            handoff: { ...(step.handoff ?? {}), openQuestions: [question] },
+          };
+        return step;
+      });
+      const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime,
+        out: () => {},
+        signal: controller.signal,
+        ask: prompt.ask,
+        heartbeatMs: 0,
+      });
+      expect(await intake(p, "Add math helpers")).toBe(ID);
+      const driving = drive(p, ID);
+      await prompt.asked;
+      controller.abort();
+      const outcome = await driving;
+      p.progress.stop();
+
+      expect(outcome).toEqual({ id: ID, phase: "design", detail: "interrupted" });
+      expect(p.run(ID).phase).toBe("design");
+      expect(p.run(ID).pausedReason).toBeUndefined();
+    } finally {
+      fx.cleanup();
+    }
+  });
+
   test("Ctrl-C during intake keeps the generic message and records no pending", async () => {
     const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
