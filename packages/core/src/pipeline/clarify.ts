@@ -130,14 +130,14 @@ export async function askQuestions(input: {
   let stopped = false;
   try {
     for (const question of input.questions) {
-      if (stopped || input.signal?.aborted === true) {
-        out.push({ step: input.step, question, status: "unanswered", at: at() });
-        continue;
-      }
       const qkey = question.trim();
       const known = external.get(qkey) ?? input.externalAnswers?.existing?.(question);
       if (known !== undefined) {
         settle(question, known);
+        continue;
+      }
+      if (stopped || input.signal?.aborted === true) {
+        out.push({ step: input.step, question, status: "unanswered", at: at() });
         continue;
       }
       input.onQuestion?.(question);

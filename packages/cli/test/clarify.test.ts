@@ -311,6 +311,40 @@ describe("clarification records", () => {
     ]);
   });
 
+  test("a later external answer survives a timeout of the current question", async () => {
+    const records = await askQuestions({
+      ask: () => new Promise(() => {}),
+      step: "design",
+      questions: ["Q1", "Q2"],
+      timeoutMs: 5,
+      now: () => "t",
+      externalAnswers: { existing: (question) => (question === "Q2" ? "A2" : undefined) },
+    });
+    expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "unanswered", undefined],
+      ["Q2", "answered", "A2"],
+    ]);
+  });
+
+  test("a later external answer survives a caller abort of the current question", async () => {
+    const controller = new AbortController();
+    const records = await askQuestions({
+      ask: (question) => {
+        if (question === "Q1") controller.abort();
+        return new Promise(() => {});
+      },
+      step: "design",
+      questions: ["Q1", "Q2"],
+      signal: controller.signal,
+      now: () => "t",
+      externalAnswers: { existing: (question) => (question === "Q2" ? "A2" : undefined) },
+    });
+    expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "unanswered", undefined],
+      ["Q2", "answered", "A2"],
+    ]);
+  });
+
   test("an external answer closes the current prompt and later answers skip their prompt", async () => {
     const asked: string[] = [];
     let promptSignal: AbortSignal | undefined;
