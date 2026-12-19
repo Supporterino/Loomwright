@@ -8,6 +8,7 @@ import { readOrCorrupt } from "../state/files.ts";
 import { loadRun, type Phase } from "../state/run.ts";
 import { applyInboxAnswer } from "./answer.ts";
 import { verifyApproval } from "./approve.ts";
+import { normalizePendingClarifications, specDirFor, writeClarifications } from "./clarify.ts";
 import { ChangeAborted, type Pipeline } from "./context.ts";
 import { contractPhase } from "./contracts.ts";
 import { design, specDir } from "./design.ts";
@@ -202,6 +203,24 @@ function bindStream(p: Pipeline, id: string): void {
   if (p.events.lastSeq === 0) p.emit("run.started", { phase: p.run(id).phase });
 }
 
+/**
+ * A crash between persisting a pending clarification and settling it must not leave the run
+ * waiting forever: on pick-up every stale `pending` becomes `unanswered` and both files follow.
+ */
+async function normalizeStalePending(p: Pipeline, id: string): Promise<void> {
+  const run = p.run(id);
+  if (!run.clarifications.some((record) => record.status === "pending")) return;
+  const updated = await p.update(id, (d) => {
+    d.clarifications = normalizePendingClarifications(d.clarifications);
+  });
+  writeClarifications({
+    root: p.root,
+    id,
+    specDir: specDirFor(p.root, run.draft),
+    records: updated.clarifications,
+  });
+}
+
 /** Drives one change as far as it can go; continues with the next queued change on close. */
 export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome> {
   let id = firstId;
@@ -213,6 +232,7 @@ export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome>
     });
     p.emit("run.resumed", {});
   }
+  await normalizeStalePending(p, id);
   for (;;) {
     if (p.deps.signal.aborted) {
       p.emit("run.finished", { outcome: "paused" });
@@ -450,6 +470,7 @@ async function step(p: Pipeline, id: string): Promise<Step> {
       p.emit("run.finished", { outcome: "done" });
       if (next === undefined) return stop({ id, phase: "done" });
       bindStream(p, next);
+      await normalizeStalePending(p, next);
       p.out(`▶ starting queued change ${next}`);
       return go(next);
     }

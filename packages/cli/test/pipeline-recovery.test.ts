@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { recordPending, writeClarifications } from "@loomwright/core/pipeline/clarify";
 import { readActive } from "@loomwright/core/state/active";
-import { loadRun, updateRun } from "@loomwright/core/state/run";
+import { type Clarification, loadRun, updateRun } from "@loomwright/core/state/run";
 import { factoryScript } from "../../../test/fixtures/factory-script.ts";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
@@ -11,7 +12,7 @@ import {
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+import { cli, cliWith, cliWithAsk, gitOut } from "../../../test/helpers.ts";
 import { ID, passAll, SINGLE_TASKS, singleRepoHelpers } from "./pipeline-shared.ts";
 
 // These suites drive real git and OpenSpec; keep the repo-wide 60s default even when the
@@ -173,6 +174,113 @@ describe("pipeline: single repo", () => {
       expect(loadRun(fx.root, ID)?.phase).toBe("done");
     } finally {
       process.env.PATH = path;
+    }
+  });
+
+  const pendingQuestion = "Which storage backend?";
+  const pendingAt = "2026-01-01T00:00:00.000Z";
+  const clarificationFiles = (): string[] => [
+    join(fx.root, `openspec/changes/${ID}/questions.md`),
+    join(fx.root, `.factory/clarifications/${ID}.md`),
+  ];
+  const seedStalePending = async (records: readonly Clarification[]): Promise<void> => {
+    await updateRun(fx.root, ID, (d) => {
+      d.phase = "design";
+      d.clarifications = [...records];
+    });
+    writeClarifications({ root: fx.root, id: ID, specDir: fx.root, records });
+  };
+  const plainRuntime = () =>
+    new ScriptedRuntime(
+      factoryScript({ changeId: ID, summary: "Math helpers", repos: ["app"], tasks: SINGLE_TASKS }),
+    );
+  const runtimeAsking = (question: string) => {
+    const base = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: SINGLE_TASKS,
+    });
+    return new ScriptedRuntime(async (call) => {
+      const step = await base(call);
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change")) {
+        const run = loadRun(fx.root, ID);
+        expect(run?.clarifications.find((r) => r.question === question)?.status).toBe("unanswered");
+        expect(run?.clarifications.some((r) => r.status === "pending")).toBe(false);
+        for (const file of clarificationFiles()) {
+          const text = readFileSync(file, "utf8");
+          expect(text).toContain("_(not answered yet)_");
+          expect(text).not.toContain("_(awaiting answer)_");
+        }
+        return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [question] } };
+      }
+      return step;
+    });
+  };
+
+  test("Resume normalizes a stale pending record", async () => {
+    await withGates(passAll);
+    await cliWith(plainRuntime(), fx.root, "run", "Add math helpers");
+    await seedStalePending(recordPending("design", [pendingQuestion], pendingAt));
+
+    const resumed = await cliWith(plainRuntime(), fx.root, "resume", ID);
+
+    expect(resumed.code).toBe(ExitCode.Ok);
+    const run = loadRun(fx.root, ID);
+    expect(run?.phase).toBe("awaiting-approval");
+    expect(run?.clarifications).toEqual([
+      { step: "design", question: pendingQuestion, status: "unanswered", at: pendingAt },
+    ]);
+    expect(run?.clarifications.some((r) => r.status === "pending")).toBe(false);
+    for (const file of clarificationFiles()) {
+      const text = readFileSync(file, "utf8");
+      expect(text).toContain("_(not answered yet)_");
+      expect(text).not.toContain("_(awaiting answer)_");
+    }
+  });
+
+  test("A pending question is asked again on resume", async () => {
+    await withGates(passAll);
+    await cliWith(plainRuntime(), fx.root, "run", "Add math helpers");
+    const earlier: Clarification = {
+      step: "design",
+      question: "Earlier?",
+      status: "answered",
+      answer: "Yes",
+      at: pendingAt,
+    };
+    await seedStalePending([
+      earlier,
+      { step: "design", question: pendingQuestion, status: "pending", at: pendingAt },
+    ]);
+
+    const asked: string[] = [];
+    const resumed = await cliWithAsk(
+      runtimeAsking(pendingQuestion),
+      fx.root,
+      async (question) => {
+        asked.push(question);
+        return "Postgres";
+      },
+      "resume",
+      ID,
+    );
+
+    expect(resumed.code).toBe(ExitCode.Ok);
+    expect(asked).toEqual([pendingQuestion]);
+    const run = loadRun(fx.root, ID);
+    expect(run?.clarifications).toEqual([
+      earlier,
+      {
+        step: "design",
+        question: pendingQuestion,
+        status: "answered",
+        answer: "Postgres",
+        at: expect.any(String),
+      },
+    ]);
+    for (const file of clarificationFiles()) {
+      expect(readFileSync(file, "utf8")).toContain("**Answer:** Postgres");
     }
   });
 
