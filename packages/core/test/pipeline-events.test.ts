@@ -454,6 +454,55 @@ describe("design clarify wait lifecycle", () => {
     }
   });
 
+  test("A direct answer resolves the waiting prompt without an active lock", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const question = "Which storage backend?";
+      const runtime = runtimeAsking(question);
+      const sink = new MemorySink();
+      const blocker = blockingAsk();
+      const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        events: { sink },
+        ask: blocker.ask,
+        heartbeatMs: 0,
+      });
+      expect(await intake(p, "Add math helpers")).toBe(ID);
+      // No active lock: a real run or resume wait leaves nobody driving, so the answer is
+      // applied directly to run state and the prompt's poll closes it.
+      const designing = design(p, ID);
+      await blocker.asked;
+      const factory = await open(fx.root);
+
+      await factory.answer(ID, "Postgres", question);
+      await designing;
+      p.progress.stop();
+
+      const run = loadRun(fx.root, ID);
+      expect(run?.clarifications).toEqual([
+        {
+          step: "design",
+          question,
+          status: "answered",
+          answer: "Postgres",
+          at: expect.any(String),
+        },
+      ]);
+      expect(readFileSync(join(fx.root, `openspec/changes/${ID}/questions.md`), "utf8")).toContain(
+        "**Answer:** Postgres",
+      );
+      expect(readFileSync(join(fx.root, `.factory/clarifications/${ID}.md`), "utf8")).toContain(
+        "**Answer:** Postgres",
+      );
+      const architectCalls = runtime.calls.filter((call) => call.agent === "architect");
+      expect(architectCalls.some((call) => call.prompt.includes("Postgres"))).toBe(true);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
   test("Resume normalizes a stale pending record and announces it as unanswered", async () => {
     const fx = await createInitialisedSingleRepoFixture(["init"]);
     try {
