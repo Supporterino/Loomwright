@@ -20,6 +20,39 @@ import { configure, ID, passAll, SINGLE_TASKS, singleRepoHelpers } from "./pipel
 // preload from test/setup.ts is not applied (multi-file run without --timeout).
 setDefaultTimeout(60_000);
 
+/** Shrinks one exact setTimeout delay so design/intake timeout tests do not wait minutes. */
+async function withShortTimeout<T>(
+  configuredMs: number,
+  shortMs: number,
+  run: () => Promise<T>,
+): Promise<{ readonly value: T; readonly delays: readonly number[] }> {
+  const original = globalThis.setTimeout;
+  const delays: number[] = [];
+  const replacement = (
+    handler: (...args: unknown[]) => void,
+    timeout?: number,
+    ...args: unknown[]
+  ): unknown => {
+    delays.push(timeout ?? 0);
+    const delay = timeout === configuredMs ? shortMs : timeout;
+    return Reflect.apply(original, globalThis, [handler, delay, ...args]);
+  };
+  Object.defineProperty(globalThis, "setTimeout", {
+    configurable: true,
+    writable: true,
+    value: replacement,
+  });
+  try {
+    return { value: await run(), delays };
+  } finally {
+    Object.defineProperty(globalThis, "setTimeout", {
+      configurable: true,
+      writable: true,
+      value: original,
+    });
+  }
+}
+
 describe("pipeline: single repo", () => {
   let fx: Fixture;
   beforeEach(async () => {
@@ -226,6 +259,254 @@ describe("clarify waits", () => {
     expect(sink.ofType("heartbeat").some((event) => event.data.text.includes("design 2m00s"))).toBe(
       true,
     );
+  });
+
+  test("A clarify timeout records unanswered and continues: design timeout prints the hint and skips the follow-up", async () => {
+    const question = "Which storage backend?";
+    const lines: string[] = [];
+    const sink = new MemorySink();
+    const timeoutMinutes = 7;
+    const timeoutMs = timeoutMinutes * 60_000;
+    const base = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: SINGLE_TASKS,
+    });
+    const runtime = new ScriptedRuntime(async (call) => {
+      const step = await base(call);
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change")) {
+        return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [question] } };
+      }
+      return step;
+    });
+    let askSignal: AbortSignal | undefined;
+    const ask = (
+      _label: string,
+      _initial?: string,
+      signal?: AbortSignal,
+    ): Promise<string | undefined> => {
+      askSignal = signal;
+      return new Promise<string | undefined>((resolve) => {
+        signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+    };
+    const config = loadConfig(fx.root).config;
+    const p = new Pipeline(
+      fx.root,
+      { ...config, workflow: { ...config.workflow, clarifyTimeoutMinutes: timeoutMinutes } },
+      {
+        runtime,
+        out: (line) => lines.push(line),
+        signal: new AbortController().signal,
+        events: { sink },
+        ask,
+        heartbeatMs: 0,
+      },
+    );
+    expect(await intake(p, "Add math helpers")).toBe(ID);
+    const ran = await withShortTimeout(timeoutMs, 10, () => design(p, ID));
+    p.progress.stop();
+
+    expect(ran.value.ok).toBe(true);
+    expect(ran.delays).toContain(timeoutMs);
+    expect(runtime.calls.filter((call) => call.agent === "architect")).toHaveLength(1);
+    expect(askSignal?.aborted).toBe(true);
+    const run = loadRun(fx.root, ID);
+    expect(run?.clarifications).toEqual([
+      { step: "design", question, status: "unanswered", at: expect.any(String) },
+    ]);
+    expect(run?.clarifications.some((record) => record.status === "pending")).toBe(false);
+    expect(sink.ofType("question.raised").map((event) => event.data)).toEqual([
+      { step: "design", question, status: "pending" },
+      { step: "design", question, status: "unanswered" },
+    ]);
+    const output = lines.join("\n");
+    expect(output).toContain("loomwright tui");
+    expect(output).toContain("Q");
+    const questionsFile = readFileSync(
+      join(fx.root, `openspec/changes/${ID}/questions.md`),
+      "utf8",
+    );
+    expect(questionsFile).toContain("_(not answered yet)_");
+    expect(questionsFile).not.toContain("_(awaiting answer)_");
+  });
+
+  test("Earlier answers survive a later timeout: the follow-up clarify carries the first answer", async () => {
+    const first = "Which storage backend?";
+    const second = "Which migration tool?";
+    const lines: string[] = [];
+    const timeoutMinutes = 7;
+    const timeoutMs = timeoutMinutes * 60_000;
+    const base = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: SINGLE_TASKS,
+    });
+    const runtime = new ScriptedRuntime(async (call) => {
+      const step = await base(call);
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change")) {
+        return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [first, second] } };
+      }
+      return step;
+    });
+    const asked: string[] = [];
+    const ask = (
+      question: string,
+      _initial?: string,
+      signal?: AbortSignal,
+    ): Promise<string | undefined> => {
+      asked.push(question);
+      if (question === first) return Promise.resolve("Postgres");
+      return new Promise<string | undefined>((resolve) => {
+        signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+    };
+    const config = loadConfig(fx.root).config;
+    const p = new Pipeline(
+      fx.root,
+      { ...config, workflow: { ...config.workflow, clarifyTimeoutMinutes: timeoutMinutes } },
+      {
+        runtime,
+        out: (line) => lines.push(line),
+        signal: new AbortController().signal,
+        ask,
+        heartbeatMs: 0,
+      },
+    );
+    expect(await intake(p, "Add math helpers")).toBe(ID);
+    const ran = await withShortTimeout(timeoutMs, 10, () => design(p, ID));
+    p.progress.stop();
+
+    expect(ran.value.ok).toBe(true);
+    expect(ran.delays).toContain(timeoutMs);
+    expect(asked).toEqual([first, second]);
+    const run = loadRun(fx.root, ID);
+    expect(run?.clarifications).toEqual([
+      {
+        step: "design",
+        question: first,
+        status: "answered",
+        answer: "Postgres",
+        at: expect.any(String),
+      },
+      { step: "design", question: second, status: "unanswered", at: expect.any(String) },
+    ]);
+    expect(run?.clarifications.some((record) => record.status === "pending")).toBe(false);
+    const followUps = runtime.calls.filter(
+      (call) =>
+        call.agent === "architect" && call.prompt.includes("The user answered the open questions"),
+    );
+    expect(followUps).toHaveLength(1);
+    expect(followUps[0]?.prompt).toContain("Postgres");
+    expect(lines.join("\n")).toContain("loomwright tui");
+  });
+
+  test("Timeout applies to intake too", async () => {
+    const question = "Which repos?";
+    const lines: string[] = [];
+    const sink = new MemorySink();
+    const timeoutMinutes = 7;
+    const timeoutMs = timeoutMinutes * 60_000;
+    const runtime = new ScriptedRuntime(async (call) =>
+      call.agent === "orchestrator"
+        ? {
+            handoff: {
+              task: "intake",
+              decisions: [`change-id: ${ID}`, "summary: Math helpers", "repos: app"],
+              openQuestions: [question],
+            },
+          }
+        : { handoff: {} },
+    );
+    let askSignal: AbortSignal | undefined;
+    const ask = (
+      _label: string,
+      _initial?: string,
+      signal?: AbortSignal,
+    ): Promise<string | undefined> => {
+      askSignal = signal;
+      return new Promise<string | undefined>((resolve) => {
+        signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+    };
+    const config = loadConfig(fx.root).config;
+    const p = new Pipeline(
+      fx.root,
+      { ...config, workflow: { ...config.workflow, clarifyTimeoutMinutes: timeoutMinutes } },
+      {
+        runtime,
+        out: (line) => lines.push(line),
+        signal: new AbortController().signal,
+        events: { sink },
+        ask,
+        heartbeatMs: 0,
+      },
+    );
+    const ran = await withShortTimeout(timeoutMs, 10, () => intake(p, "Add math helpers"));
+    p.progress.stop();
+
+    expect(ran.value).toBe(ID);
+    expect(ran.delays).toContain(timeoutMs);
+    expect(askSignal?.aborted).toBe(true);
+    expect(runtime.calls.filter((call) => call.agent === "orchestrator")).toHaveLength(1);
+    const run = loadRun(fx.root, ID);
+    expect(run?.clarifications).toEqual([
+      { step: "intake", question, status: "unanswered", at: expect.any(String) },
+    ]);
+    expect(run?.clarifications.some((record) => record.status === "pending")).toBe(false);
+    expect(sink.ofType("question.raised").map((event) => event.data)).toEqual([
+      { step: "intake", question, status: "unanswered" },
+    ]);
+    expect(lines.join("\n")).toContain("loomwright tui (Q)");
+  });
+
+  test("The default leaves the wait unbounded and prints no timeout hint", async () => {
+    const question = "Which storage backend?";
+    const lines: string[] = [];
+    const base = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: SINGLE_TASKS,
+    });
+    const runtime = new ScriptedRuntime(async (call) => {
+      const step = await base(call);
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change")) {
+        return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [question] } };
+      }
+      return step;
+    });
+    const ask = async (): Promise<string> => {
+      await Bun.sleep(20);
+      return "Postgres";
+    };
+    const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+      runtime,
+      out: (line) => lines.push(line),
+      signal: new AbortController().signal,
+      ask,
+      heartbeatMs: 0,
+    });
+    expect(await intake(p, "Add math helpers")).toBe(ID);
+    const ran = await withShortTimeout(7 * 60_000, 1, () => design(p, ID));
+    p.progress.stop();
+
+    expect(ran.delays).not.toContain(7 * 60_000);
+    expect(ran.value.ok).toBe(true);
+    expect(loadRun(fx.root, ID)?.clarifications).toEqual([
+      {
+        step: "design",
+        question,
+        status: "answered",
+        answer: "Postgres",
+        at: expect.any(String),
+      },
+    ]);
+    const output = lines.join("\n");
+    expect(output).not.toContain("clarify timed out");
+    expect(output).not.toContain("loomwright tui");
   });
 });
 

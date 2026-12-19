@@ -246,7 +246,46 @@ describe("clarification records", () => {
       ["Q2", "unanswered", undefined],
       ["Q3", "unanswered", undefined],
     ]);
+    expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "answered", "A1"],
+      ["Q2", "unanswered", undefined],
+      ["Q3", "unanswered", undefined],
+    ]);
     expect(timeouts).toEqual(["Q2"]);
+  });
+
+  test("A clarify timeout aborts the current prompt and skips remaining questions", async () => {
+    const asked: string[] = [];
+    let abortedOnTimeout: boolean | undefined;
+    const timeouts: string[] = [];
+    const records = await askQuestions({
+      ask: (question, _initial, signal) => {
+        asked.push(question);
+        return new Promise<string | undefined>((resolve) => {
+          signal?.addEventListener(
+            "abort",
+            () => {
+              abortedOnTimeout = signal.aborted;
+              resolve(undefined);
+            },
+            { once: true },
+          );
+        });
+      },
+      step: "design",
+      questions: ["Q1", "Q2", "Q3"],
+      timeoutMs: 5,
+      onTimeout: (question) => timeouts.push(question),
+      now: () => "t",
+    });
+    expect(asked).toEqual(["Q1"]);
+    expect(abortedOnTimeout).toBe(true);
+    expect(timeouts).toEqual(["Q1"]);
+    expect(records.map((r) => [r.question, r.status])).toEqual([
+      ["Q1", "unanswered"],
+      ["Q2", "unanswered"],
+      ["Q3", "unanswered"],
+    ]);
   });
 
   test("Earlier answers survive a later timeout", async () => {

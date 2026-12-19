@@ -45,6 +45,12 @@ function asker(p: Pipeline): Ask | undefined {
 
 const questionsLabel = (count: number): string => `${count} question${count === 1 ? "" : "s"}`;
 
+/** Positive `workflow.clarifyTimeoutMinutes` as a per-question millisecond limit; 0 disables it. */
+function clarifyTimeoutMs(p: Pipeline): number | undefined {
+  const minutes = p.config.workflow.clarifyTimeoutMinutes;
+  return minutes > 0 ? minutes * 60_000 : undefined;
+}
+
 /** Asks the questions while marking the session as waiting for the heartbeat. */
 async function askWithWait(
   p: Pipeline,
@@ -68,6 +74,7 @@ async function askWithWait(
       question,
     });
   waiting(first);
+  const timeoutMs = clarifyTimeoutMs(p);
   try {
     return await askQuestions({
       ask: input.ask,
@@ -75,6 +82,12 @@ async function askWithWait(
       questions: input.questions,
       signal: p.deps.signal,
       onQuestion: waiting,
+      ...(timeoutMs === undefined
+        ? {}
+        : {
+            timeoutMs,
+            onTimeout: () => p.out("  clarify timed out; answer in loomwright tui (Q) and resume"),
+          }),
       ...(input.runId === undefined
         ? {}
         : {
