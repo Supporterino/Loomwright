@@ -347,6 +347,67 @@ describe("documentation", () => {
     expect(cli).toContain("fix(<path>):");
   });
 
+  test("The docs describe the waiting state", () => {
+    const events = read("docs/events.md");
+    const cli = read("docs/cli.md");
+    const tui = read("docs/tui.md");
+    const readme = read("README.md");
+    const docs: ReadonlyArray<readonly [file: string, text: string]> = [
+      ["docs/events.md", events],
+      ["docs/cli.md", cli],
+      ["docs/tui.md", tui],
+      ["README.md", readme],
+    ];
+    for (const [file, text] of docs) {
+      for (const term of [
+        "pending",
+        "waiting for your answer",
+        "clarifyTimeoutMinutes",
+        "answer in loomwright tui (Q)",
+      ])
+        expect(text, `${file}: ${term}`).toContain(term);
+    }
+
+    // Awaiting-question behaviour: pending rendering, upsert replay, status/TUI and inbox answers.
+    expect(events).toContain("_(awaiting answer)_");
+    expect(events).toContain("upserts");
+    expect(events).toContain("question.raised");
+    expect(cli).toContain("awaiting answer");
+    expect(cli).toContain("loomwright tui (Q)");
+    expect(cli).toContain("resume");
+    expect(tui).toContain("awaiting answer");
+    expect(tui).toContain("Factory.answer");
+    expect(tui).toContain("`Q` selects the first pending record");
+
+    const workflowRow = readme.split("\n").find((line) => line.startsWith("| `workflow."));
+    expect(workflowRow).toBeDefined();
+    expect(workflowRow).toContain("clarifyTimeoutMinutes");
+    expect(workflowRow).toContain("`0`");
+  });
+
+  test("ADR-0062 is valid and indexed", () => {
+    const adr = read("docs/decisions/0062-clarify-waiting-state.md");
+    expect(adr.startsWith("# 0062 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of [
+      "pending",
+      "waiting for your answer",
+      "clarifyTimeoutMinutes",
+      "question.raised",
+      "Factory.answer",
+    ])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+
+    expect(read("docs/decisions/README.md")).toContain("| [0062](0062-clarify-waiting-state.md)");
+  });
+
+  test("the waiting-state changeset is a minor release", () => {
+    const changeset = read(".changeset/surface-clarify-waiting-state.md");
+    expect(changeset).toContain('"@loomwright/cli": minor');
+  });
+
   test("ADR indexed: ADR-0057 records the multi-repo operator fixes", () => {
     const adr = read("docs/decisions/0057-multi-repo-operator-fixes.md");
     expect(adr.startsWith("# 0057 — ")).toBe(true);

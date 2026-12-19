@@ -271,6 +271,11 @@ Shows the active change and its driver, the queue, and each change's details, in
 - the full-suite result per repo, the contract gate results and the provisional pointer commit
 - the worktrees
 - corrupt run files, `active.lock` or `queue.json`, with how to recover (other changes still show)
+- while a clarification is `pending`, an awaiting-answer line naming the step, the question count
+  and `loomwright tui (Q)`: `awaiting answer: <step> — <n> question(s) (loomwright tui (Q))`
+
+`status --json` carries the pending clarification in the run document. Once every clarification
+is `answered`, `skipped` or `unanswered`, `status` prints no awaiting-answer line for the run.
 
 `--watch` reprints the same view after each event, and at least once per `--interval` seconds (default 2) so an idle run still gets a fresh timestamp, until Ctrl-C. It clears the screen on a terminal and prints a separator between frames when piped, so a second terminal can watch a long run. When the change has no `.factory/events/<id>.jsonl` (an older run or one that never bound), it falls back to reprinting at `--interval`. `--interval` is the heartbeat period and the fallback poll period; it does not delay a frame that an event triggers. `--watch` and `--json` exclude each other. The stream it follows is documented in [docs/events.md](events.md).
 
@@ -290,6 +295,7 @@ Prints a change's stored event stream from `.factory/events/<id>.jsonl` as JSONL
 - `--task <id>` prints only the events that name that task: its `task`, a `tasks` list that contains it, or a gate event whose `step` is the task. Lines stay byte-for-byte as stored; run-wide events (phase changes, artifact syncs) are not task events and are left out.
 - The output is flushed before the process exits, so `loomwright events <id> | grep …` sees every line on macOS pipes (ADR 0057).
 - Exit codes: 0 ok, 2 for a non-integer or non-positive `--from`, 4 for an unknown change (no run state and no event log). An empty stream prints nothing and exits 0. A landed change keeps its event log, so its stream stays replayable after `land`.
+- While a question is `pending`, its `question.raised` line prints with `status: "pending"` like any other stored line.
 
 ## tui
 
@@ -297,7 +303,7 @@ Prints a change's stored event stream from `.factory/events/<id>.jsonl` as JSONL
 loomwright tui [--replay <file>] [--once] [--ascii]
 ```
 
-Opens the terminal UI: the run list, the run view with its task graph, detail and activity tail folded from every event, intake, the approval overlay and the questions pane. It reads the run state and the event stream; the long actions (intake, approve, approve only, reword, reapprove, resume and land) are detached CLI children, while answer, abort and retry are short in-process writes, so quitting it never stops a run; an answer is persisted immediately when no driver owns the run and otherwise queued in the run's inbox for the driver. `-C` selects the workspace.
+Opens the terminal UI: the run list, the run view with its task graph, detail and activity tail folded from every event, intake, the approval overlay and the questions pane. It reads the run state and the event stream; the long actions (intake, approve, approve only, reword, reapprove, resume and land) are detached CLI children, while answer, abort and retry are short in-process writes, so quitting it never stops a run; an answer is persisted immediately when no driver owns the run and otherwise queued in the run's inbox for the driver. A pending clarify question shows as awaiting answer; while a live driver waits on the prompt it consumes a matching inbox answer during the wait, closing the prompt without a terminal keystroke. `-C` selects the workspace.
 
 `--replay <file>` renders a recorded JSONL event stream instead of a workspace and is read-only: no write action, no status poll, no child. `--once` renders exactly one frame, prints it without cursor control and exits; it requires `--replay` and is what CI smoke-tests. `--ascii` forces the ASCII glyph set. The command needs a terminal: without a TTY and without `--replay` it prints the `status --watch` / `events --follow` hint and exits 1. `l` lands a `done` run from the UI: a confirmation, then a detached `land <id>` child that merges locally and pushes nothing; replay disables it. Exit codes: 0 ok, 1 no TTY, 2 invalid flags or an unreadable replay file.
 
@@ -422,6 +428,24 @@ update the request or spec. The Q&A is written to
 phase, and questions beyond the cap are recorded unanswered. `--no-interactive`, or no TTY,
 records the questions without asking and continues. `run --interactive` was removed: use `refine` + `--request` for a pre-run interview.
 
+While a prompt waits, the heartbeat reports
+`waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>`
+instead of counting the session as running, repeats the capped first question line, and does not
+count the wait toward the session's elapsed time or `agent.finished.durationMs`. Before a
+design/adopt prompt waits (when a run exists), every question is recorded in the run state as
+`pending` and announced with a `question.raised` event with status `pending`; `status` prints an
+awaiting-answer line naming the step, question count and `loomwright tui (Q)`, and `events`
+prints the pending line. `workflow.clarifyTimeoutMinutes` (integer 0–1440, default 0 = disabled)
+bounds the wait per question: on timeout the prompt closes, the current and remaining questions
+are recorded `unanswered` (earlier answers are kept), the CLI prints a hint naming
+`loomwright tui (Q)` and continues as `--no-interactive` does, with no clarify follow-up turn
+when nothing in the round was answered or skipped. On Ctrl-C or SIGTERM during a clarify wait
+tied to a change, the CLI prints
+`answer in loomwright tui (Q), then loomwright resume <id>`, cancels the prompt, settles pending
+questions to `unanswered`, rewrites the clarification files and stops resumable in the current
+phase (exit code 6); intake, before a change id exists, keeps the generic
+`interrupt: stopping safely` message.
+
 When another change occupies the AI-repo checkout, the new change is drafted in `.factory/drafts/<id>`. Exit 0 means it awaits approval; exit 6 means the spec does not validate yet.
 
 Every agent call prints when it starts (step, agent, model) and ends (outcome, duration, tokens); gates and dependency installs print when they run, and a 30-second heartbeat lists what is still running. `--verbose` adds one line per tool call and every gate start; `--quiet` keeps only phase banners, merges, failures and the summary. The same flags work on `approve`, `resume` and `quick`.
@@ -469,7 +493,7 @@ Validates the current spec, commits any edit in `openspec/changes/<id>/` on `cha
 loomwright resume <change-id> [--rewords] [--verbose|--quiet]
 ```
 
-Continues a paused, aborted, interrupted or queued change from its last consistent state. `--rewords` turns the mode on for that run before driving; a later resume without the flag keeps it. The spec is re-checked against its approval first, and any edit other than a task checkbox voids the approval (`reapprove` accepts an intended edit). A change paused on spec findings stays paused until `reword` or `reapprove` clears them. Before it drives, `resume` compares the config's `gates` section with the change's gate snapshot and prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them`` on a difference; it never changes the snapshot itself. A run paused by a failed artifact step (`artifact <name> failed: …`) or by a commit timeout retries that step first. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means it has not been landed yet.
+Continues a paused, aborted, interrupted or queued change from its last consistent state. `--rewords` turns the mode on for that run before driving; a later resume without the flag keeps it. The spec is re-checked against its approval first, and any edit other than a task checkbox voids the approval (`reapprove` accepts an intended edit). A change paused on spec findings stays paused until `reword` or `reapprove` clears them. Before it drives, `resume` compares the config's `gates` section with the change's gate snapshot and prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them`` on a difference; it never changes the snapshot itself. A run paused by a failed artifact step (`artifact <name> failed: …`) or by a commit timeout retries that step first. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means it has not been landed yet. A stale `pending` clarification left by a process that stopped without settling it is normalized to `unanswered` (both clarification files rewritten) when `resume` picks the run up, and the question is asked again; only `answered` and `skipped` records filter a question out. After Ctrl-C during a clarify wait, answer the question in `loomwright tui (Q)` and run `resume`: the recorded answer is used and the question is not asked again.
 
 ## graph
 

@@ -8,7 +8,9 @@ in a log under `.factory/logs/`. Reword is started from the run view, not the ap
 its prompt travels as one argv element. The short writes are made in-process: answer, abort, retry
 and the rewords toggle return after recording into the run's state; an answer is persisted
 immediately when no driver owns the run, and otherwise goes into the run's command inbox and
-applies at the driver's next safe point. Abort and retry never wait for a pipeline phase. Quitting
+applies at the driver's next safe point. While a live driver waits on a clarify prompt it polls
+the inbox and consumes a matching `answer` during the wait, closing the prompt without a terminal
+keystroke; other commands still apply at the next safe point. Abort and retry never wait for a pipeline phase. Quitting
 the UI, closing the terminal or crashing it leaves the run exactly as it would be without the UI,
 and reopening finds it again.
 
@@ -130,7 +132,7 @@ detail; `Esc` backs out of the detail to the graph, then out of the run to the l
 | `d`             | Show the change diff against each touched repo's land base                              | A `done` run                                           |
 | `l`             | Land: merge the change branches into their base branches locally                        | A `done` run                                           |
 | `L`             | Open the activity log in the current scope                                              | Run view                                               |
-| `Q`             | Open the questions pane                                                                 | Only when the run has questions                        |
+| `Q`             | Open the questions pane (selects the first pending record)                              | Only when the run has questions                        |
 | `Ctrl-J`        | Insert a newline                                                                        | Intake text, answer composer, reword prompt            |
 | `?`             | Help                                                                                    | Everywhere                                             |
 | `q`             | Quit                                                                                    | Run list, run view, help and the approval overlay      |
@@ -201,6 +203,17 @@ a long list scrolls. `Enter` on an unanswered record opens the composer: printab
 the draft and returns to the records without closing the pane; a second `Esc` closes it. Recording
 keeps the pane open and advances to the next unanswered record. An empty answer is refused with
 `the answer is empty` and records nothing.
+
+A `pending` record from a waiting clarify prompt renders as awaiting answer with an `Enter` answer
+hint, and `Q` selects the first pending record. Recording an answer for a pending question while
+no driver owns the run settles it to `answered` and writes `question.answered` and both
+clarification files. While a live driver waits on the prompt, `Factory.answer` writes the answer
+to the run's inbox and the driver consumes it during the wait, so the prompt closes without a
+terminal keystroke. A non-matching answer or another command stays queued for the next safe
+point. The heartbeat shows `waiting for your answer` with the pending question line, and
+`workflow.clarifyTimeoutMinutes` bounds how long the wait continues before recording the question
+unanswered. If the wait is interrupted, the CLI prints
+`answer in loomwright tui (Q), then loomwright resume <id>`.
 
 The UI is honest about what that means. While a live driver owns the run, an answer waits for the
 driver's next safe point: after recording, the record reads exactly

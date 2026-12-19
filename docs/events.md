@@ -186,7 +186,20 @@ longer match the provider's output.
 | `question.raised`   | `{ step, question, status, answer? }` |
 | `question.answered` | `{ step, question, status, answer? }` |
 
-`status` is `answered`, `skipped` or `unanswered`.
+`status` is `pending`, `answered`, `skipped` or `unanswered`.
+
+When a run exists (design or adopt), before a clarify prompt waits the CLI records every question
+of the round in run state as `pending`, rewrites both clarification files (`questions.md` renders
+a pending record as `_(awaiting answer)_`), and emits one `question.raised` with
+`status: "pending"` per question. Settling replaces each pending record with its final
+`answered`, `skipped` or `unanswered` status and emits the settled `question.raised` or
+`question.answered`, leaving no `pending` record. `reduce` upserts `question.raised` by step and
+question, so a settled event updates the pending row in place instead of adding a duplicate.
+Intake clarify runs before a run file or stream exists, so it emits no pending record or event;
+its final records replay when the run is created. `pending` is additive: `PROTOCOL_VERSION` stays
+`1`, an older reader skips the pending line per the reader rule, and it still sees the settled
+`question.raised`. A per-question timeout (`workflow.clarifyTimeoutMinutes`) settles the current
+and remaining questions as `unanswered`.
 
 ### approval
 
@@ -227,6 +240,20 @@ for progress, not a second log. The `implement: N/N merged` summary is one `prog
 
 The renderer builds the line (one entry per running session, gate and install, with elapsed
 time and tokens) and the stream carries it pre-rendered, once per heartbeat interval.
+
+While a clarify prompt waits, the session is reported as
+
+```
+  ? waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>
+```
+
+instead of under `running N`: the waiting session is excluded from the `running` total, and when
+no other session, gate or install is active the heartbeat prints only the waiting line. Other
+active work still prints its `running N` line in the same heartbeat text. The question's first
+line is whitespace-collapsed and capped so the line stays within its 220-character limit, and it
+repeats on every heartbeat so the question stays visible after earlier output has scrolled away.
+Waiting time pauses the session's elapsed time and is excluded from `agent.finished.durationMs`,
+so only actual agent work accumulates as agent duration.
 
 ## The 8 KiB cap and truncation references
 
@@ -303,6 +330,15 @@ one shared function, so the driver and the direct path apply an answer the same 
 path does not load the install config or the install marker, and an already-answered record is a
 no-op: it appends no second `question.answered` and keeps the recorded text.
 
+While a clarify prompt waits with a live driver, the driver polls the inbox and consumes an
+`answer` whose question matches a pending clarification of the waiting round, applying it through
+the same shared answer path: answering the current question closes the prompt, an answer for a
+later pending question of the round is recorded and skipped when its turn comes, and the command
+file is removed. Other commands (`pause`, `reword`), invalid files and answers naming no pending
+question are left for `consumeCommands` at the next safe point. If a wait tied to a change is
+interrupted, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead
+of the generic interrupt message.
+
 `pause` stays an inbox request consumed at a safe point.
 
 The inbox is consumed at a safe point: the top of each pipeline step, before the next phase work
@@ -342,7 +378,9 @@ together with the logs it belongs to.
 The protocol evolves additively. A release may, without a version bump:
 - add an event type;
 - add an optional field to an existing event;
-- add an optional field to an existing payload.
+- add an optional field to an existing payload;
+- add an enum value to a payload, as `pending` did for the question status, when older readers
+  skip a payload they cannot validate and the new value adds no meaning to an existing one.
 
 A release must bump `PROTOCOL_VERSION` and the envelope `v` to:
 - remove or rename an event type or a field;
@@ -361,7 +399,9 @@ mirror of `.factory/runs/<id>.json`. Replaying every event rebuilds exactly thes
 `questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which
 must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`). A
 parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no
-equivalent for it.
+equivalent for it. The snapshot question status includes `pending`; `reduce` upserts
+`question.raised` by step and question so a pending row is updated in place and parity holds
+while a record is pending.
 
 Handoffs, context-pack paths and review bookkeeping are not replayable: the run file also keeps
 `draft`, `serialOwner`, `graphSeq`, `reviewed`, `reReview`, `specFindings`, pointer and archive

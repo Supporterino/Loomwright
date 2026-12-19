@@ -65,3 +65,4 @@ Short ADRs for every choice the build prompt did not lock. Format: Context / Dec
 | [0059](0059-legacy-name-deprecation.md)         | Legacy name deprecation: warn in 1.6.1, remove in 2.0.0              |
 | [0060](0060-bench-eval-harness.md)              | Bench eval harness: golden tasks, metrics, compare thresholds        |
 | [0061](0061-task-commit-subjects.md)            | Task commit subjects: prefix parsing, length cap and finding fixes   |
+| [0062](0062-clarify-waiting-state.md)           | Clarify waiting state: waiting heartbeat, pending questions, timeout |
