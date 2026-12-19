@@ -4,7 +4,19 @@ import type { Handoff } from "../handoff/schema.ts";
 import type { Clarification } from "../state/run.ts";
 
 /** Asks one free-text question; undefined means nobody can answer (no TTY) or the user stopped. */
-export type Ask = (question: string, initial?: string) => Promise<string | undefined>;
+export type Ask = (
+  question: string,
+  initial?: string,
+  signal?: AbortSignal,
+) => Promise<string | undefined>;
+
+/** External answers (e.g. the command inbox) that can settle a prompt while it waits. */
+export interface ExternalAnswerSource {
+  /** An answer already recorded for `question`, if any. */
+  readonly existing?: (question: string) => string | undefined;
+  /** Calls `onAnswer` for answers arriving while the round runs; returns an unsubscribe function. */
+  readonly subscribe?: (onAnswer: (question: string, answer: string) => void) => () => void;
+}
 
 const START = "<!-- loomwright:questions:start -->";
 const END = "<!-- loomwright:questions:end -->";
@@ -35,7 +47,9 @@ export function unansweredQuestions(
 ): string[] {
   if (handoff === undefined) return [];
   const answered = new Set(
-    existing.filter((c) => c.status !== "unanswered").map((c) => key(c.step, c.question)),
+    existing
+      .filter((c) => c.status === "answered" || c.status === "skipped")
+      .map((c) => key(c.step, c.question)),
   );
   const seen = new Set<string>();
   const out: string[] = [];
@@ -57,45 +71,144 @@ export function recordUnanswered(
   return questions.map((question) => ({ step, question, status: "unanswered", at }));
 }
 
+type PromptResult =
+  | { readonly kind: "answer"; readonly text: string }
+  | { readonly kind: "stopped" };
+
 /**
- * Asks questions in order. A blank answer is "skipped"; undefined stops asking and marks the
- * rest unanswered, so a closed stdin never fails a run.
+ * Asks questions in order. A blank answer is "skipped"; undefined, a rejection, a caller abort or
+ * a per-question timeout stops asking and marks the rest unanswered, so a closed stdin never
+ * fails a run.
  */
 export async function askQuestions(input: {
   readonly ask: Ask;
   readonly step: string;
   readonly questions: readonly string[];
   readonly signal?: AbortSignal;
+  /** Per-question wait limit in ms; 0 or absent leaves the prompt unbounded. */
+  readonly timeoutMs?: number;
+  /** Called when a question's timeout expires, before the current and remaining become unanswered. */
+  readonly onTimeout?: (question: string) => void;
+  /** Answers from outside the terminal prompt (e.g. the inbox). */
+  readonly externalAnswers?: ExternalAnswerSource;
   readonly now?: () => string;
 }): Promise<Clarification[]> {
   const at = input.now ?? (() => new Date().toISOString());
   const out: Clarification[] = [];
-  let stopped = false;
-  for (const question of input.questions) {
-    if (stopped || input.signal?.aborted === true) {
-      out.push({ step: input.step, question, status: "unanswered", at: at() });
-      continue;
+  const external = new Map<string, string>();
+  let current:
+    | { readonly question: string; readonly resolve: (answer: string) => void }
+    | undefined;
+  const onExternalAnswer = (question: string, answer: string): void => {
+    const trimmed = question.trim();
+    external.set(trimmed, answer);
+    if (current?.question === trimmed) {
+      const waiter = current;
+      current = undefined;
+      waiter.resolve(answer);
     }
-    let answer: string | undefined;
-    try {
-      answer = await input.ask(question);
-    } catch {
-      // A rejected question is unanswered; the run continues.
-      answer = undefined;
-    }
-    if (answer === undefined) {
-      stopped = true;
-      out.push({ step: input.step, question, status: "unanswered", at: at() });
-      continue;
-    }
+  };
+  const unsubscribe = input.externalAnswers?.subscribe?.(onExternalAnswer);
+  const settle = (question: string, answer: string): void => {
     const text = answer.trim();
     out.push(
       text === ""
         ? { step: input.step, question, status: "skipped", at: at() }
         : { step: input.step, question, status: "answered", answer: text, at: at() },
     );
+  };
+  let stopped = false;
+  try {
+    for (const question of input.questions) {
+      if (stopped || input.signal?.aborted === true) {
+        out.push({ step: input.step, question, status: "unanswered", at: at() });
+        continue;
+      }
+      const qkey = question.trim();
+      const known = external.get(qkey) ?? input.externalAnswers?.existing?.(question);
+      if (known !== undefined) {
+        settle(question, known);
+        continue;
+      }
+      const controller = new AbortController();
+      const onCallerAbort = (): void => controller.abort();
+      if (input.signal !== undefined) {
+        if (input.signal.aborted) controller.abort();
+        else input.signal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+      let timedOut = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      if (input.timeoutMs !== undefined && input.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, input.timeoutMs);
+      }
+      let result: PromptResult;
+      try {
+        result = await new Promise<PromptResult>((resolve) => {
+          let settled = false;
+          let onAbort: (() => void) | undefined;
+          const finish = (value: PromptResult): void => {
+            if (settled) return;
+            settled = true;
+            if (onAbort !== undefined) controller.signal.removeEventListener("abort", onAbort);
+            current = undefined;
+            resolve(value);
+          };
+          onAbort = () => finish({ kind: "stopped" });
+          if (controller.signal.aborted) {
+            finish({ kind: "stopped" });
+            return;
+          }
+          controller.signal.addEventListener("abort", onAbort, { once: true });
+          current = {
+            question: qkey,
+            resolve: (text) => {
+              finish({ kind: "answer", text });
+              // Close the terminal prompt; its eventual undefined is ignored.
+              controller.abort();
+            },
+          };
+          let prompt: Promise<string | undefined>;
+          try {
+            prompt = input.ask(question, undefined, controller.signal);
+          } catch {
+            // A prompt that throws synchronously is unanswered; the run continues.
+            finish({ kind: "stopped" });
+            return;
+          }
+          prompt.then(
+            (text) => finish(text === undefined ? { kind: "stopped" } : { kind: "answer", text }),
+            () => finish({ kind: "stopped" }),
+          );
+        });
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        input.signal?.removeEventListener("abort", onCallerAbort);
+      }
+      if (result.kind === "stopped") {
+        stopped = true;
+        if (timedOut) input.onTimeout?.(question);
+        out.push({ step: input.step, question, status: "unanswered", at: at() });
+        continue;
+      }
+      settle(question, result.text);
+    }
+  } finally {
+    current = undefined;
+    unsubscribe?.();
   }
   return out;
+}
+
+/** Maps stale `pending` records to `unanswered`, keeping order, fields and other statuses. */
+export function normalizePendingClarifications(records: readonly Clarification[]): Clarification[] {
+  return records.map((record) =>
+    record.status === "pending"
+      ? { step: record.step, question: record.question, status: "unanswered", at: record.at }
+      : record,
+  );
 }
 
 /** Merge new records by step+question, keeping the original order. */
@@ -109,8 +222,20 @@ export function upsertClarifications(
 }
 
 const answerLine = (record: Clarification): string => {
-  if (record.status === "answered") return record.answer ?? "";
-  return record.status === "skipped" ? "_(skipped)_" : "_(not answered yet)_";
+  switch (record.status) {
+    case "answered":
+      return record.answer ?? "";
+    case "skipped":
+      return "_(skipped)_";
+    case "pending":
+      return "_(awaiting answer)_";
+    case "unanswered":
+      return "_(not answered yet)_";
+    default: {
+      const unhandled: never = record.status;
+      throw new Error(`unhandled clarification status: ${String(unhandled)}`);
+    }
+  }
 };
 
 /** The marked block written into the change's `questions.md`. */

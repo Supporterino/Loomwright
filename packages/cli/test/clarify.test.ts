@@ -7,6 +7,7 @@ import type { Handoff } from "@loomwright/core/handoff/schema";
 import {
   askQuestions,
   mergeQuestionsBlock,
+  normalizePendingClarifications,
   renderQuestions,
   unansweredQuestions,
   upsertClarifications,
@@ -88,6 +89,181 @@ describe("clarification records", () => {
       ["Q3", "skipped", undefined],
     ]);
   });
+
+  test("A pending question is asked again", () => {
+    expect(
+      unansweredQuestions(
+        handoff(["Pending?", "Answered?", "Skipped?", "Unanswered?"]),
+        [
+          record("Pending?", "pending"),
+          record("Answered?", "answered", "yes"),
+          record("Skipped?", "skipped"),
+          record("Unanswered?", "unanswered"),
+        ],
+        "design",
+      ),
+    ).toEqual(["Pending?", "Unanswered?"]);
+  });
+
+  test("Settling replaces the pending record", () => {
+    const merged = upsertClarifications(
+      [record("Q1", "pending"), record("Q2", "pending")],
+      [record("Q1", "answered", "Postgres"), record("Q2", "skipped")],
+    );
+    expect(merged.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "answered", "Postgres"],
+      ["Q2", "skipped", undefined],
+    ]);
+    expect(merged.some((r) => r.status === "pending")).toBe(false);
+  });
+
+  test("Resume normalizes a stale pending record", () => {
+    const pendingWithAnswer: Clarification = {
+      ...record("Q2", "pending"),
+      answer: "stale",
+    };
+    const records = [
+      record("Q1", "answered", "yes"),
+      pendingWithAnswer,
+      record("Q3", "skipped"),
+      record("Q4", "unanswered"),
+    ];
+    const normalized = normalizePendingClarifications(records);
+    expect(normalized.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "answered", "yes"],
+      ["Q2", "unanswered", undefined],
+      ["Q3", "skipped", undefined],
+      ["Q4", "unanswered", undefined],
+    ]);
+    expect(records[1]?.status).toBe("pending");
+  });
+
+  test("an aborted wait settles the current and remaining questions as unanswered", async () => {
+    const controller = new AbortController();
+    let promptSignal: AbortSignal | undefined;
+    const records = await askQuestions({
+      ask: (question, _initial, signal) => {
+        if (question === "Q1") return Promise.resolve("A1");
+        promptSignal = signal;
+        controller.abort();
+        return new Promise(() => {});
+      },
+      step: "design",
+      questions: ["Q1", "Q2", "Q3"],
+      signal: controller.signal,
+      now: () => "t",
+    });
+    expect(promptSignal?.aborted).toBe(true);
+    expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "answered", "A1"],
+      ["Q2", "unanswered", undefined],
+      ["Q3", "unanswered", undefined],
+    ]);
+  });
+
+  test("The default leaves the wait unbounded", async () => {
+    for (const timeout of [undefined, 0] as const) {
+      const signals: (AbortSignal | undefined)[] = [];
+      const timeouts: string[] = [];
+      const records = await askQuestions({
+        ask: async (_question, _initial, signal) => {
+          signals.push(signal);
+          await Bun.sleep(5);
+          return "A";
+        },
+        step: "design",
+        questions: ["Q1"],
+        ...(timeout === undefined ? {} : { timeoutMs: timeout }),
+        onTimeout: (question) => timeouts.push(question),
+        now: () => "t",
+      });
+      expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+        ["Q1", "answered", "A"],
+      ]);
+      expect(timeouts).toEqual([]);
+      expect(signals[0]?.aborted).toBe(false);
+    }
+  });
+
+  test("A clarify timeout records unanswered and continues", async () => {
+    const timeouts: string[] = [];
+    const records = await askQuestions({
+      ask: (question) => (question === "Q1" ? Promise.resolve("A1") : new Promise(() => {})),
+      step: "design",
+      questions: ["Q1", "Q2", "Q3"],
+      timeoutMs: 5,
+      onTimeout: (question) => timeouts.push(question),
+      now: () => "t",
+    });
+    expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "answered", "A1"],
+      ["Q2", "unanswered", undefined],
+      ["Q3", "unanswered", undefined],
+    ]);
+    expect(timeouts).toEqual(["Q2"]);
+  });
+
+  test("Earlier answers survive a later timeout", async () => {
+    const records = await askQuestions({
+      ask: (question) => (question === "Q1" ? Promise.resolve("A1") : new Promise(() => {})),
+      step: "design",
+      questions: ["Q1", "Q2"],
+      timeoutMs: 5,
+      now: () => "t",
+    });
+    expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "answered", "A1"],
+      ["Q2", "unanswered", undefined],
+    ]);
+  });
+
+  test("an external answer closes the current prompt and later answers skip their prompt", async () => {
+    const asked: string[] = [];
+    let promptSignal: AbortSignal | undefined;
+    const records = await askQuestions({
+      ask: (question, _initial, signal) => {
+        asked.push(question);
+        promptSignal = signal;
+        return new Promise(() => {});
+      },
+      step: "design",
+      questions: ["Q1", "Q2", "Q3"],
+      now: () => "t",
+      externalAnswers: {
+        existing: (question) => (question === "Q3" ? " A3 " : undefined),
+        subscribe: (onAnswer) => {
+          queueMicrotask(() => {
+            onAnswer("Q1", " A1 ");
+            onAnswer("Q2", " A2 ");
+          });
+          return () => {};
+        },
+      },
+    });
+    expect(promptSignal?.aborted).toBe(true);
+    expect(asked).toEqual(["Q1"]);
+    expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "answered", "A1"],
+      ["Q2", "answered", "A2"],
+      ["Q3", "answered", "A3"],
+    ]);
+  });
+
+  test("a blank external answer is skipped", async () => {
+    const records = await askQuestions({
+      ask: async () => "not asked",
+      step: "design",
+      questions: ["Q1", "Q2"],
+      now: () => "t",
+      externalAnswers: {
+        existing: (question) => (question === "Q1" ? "   " : undefined),
+      },
+    });
+    expect(records.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "skipped", undefined],
+      ["Q2", "answered", "not asked"],
+    ]);
+  });
 });
 
 describe("clarification files", () => {
@@ -110,6 +286,19 @@ describe("clarification files", () => {
     expect(
       mergeQuestionsBlock(merged, renderQuestions([record("Only?", "unanswered")])),
     ).not.toContain("Which repo?");
+  });
+
+  test("Pending is recorded and announced before asking: renders pending as awaiting answer", () => {
+    const block = renderQuestions([
+      record("Pending?", "pending"),
+      record("Answered?", "answered", "backend"),
+      record("Skipped?", "skipped"),
+      record("Open?", "unanswered"),
+    ]);
+    expect(block).toContain("**Answer:** _(awaiting answer)_");
+    expect(block).toContain("**Answer:** backend");
+    expect(block).toContain("**Answer:** _(skipped)_");
+    expect(block).toContain("**Answer:** _(not answered yet)_");
   });
 
   test("writes the local copy and the change's questions.md", () => {

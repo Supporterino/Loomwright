@@ -90,7 +90,7 @@ export const Clarification = z.strictObject({
   /** "intake" or "design". */
   step: z.string(),
   question: z.string(),
-  status: z.enum(["answered", "skipped", "unanswered"]),
+  status: z.enum(["pending", "answered", "skipped", "unanswered"]),
   answer: z.string().optional(),
   at: z.string(),
 });
