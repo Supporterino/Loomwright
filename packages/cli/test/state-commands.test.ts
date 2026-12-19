@@ -116,6 +116,67 @@ describe("status, retry and abort", () => {
     expect(json.runs.map((r) => r.id).sort()).toEqual(["add-x", "next-thing"]);
   });
 
+  test("status reports the pending question", async () => {
+    const run = loadRun(fx.root, "add-x");
+    if (run === undefined) throw new Error("the seeded run is missing");
+    run.clarifications = [
+      { step: "design", question: "Which repo?", status: "pending", at: ISO },
+      { step: "design", question: "Which branch?", status: "pending", at: ISO },
+    ];
+    saveRun(fx.root, run);
+    const text = await cli(fx.root, "status", "add-x");
+    expect(text.code).toBe(ExitCode.Ok);
+    const awaiting = text.out.split("\n").find((line) => line.includes("awaiting answer"));
+    expect(awaiting).toBeDefined();
+    const awaitingLine = awaiting ?? "";
+    expect(awaitingLine).toContain("design");
+    expect(awaitingLine).toContain("2 questions");
+    expect(awaitingLine).toContain("loomwright tui (Q)");
+    const json = JSON.parse((await cli(fx.root, "status", "add-x", "--json")).out) as {
+      runs: { id: string; clarifications: { step: string; status: string }[] }[];
+    };
+    const documented = json.runs.find((r) => r.id === "add-x");
+    expect(documented?.clarifications).toMatchObject([
+      { step: "design", question: "Which repo?", status: "pending" },
+      { step: "design", question: "Which branch?", status: "pending" },
+    ]);
+  });
+
+  test("status shows no awaiting line after settling", async () => {
+    const run = loadRun(fx.root, "add-x");
+    if (run === undefined) throw new Error("the seeded run is missing");
+    run.clarifications = [
+      { step: "intake", question: "Any auth?", status: "answered", answer: "No", at: ISO },
+      { step: "design", question: "Which repo?", status: "skipped", at: ISO },
+      { step: "design", question: "Which branch?", status: "unanswered", at: ISO },
+    ];
+    saveRun(fx.root, run);
+    const text = await cli(fx.root, "status", "add-x");
+    expect(text.code).toBe(ExitCode.Ok);
+    expect(text.out).not.toContain("awaiting answer");
+    expect(text.out).not.toContain("loomwright tui (Q)");
+  });
+
+  test("events prints the pending question line", async () => {
+    const log = eventLogPath(fx.root, "add-x");
+    mkdirSync(dirname(log), { recursive: true });
+    const line = JSON.stringify(
+      RunEvent.parse({
+        v: 1,
+        runId: "add-x",
+        seq: 1,
+        ts: ISO,
+        type: "question.raised",
+        data: { step: "design", question: "Which repo?", status: "pending" },
+      }),
+    );
+    writeFileSync(log, `${line}\n`);
+    const result = await cli(fx.root, "events", "add-x");
+    expect(result.code).toBe(ExitCode.Ok);
+    expect(result.out).toContain(line);
+    expect(result.out).toContain('"status":"pending"');
+  });
+
   test("status --json deep-equals the document Factory.status() returns", async () => {
     const factory = await open(fx.root);
     const all = JSON.parse((await cli(fx.root, "status", "--json")).out) as unknown;

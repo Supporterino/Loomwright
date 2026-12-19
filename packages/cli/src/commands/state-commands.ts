@@ -131,6 +131,13 @@ function printRun(
         : "not active";
   io.out(`change ${run.id} — ${run.phase} (${role}; factory ${run.factoryVersion})`);
   if (run.pausedReason) io.out(`  paused: ${run.pausedReason}`);
+  const pending = run.clarifications.filter((c) => c.status === "pending");
+  if (pending.length > 0) {
+    const steps = [...new Set(pending.map((c) => c.step))];
+    io.out(
+      `  awaiting answer: ${steps.join(", ")} — ${pending.length} question${pending.length === 1 ? "" : "s"} (loomwright tui (Q))`,
+    );
+  }
   if (run.specFindings.length > 0) {
     io.out(
       `  spec findings (${run.specFindings.length}): run \`loomwright reword ${run.id}\` or \`loomwright reapprove ${run.id}\``,
