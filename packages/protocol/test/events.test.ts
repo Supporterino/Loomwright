@@ -217,6 +217,30 @@ describe("event families", () => {
     const { changeDir: _changeDir, ...missingChangeDir } = event.data;
     expect(RunEvent.safeParse({ ...event, data: missingChangeDir }).success).toBe(false);
   });
+
+  test("Pending status is additive for the protocol: question.raised parses pending at version 1", () => {
+    const event = {
+      ...base(1),
+      type: "question.raised",
+      data: { step: "design", question: "Which repo?", status: "pending" },
+    } as const;
+    expect(RunEvent.parse(event)).toEqual(event);
+    expect(PROTOCOL_VERSION).toBe(1);
+    expect(event.v).toBe(1);
+    for (const status of ["answered", "skipped", "unanswered", "pending"]) {
+      expect(
+        RunEvent.safeParse({ ...base(1), type: "question.raised", data: { ...event.data, status } })
+          .success,
+      ).toBe(true);
+    }
+    expect(
+      RunEvent.safeParse({
+        ...base(1),
+        type: "question.raised",
+        data: { ...event.data, status: "deferred" },
+      }).success,
+    ).toBe(false);
+  });
 });
 
 const MODULE_SPECIFIER =

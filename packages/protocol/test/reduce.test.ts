@@ -170,6 +170,108 @@ test("question events append and answer by step and question", () => {
   ]);
 });
 
+test("Pending status is additive for the protocol: reduce replays a pending question at version 1", () => {
+  const snapshot = reduce([
+    started(),
+    transition(2, "question.raised", {
+      step: "design",
+      question: "Which repo?",
+      status: "pending",
+    }),
+  ]);
+  expect(snapshot.v).toBe(1);
+  expect(snapshot.questions).toEqual([
+    { step: "design", question: "Which repo?", status: "pending" },
+  ]);
+  // A stream without pending questions reduces exactly as before.
+  expect(
+    reduce([
+      started(),
+      transition(2, "question.raised", {
+        step: "design",
+        question: "Which repo?",
+        status: "unanswered",
+      }),
+    ]).questions,
+  ).toEqual([{ step: "design", question: "Which repo?", status: "unanswered" }]);
+});
+
+test("Settling replaces the pending record: pending then settled question.answered has no duplicate", () => {
+  const snapshot = reduce([
+    transition(1, "question.raised", {
+      step: "design",
+      question: "Which repo?",
+      status: "pending",
+    }),
+    transition(2, "question.answered", {
+      step: "design",
+      question: "Which repo?",
+      status: "answered",
+      answer: "loomwright",
+    }),
+    transition(3, "question.raised", {
+      step: "intake",
+      question: "Which language?",
+      status: "pending",
+    }),
+    transition(4, "question.raised", {
+      step: "intake",
+      question: "Which language?",
+      status: "skipped",
+    }),
+  ]);
+  expect(snapshot.questions).toEqual([
+    { step: "design", question: "Which repo?", status: "answered", answer: "loomwright" },
+    { step: "intake", question: "Which language?", status: "skipped" },
+  ]);
+});
+
+test("Reduce upserts a repeated question: pending then answered question.raised leaves one row", () => {
+  const snapshot = reduce([
+    transition(1, "question.raised", {
+      step: "design",
+      question: "Which repo?",
+      status: "pending",
+    }),
+    transition(2, "question.raised", {
+      step: "design",
+      question: "Which repo?",
+      status: "answered",
+      answer: "loomwright",
+    }),
+  ]);
+  expect(snapshot.questions).toEqual([
+    { step: "design", question: "Which repo?", status: "answered", answer: "loomwright" },
+  ]);
+});
+
+test("Parity holds while pending: a checkpoint with a pending question matches a one-pass reduce", () => {
+  const first = [
+    started(),
+    transition(2, "question.raised", {
+      step: "design",
+      question: "Which repo?",
+      status: "pending",
+    }),
+  ];
+  const rest = [
+    transition(3, "question.raised", {
+      step: "design",
+      question: "Which repo?",
+      status: "answered",
+      answer: "loomwright",
+    }),
+  ];
+  const checkpoint = reduce(first);
+  expect(checkpoint.questions).toEqual([
+    { step: "design", question: "Which repo?", status: "pending" },
+  ]);
+  const before = structuredClone(checkpoint);
+  const resumed = reduce(rest, checkpoint);
+  expect(checkpoint).toEqual(before);
+  expect(resumed).toEqual(reduce([...first, ...rest]));
+});
+
 test("approval events record hash, commit and approver", () => {
   const requested = reduce([
     transition(1, "approval.requested", { specHash: "hash", specCommit: "commit" }),

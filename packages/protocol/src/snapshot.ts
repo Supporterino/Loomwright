@@ -20,7 +20,7 @@ export interface RunSnapshot {
   questions: {
     step: string;
     question: string;
-    status: "answered" | "skipped" | "unanswered";
+    status: "pending" | "answered" | "skipped" | "unanswered";
     answer?: string;
   }[];
   approval: { specHash: string; specCommit: string; approver: string } | null;
@@ -72,12 +72,14 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set(EVENT_TYPES);
 
 type SnapshotQuestion = RunSnapshot["questions"][number];
 
-function toQuestion(data: {
+interface QuestionInput {
   step: string;
   question: string;
-  status: "answered" | "skipped" | "unanswered";
+  status: SnapshotQuestion["status"];
   answer?: string | undefined;
-}): SnapshotQuestion {
+}
+
+function toQuestion(data: QuestionInput): SnapshotQuestion {
   return {
     step: data.step,
     question: data.question,
@@ -117,6 +119,15 @@ export function reduce(events: readonly RunEvent[], from?: RunSnapshot): RunSnap
   const upsertTask = (task: { id: string }, status: TaskStatus, attempt?: number): void => {
     const previous = snapshot.tasks[task.id];
     snapshot.tasks[task.id] = { status, attempt: attempt ?? previous?.attempt ?? 0 };
+  };
+
+  const upsertQuestion = (data: QuestionInput): void => {
+    const record = toQuestion(data);
+    const index = snapshot.questions.findIndex(
+      (q) => q.step === data.step && q.question === data.question,
+    );
+    if (index === -1) snapshot.questions.push(record);
+    else snapshot.questions[index] = record;
   };
 
   for (const event of events) {
@@ -211,18 +222,9 @@ export function reduce(events: readonly RunEvent[], from?: RunSnapshot): RunSnap
         };
         break;
       case "question.raised":
-        snapshot.questions.push(toQuestion(event.data));
+      case "question.answered":
+        upsertQuestion(event.data);
         break;
-      case "question.answered": {
-        const { step, question } = event.data;
-        const record = toQuestion(event.data);
-        const index = snapshot.questions.findIndex(
-          (q) => q.step === step && q.question === question,
-        );
-        if (index === -1) snapshot.questions.push(record);
-        else snapshot.questions[index] = record;
-        break;
-      }
       case "approval.pending":
         snapshot.pendingApproval = { ...event.data };
         break;

@@ -95,7 +95,7 @@ const TaskRef = z.object({
   title: z.string().optional(),
 });
 
-const QuestionStatus = z.enum(["answered", "skipped", "unanswered"]);
+const QuestionStatus = z.enum(["pending", "answered", "skipped", "unanswered"]);
 
 const BranchInfo = z.object({ branch: z.string(), base: z.string() });
 

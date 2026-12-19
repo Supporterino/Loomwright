@@ -260,6 +260,7 @@ function statusGlyph(record: QuestionRow, glyphs: GlyphSet): string {
     case "skipped":
       return glyphs.skipped;
     case "unanswered":
+    case "pending":
       return glyphs.pending;
     default: {
       const unhandled: never = record.status;
@@ -294,6 +295,9 @@ function recordLines(
           ? `  ${recordedLabel(glyphs)}`
           : `  unanswered ${dash(glyphs)} Enter answers`,
       );
+      break;
+    case "pending":
+      lines.push(`  awaiting answer ${dash(glyphs)} Enter answers`);
       break;
     default: {
       const unhandled: never = record.status;

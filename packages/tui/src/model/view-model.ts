@@ -91,7 +91,7 @@ export interface QuestionRow {
   readonly question: string;
   /** The stored text, newlines intact, so `Factory.answer` can match the clarification. */
   readonly rawQuestion: string;
-  readonly status: "answered" | "skipped" | "unanswered";
+  readonly status: "pending" | "answered" | "skipped" | "unanswered";
   readonly answer?: string;
   readonly questionsFile: string;
 }
@@ -265,7 +265,7 @@ function taskRow(
 interface QuestionRecord {
   readonly step: string;
   readonly question: string;
-  readonly status: "answered" | "skipped" | "unanswered";
+  readonly status: "pending" | "answered" | "skipped" | "unanswered";
   readonly answer?: string | undefined;
 }
 
