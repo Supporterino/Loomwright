@@ -291,6 +291,8 @@ function mergeQuestions(
     if (runRow.status === "answered" && row.status !== "answered") return runRow;
     // A re-asked question is persisted pending before its new event reaches the snapshot tail.
     if (runRow.status === "pending" && row.status === "unanswered") return runRow;
+    // A settled run-state row wins over a stale pending snapshot row.
+    if (row.status === "pending" && runRow.status !== "pending") return runRow;
     return row;
   });
   // A record the event tail has not seen yet still comes from run state.

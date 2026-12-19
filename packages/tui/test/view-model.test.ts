@@ -649,6 +649,33 @@ describe("buildViewModel", () => {
     expect(questions[0]?.status).toBe("pending");
   });
 
+  test("a skipped run-state record beats a stale pending snapshot row", () => {
+    const run = runState({
+      clarifications: [{ step: "intake", question: "Which repo?", status: "skipped", at: ISO }],
+    });
+    resetSeq();
+    const events = [
+      event("question.raised", { step: "intake", question: "Which repo?", status: "pending" }),
+    ];
+    const questions = buildViewModel(runInput(run, events)).run?.questions ?? [];
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.status).toBe("skipped");
+    expect(questions[0]?.answer).toBeUndefined();
+  });
+
+  test("an unanswered run-state record beats a stale pending snapshot row", () => {
+    const run = runState({
+      clarifications: [{ step: "intake", question: "Which repo?", status: "unanswered", at: ISO }],
+    });
+    resetSeq();
+    const events = [
+      event("question.raised", { step: "intake", question: "Which repo?", status: "pending" }),
+    ];
+    const questions = buildViewModel(runInput(run, events)).run?.questions ?? [];
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.status).toBe("unanswered");
+  });
+
   test("approval: pending gives hash and change dir, granted adds commit and approver", () => {
     const run = runState({ phase: "awaiting-approval" });
     resetSeq();
