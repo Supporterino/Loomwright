@@ -28,13 +28,14 @@ import { ExitCode } from "../src/exit-codes.ts";
 import { open } from "../src/factory.ts";
 import type { Finding } from "../src/handoff/schema.ts";
 import { approve } from "../src/pipeline/approve.ts";
+import { recordPending } from "../src/pipeline/clarify.ts";
 import { interruptMessage, Pipeline } from "../src/pipeline/context.ts";
 import { design, intake } from "../src/pipeline/design.ts";
 import { drive } from "../src/pipeline/drive.ts";
 import { Progress } from "../src/pipeline/progress.ts";
 import type { AgentRuntime, Usage } from "../src/runtime/types.ts";
 import { claimActive, releaseActive } from "../src/state/active.ts";
-import { loadRun, newRun, saveRun } from "../src/state/run.ts";
+import { loadRun, newRun, saveRun, updateRun } from "../src/state/run.ts";
 
 const ID = "add-health";
 
@@ -449,6 +450,51 @@ describe("design clarify wait lifecycle", () => {
       await releaseActive(fx.root, ID).catch(() => {
         // The fixture removes the workspace; a missing lock is fine.
       });
+      fx.cleanup();
+    }
+  });
+
+  test("Resume normalizes a stale pending record and announces it as unanswered", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const question = "Which storage backend?";
+      const sink = new MemorySink();
+      const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime: new ScriptedRuntime(script()),
+        out: () => {},
+        signal: new AbortController().signal,
+        events: { sink },
+        heartbeatMs: 0,
+      });
+      expect(await intake(p, "Add math helpers")).toBe(ID);
+      // A crash right after the pending question was persisted and announced.
+      await updateRun(fx.root, ID, (d) => {
+        d.phase = "design";
+        d.clarifications = recordPending("design", [question], "2026-01-01T00:00:00.000Z");
+      });
+      p.emit("question.raised", { step: "design", question, status: "pending" });
+
+      const outcome = await drive(p, ID);
+      p.progress.stop();
+
+      expect(outcome.phase).toBe("awaiting-approval");
+      const run = loadRun(fx.root, ID);
+      if (run === undefined) throw new Error("the resumed run state is missing");
+      expect(run.clarifications).toEqual([
+        {
+          step: "design",
+          question,
+          status: "unanswered",
+          at: "2026-01-01T00:00:00.000Z",
+        },
+      ]);
+      expect(sink.ofType("question.raised").map((event) => event.data)).toEqual([
+        { step: "design", question, status: "pending" },
+        { step: "design", question, status: "unanswered" },
+      ]);
+      const uptoSeq = sink.events.at(-1)?.seq ?? 0;
+      expect(compareSnapshots(sink.events, [{ name: "after resume", run, uptoSeq }])).toEqual([]);
+    } finally {
       fx.cleanup();
     }
   });

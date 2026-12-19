@@ -105,7 +105,7 @@ async function askWithWait(
 }
 
 /** Emits one clarification as its event; intake replays its records once the stream is bound. */
-function emitQuestion(p: Pipeline, record: Clarification): void {
+export function emitQuestion(p: Pipeline, record: Clarification): void {
   p.emit("question.raised", {
     step: record.step,
     question: record.question,
