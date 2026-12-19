@@ -131,6 +131,44 @@ describe("Factory commands", () => {
     expect(existsSync(inboxOf())).toBe(false);
   });
 
+  test("A direct answer settles a pending record: Factory.answer with no live driver", async () => {
+    const run = newRun(ID, RUN_REQUEST, "awaiting-approval");
+    run.clarifications = [
+      { step: "design", question: "Ship it?", status: "pending", at: "2026-01-01T00:00:00.000Z" },
+    ];
+    mkdirSync(join(fx.root, "openspec", "changes", ID), { recursive: true });
+    saveRun(fx.root, run);
+    const factory = await open(fx.root);
+
+    await factory.answer(ID, "Postgres", "Ship it?");
+
+    const after = loadRun(fx.root, ID);
+    expect(after?.clarifications).toEqual([
+      {
+        step: "design",
+        question: "Ship it?",
+        status: "answered",
+        answer: "Postgres",
+        at: expect.any(String),
+      },
+    ]);
+    expect(after?.clarifications.some((record) => record.status === "pending")).toBe(false);
+    const answered = questionEvents();
+    expect(answered).toHaveLength(1);
+    expect(answered[0]?.data).toMatchObject({
+      step: "design",
+      question: "Ship it?",
+      status: "answered",
+      answer: "Postgres",
+    });
+    expect(readFileSync(join(fx.root, ".factory", "clarifications", `${ID}.md`), "utf8")).toContain(
+      "**Answer:** Postgres",
+    );
+    expect(
+      readFileSync(join(fx.root, "openspec", "changes", ID, "questions.md"), "utf8"),
+    ).toContain("**Answer:** Postgres");
+  });
+
   test("the draft's questions file is the one rewritten", async () => {
     const draft = join(".factory", "worktrees", ID, "app", "draft");
     seedQuestion({ draft });

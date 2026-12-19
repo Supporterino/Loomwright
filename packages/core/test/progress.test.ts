@@ -355,6 +355,15 @@ describe("Progress", () => {
     expect(withGate).toContain("running 1:");
     expect(withGate).toContain("[1.2] test");
     expect(withGate).toContain("waiting for your answer (design, 2 questions)");
+
+    progress.install("1.3", "app", "start");
+    clock += 30_000;
+    progress.tick();
+    const withInstall = lines.at(-1) ?? "";
+    expect(withInstall).toContain("running 2:");
+    expect(withInstall).toContain("[1.3] install app");
+    expect(withInstall).not.toContain("adopt");
+    expect(withInstall).toContain("waiting for your answer (design, 2 questions)");
     progress.stop();
   });
 
