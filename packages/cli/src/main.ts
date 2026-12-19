@@ -103,13 +103,31 @@ export async function askYesNo(question: string): Promise<boolean> {
   }
 }
 
-export async function askText(question: string, initial?: string): Promise<string | undefined> {
+export async function askText(
+  question: string,
+  initial?: string,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  if (signal?.aborted === true) return undefined;
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  let onAbort: (() => void) | undefined;
   try {
     const suffix = initial === undefined || initial === "" ? "" : ` (${initial})`;
-    const answer = (await rl.question(`${question}${suffix}: `)).trim();
-    return answer === "" ? initial : answer;
+    const asking = rl.question(`${question}${suffix}: `);
+    // readline leaves its question promise pending when closed; race an abort that settles clear.
+    const aborted = new Promise<undefined>((resolve) => {
+      onAbort = (): void => {
+        rl.close();
+        resolve(undefined);
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+    const answer = await Promise.race([asking, aborted]);
+    if (answer === undefined) return undefined;
+    const trimmed = answer.trim();
+    return trimmed === "" ? initial : trimmed;
   } finally {
+    if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
     rl.close();
   }
 }

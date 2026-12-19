@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import type { Handoff } from "@loomwright/core/handoff/schema";
 import {
@@ -15,7 +16,29 @@ import {
 } from "@loomwright/core/pipeline/clarify";
 import { clarifyPrompt } from "@loomwright/core/pipeline/prompts";
 import type { Clarification } from "@loomwright/core/state/run";
-import { runCli } from "../src/main.ts";
+import { askText, runCli } from "../src/main.ts";
+
+const mainPath = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+
+async function runAskTextProbe(input: string | undefined, source: string): Promise<string> {
+  const child = Bun.spawn([process.execPath, "-e", source], {
+    stdin: input === undefined ? "pipe" : new TextEncoder().encode(input),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
+  try {
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    if (exitCode !== 0) throw new Error(`askText probe failed (${String(exitCode)}): ${stderr}`);
+    return stdout.trim();
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const handoff = (openQuestions: string[]): Handoff => ({
   status: "done",
@@ -363,6 +386,43 @@ describe("clarify prompt", () => {
     expect(prompt).toContain("Q: Which status?");
     expect(prompt).toContain("A: 404");
     expect(prompt).toContain("narrowest reasonable reading");
+  });
+});
+
+describe("CLI askText", () => {
+  test("askText resolves undefined when the signal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    expect(await askText("Question?", "initial", controller.signal)).toBeUndefined();
+  });
+
+  test("A timeout records unanswered and continues: aborting while waiting closes askText", async () => {
+    const source = `
+      import { askText } from ${JSON.stringify(mainPath)};
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 20);
+      const answer = await askText("Question?", undefined, controller.signal);
+      console.log("RESULT:" + String(answer));
+    `;
+    expect(await runAskTextProbe(undefined, source)).toContain("RESULT:undefined");
+  });
+
+  test("askText returns the typed text and falls back to initial on blank", async () => {
+    const typed = `
+      import { askText } from ${JSON.stringify(mainPath)};
+      const controller = new AbortController();
+      const answer = await askText("Question?", undefined, controller.signal);
+      controller.abort();
+      console.log("RESULT:" + JSON.stringify(answer));
+    `;
+    expect(await runAskTextProbe("  typed  \n", typed)).toContain('RESULT:"typed"');
+
+    const blank = `
+      import { askText } from ${JSON.stringify(mainPath)};
+      const answer = await askText("Question?", "fallback");
+      console.log("RESULT:" + JSON.stringify(answer));
+    `;
+    expect(await runAskTextProbe("\n", blank)).toContain('RESULT:"fallback"');
   });
 });
 
