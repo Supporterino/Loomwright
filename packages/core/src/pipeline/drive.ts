@@ -8,10 +8,9 @@ import { readOrCorrupt } from "../state/files.ts";
 import { loadRun, type Phase } from "../state/run.ts";
 import { applyInboxAnswer } from "./answer.ts";
 import { verifyApproval } from "./approve.ts";
-import { normalizePendingClarifications, specDirFor, writeClarifications } from "./clarify.ts";
 import { ChangeAborted, type Pipeline } from "./context.ts";
 import { contractPhase } from "./contracts.ts";
-import { design, emitQuestion, specDir } from "./design.ts";
+import { design, normalizeStalePending, specDir } from "./design.ts";
 import {
   archivedName,
   close,
@@ -201,31 +200,6 @@ async function consumeCommands(p: Pipeline, id: string): Promise<boolean> {
 function bindStream(p: Pipeline, id: string): void {
   p.bindRun(id);
   if (p.events.lastSeq === 0) p.emit("run.started", { phase: p.run(id).phase });
-}
-
-/**
- * A crash between persisting a pending clarification and settling it must not leave the run
- * waiting forever: on pick-up every stale `pending` becomes `unanswered` and both files follow.
- */
-async function normalizeStalePending(p: Pipeline, id: string): Promise<void> {
-  const run = p.run(id);
-  const pending = run.clarifications.filter((record) => record.status === "pending");
-  if (pending.length === 0) return;
-  const updated = await p.update(id, (d) => {
-    d.clarifications = normalizePendingClarifications(d.clarifications);
-  });
-  writeClarifications({
-    root: p.root,
-    id,
-    specDir: specDirFor(p.root, run.draft),
-    records: updated.clarifications,
-  });
-  for (const record of updated.clarifications) {
-    if (record.status !== "unanswered") continue;
-    if (!pending.some((old) => old.step === record.step && old.question === record.question))
-      continue;
-    emitQuestion(p, record);
-  }
 }
 
 /** Drives one change as far as it can go; continues with the next queued change on close. */

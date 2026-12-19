@@ -16,6 +16,7 @@ import { inboxAnswerSource } from "./answer.ts";
 import {
   type Ask,
   askQuestions,
+  normalizePendingClarifications,
   recordPending,
   recordUnanswered,
   specDirFor,
@@ -252,10 +253,36 @@ export async function ensureDesignBranch(p: Pipeline, id: string): Promise<strin
   return draft;
 }
 
+/**
+ * A crash between persisting a pending clarification and settling it must not leave the run
+ * waiting forever: on pick-up every stale `pending` becomes `unanswered` and both files follow.
+ */
+export async function normalizeStalePending(p: Pipeline, id: string): Promise<void> {
+  const run = p.run(id);
+  const pending = run.clarifications.filter((record) => record.status === "pending");
+  if (pending.length === 0) return;
+  const updated = await p.update(id, (d) => {
+    d.clarifications = normalizePendingClarifications(d.clarifications);
+  });
+  writeClarifications({
+    root: p.root,
+    id,
+    specDir: specDir(p, run.draft),
+    records: updated.clarifications,
+  });
+  for (const record of updated.clarifications) {
+    if (record.status !== "unanswered") continue;
+    if (!pending.some((old) => old.step === record.step && old.question === record.question))
+      continue;
+    emitQuestion(p, record);
+  }
+}
+
 /** §7 step 2: explorers in parallel, then the architect, then validation with repair rounds. */
 export async function design(p: Pipeline, id: string): Promise<{ ok: boolean; issues: string[] }> {
   p.bindRun(id);
   await ensureDesignBranch(p, id);
+  await normalizeStalePending(p, id);
   const run = p.run(id);
   const adopting = run.origin === "openspec" && run.tasks.length === 0;
   const dir = specDir(p, run.draft);

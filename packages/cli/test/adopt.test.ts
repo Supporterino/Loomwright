@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ExitCode } from "@loomwright/core/exit-codes";
-import { loadRun } from "@loomwright/core/state/run";
+import { loadRun, saveRun } from "@loomwright/core/state/run";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
   createSingleRepoFixture,
@@ -210,6 +210,55 @@ describe("adopt: existing OpenSpec changes", () => {
     expect(readFileSync(join(fx.root, "openspec", "changes", ID, "tasks.md"), "utf8")).toContain(
       "repo: app",
     );
+  });
+
+  test("--normalize settles a stale pending clarification", async () => {
+    writeFiles(fx.root, changeFiles(BARE_TASKS));
+    await commit(fx.root, "docs(spec): add existing change");
+    expect((await cli(fx.root, "adopt", ID)).code).toBe(ExitCode.Paused);
+    const adopted = loadRun(fx.root, ID);
+    if (adopted === undefined) throw new Error(`missing run state for ${ID}`);
+    saveRun(fx.root, {
+      ...adopted,
+      clarifications: [
+        {
+          step: "design",
+          question: "Which endpoint shape?",
+          status: "pending",
+          at: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+
+    const runtime = new ScriptedRuntime(async (call) => {
+      if (call.agent === "explorer")
+        return { handoff: { task: "explore", decisions: ["entry point: src/sum.ts"] } };
+      if (
+        call.agent === "architect" &&
+        call.prompt.startsWith("Adopt the existing OpenSpec change")
+      )
+        return {
+          edits: { [`openspec/changes/${ID}/tasks.md`]: TASKS },
+          handoff: { task: "adopt" },
+        };
+      return { handoff: {} };
+    });
+
+    const run = await cliWith(runtime, fx.root, "adopt", ID, "--normalize");
+    expect(run.code).toBe(ExitCode.Ok);
+    const after = loadRun(fx.root, ID);
+    expect(after?.clarifications.map((record) => [record.question, record.status])).toEqual([
+      ["Which endpoint shape?", "unanswered"],
+    ]);
+    const files = [
+      join(fx.root, ".factory", "clarifications", `${ID}.md`),
+      join(fx.root, "openspec", "changes", ID, "questions.md"),
+    ];
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      expect(text).toContain("_(not answered yet)_");
+      expect(text).not.toContain("awaiting answer");
+    }
   });
 });
 
