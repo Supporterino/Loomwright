@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setCommandErrorReporter, writeCommand } from "../src/events/inbox.ts";
 import { readEvents } from "../src/events/reader.ts";
 import { openStandaloneEvents } from "../src/events/standalone.ts";
-import { applyAnswerCommand } from "../src/pipeline/answer.ts";
+import { applyAnswerCommand, inboxAnswerSource } from "../src/pipeline/answer.ts";
 import { loadRun, newRun, type RunState, saveRun } from "../src/state/run.ts";
 
 const ID = "add-health";
@@ -333,5 +334,39 @@ describe("applyAnswerCommand", () => {
     expect(result).toBe("missing-run");
     expect(loadRun(root, ID)).toBeUndefined();
     expect(existsSync(join(root, ".factory", "clarifications", `${ID}.md`))).toBe(false);
+  });
+});
+
+describe("inboxAnswerSource", () => {
+  test("a failed inbox answer is reported once per wait, not every poll", async () => {
+    save([{ step: "design", question: "Ship it?", status: "pending", at: "t" }]);
+    // Block the local clarification write so applying the answer throws.
+    writeFileSync(join(root, ".factory", "clarifications"), "");
+    const problems: string[] = [];
+    const target = { root, emit: () => {} };
+    setCommandErrorReporter(target, (line) => problems.push(line));
+    const file = writeCommand(root, {
+      command: "answer",
+      runId: ID,
+      question: "Ship it?",
+      answer: "yes",
+    });
+    const source = inboxAnswerSource({
+      target,
+      id: ID,
+      step: "design",
+      questions: ["Ship it?"],
+      pollMs: 5,
+    });
+    const stop = source.subscribe?.(() => {});
+    if (stop === undefined) throw new Error("inboxAnswerSource did not provide subscribe");
+
+    const deadline = Date.now() + 1000;
+    while (problems.length === 0 && Date.now() < deadline) await Bun.sleep(5);
+    await Bun.sleep(60);
+    stop();
+
+    expect(problems).toHaveLength(1);
+    expect(existsSync(file)).toBe(true);
   });
 });

@@ -147,7 +147,7 @@ export async function applyInboxAnswer(
   }
 }
 
-const INBOX_POLL_MS = 25;
+const INBOX_POLL_MS = 250;
 
 /**
  * Polls `.factory/commands/<id>/` while a clarify round waits. Only answers naming a pending
@@ -176,6 +176,8 @@ export function inboxAnswerSource(input: {
       let stopped = false;
       let polling = false;
       const notified = new Set<string>();
+      // A file that failed once stays for consumeCommands; retrying it every tick only repeats the error.
+      const failed = new Set<string>();
       const notify = (question: string, answer: string): void => {
         if (notified.has(question)) return;
         notified.add(question);
@@ -201,6 +203,7 @@ export function inboxAnswerSource(input: {
           notifyFromRunState();
           for (const entry of readCommands(target.root, id)) {
             if (stopped) return;
+            if (failed.has(entry.file)) continue;
             const command = entry.command;
             if (entry.error !== undefined || command === undefined) continue;
             if (command.command !== "answer" || command.runId !== id) continue;
@@ -221,6 +224,9 @@ export function inboxAnswerSource(input: {
                   ),
               },
             );
+            if (result === "error" || result === "missing-run") {
+              failed.add(entry.file);
+            }
             if (result === "applied" || result === "unchanged") {
               const stored = loadRun(target.root, id)?.clarifications.find(
                 (record) => record.step === step && record.question === question,
