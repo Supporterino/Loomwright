@@ -375,14 +375,18 @@ export const adoptCommand: Command = {
     const progressIo = values.json === true ? { ...io, out: (line: string) => io.err(line) } : io;
     const results: Outcome[] = [];
     const code = await withPipeline(progressIo, "adopt", { verbosity }, async (p) => {
-      for (const change of changes) results.push(await adoptOne(p, root, config, change, options));
-      return ExitCode.Ok;
+      for (const change of changes) {
+        if (p.deps.signal.aborted) break;
+        results.push(await adoptOne(p, root, config, change, options));
+      }
+      return p.deps.signal.aborted ? ExitCode.Paused : ExitCode.Ok;
     });
     if (values.json) {
       io.out(JSON.stringify({ root, dryRun: options.dryRun, results }, null, 2));
       return code === ExitCode.Ok ? reportCode(results, options.dryRun) : code;
     }
-    return report(io, options, results);
+    const reported = report(io, options, results);
+    return code === ExitCode.Ok ? reported : code;
   },
 };
 

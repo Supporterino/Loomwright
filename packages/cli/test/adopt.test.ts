@@ -11,6 +11,7 @@ import {
   writeFiles,
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, cliWith, gitOut } from "../../../test/helpers.ts";
+import { runCli } from "../src/main.ts";
 
 const ID = "existing-change";
 const TASKS = `## 1. app
@@ -259,6 +260,61 @@ describe("adopt: existing OpenSpec changes", () => {
       expect(text).toContain("_(not answered yet)_");
       expect(text).not.toContain("awaiting answer");
     }
+  });
+
+  test("--normalize Ctrl-C during a design clarify wait exits paused and stops --all", async () => {
+    const LATER = "later-change";
+    const question = "Which endpoint shape?";
+    writeFiles(fx.root, {
+      ...changeFiles(BARE_TASKS),
+      [`openspec/changes/${LATER}/.openspec.yaml`]: "schema: spec-driven\n",
+      [`openspec/changes/${LATER}/proposal.md`]:
+        "## Why\nA later change.\n\n## What Changes\n- Add a second endpoint\n",
+      [`openspec/changes/${LATER}/tasks.md`]: BARE_TASKS,
+    });
+    await commit(fx.root, "docs(spec): add existing changes");
+
+    const runtime = new ScriptedRuntime(async (call) => {
+      if (call.agent === "explorer")
+        return { handoff: { task: "explore", decisions: ["entry point: src/sum.ts"] } };
+      if (
+        call.agent === "architect" &&
+        call.prompt.startsWith("Adopt the existing OpenSpec change")
+      )
+        return { handoff: { task: "adopt", openQuestions: [question] } };
+      return { handoff: {} };
+    });
+    let promptSignal: AbortSignal | undefined;
+    const ask = (
+      _question: string,
+      _initial?: string,
+      signal?: AbortSignal,
+    ): Promise<string | undefined> => {
+      promptSignal = signal;
+      process.emit("SIGINT");
+      if (signal?.aborted === true) return Promise.resolve(undefined);
+      return new Promise((resolve) => {
+        signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+    };
+    const out: string[] = [];
+    const err: string[] = [];
+    const before = process.listenerCount("SIGINT");
+    const code = await runCli(["adopt", "--all", "--normalize"], {
+      cwd: fx.root,
+      out: (line) => out.push(line),
+      err: (line) => err.push(line),
+      runtime: () => runtime,
+      ask,
+    });
+    expect(code).toBe(ExitCode.Paused);
+    expect(err.join("\n")).toContain(`answer in loomwright tui (Q), then loomwright resume ${ID}`);
+    expect(promptSignal?.aborted).toBe(true);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+    expect(out.join("\n")).toContain(`adopted ${ID} — design`);
+    expect(out.join("\n")).not.toContain(LATER);
+    expect(loadRun(fx.root, ID)?.phase).toBe("design");
+    expect(loadRun(fx.root, LATER)).toBeUndefined();
   });
 });
 
