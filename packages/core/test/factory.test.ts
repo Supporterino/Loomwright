@@ -578,3 +578,171 @@ describe("rewords mode", () => {
     expect(loadRun(fx.root, "toggle")?.rewords).toBe(false);
   });
 });
+describe("clarify wait interrupts", () => {
+  const question = "Which storage backend?";
+  const TASKS: ScriptedTask[] = [
+    {
+      id: "1.1",
+      title: "Add a multiply helper",
+      repo: "app",
+      deps: [],
+      touches: ["src/mul.ts"],
+      file: "src/mul.ts",
+      content: "export const mul = (a: number, b: number): number => a * b;\n",
+    },
+  ];
+  const askingRuntime = (): ScriptedRuntime => {
+    const base = factoryScript({
+      changeId: RUN,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: TASKS,
+    });
+    return new ScriptedRuntime(async (call) => {
+      const step = await base(call);
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change"))
+        return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [question] } };
+      return step;
+    });
+  };
+  const interruptingAsk = () => {
+    let promptSignal: AbortSignal | undefined;
+    let asked = 0;
+    const ask = (
+      _question: string,
+      _initial?: string,
+      signal?: AbortSignal,
+    ): Promise<string | undefined> => {
+      asked++;
+      promptSignal = signal;
+      process.emit("SIGINT");
+      if (signal?.aborted === true) return Promise.resolve(undefined);
+      return new Promise((resolve) => {
+        signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+    };
+    return { ask, signal: () => promptSignal, count: () => asked };
+  };
+  const init = async (): Promise<void> => {
+    expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+  };
+
+  test("Ctrl-C during a design prompt prints the resume guidance", async () => {
+    await init();
+    const err: string[] = [];
+    const prompt = interruptingAsk();
+    const before = process.listenerCount("SIGINT");
+    const factory = await open(fx.root, {
+      out: () => {},
+      err: (line) => err.push(line),
+      runtime: () => askingRuntime(),
+      ask: prompt.ask,
+    });
+    const outcome = await factory.run("Add math helpers");
+    expect(outcome).toEqual({ id: RUN, phase: "design", detail: "interrupted" });
+    expect(err.join("\n")).toContain(`answer in loomwright tui (Q), then loomwright resume ${RUN}`);
+    expect(err.join("\n")).not.toContain("interrupt: stopping safely");
+    expect(prompt.signal()?.aborted).toBe(true);
+    expect(prompt.count()).toBe(1);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+    const run = loadRun(fx.root, RUN);
+    if (run === undefined) throw new Error("the interrupted design left no run state");
+    expect(run.phase).toBe("design");
+    expect(run.branches["."]?.branch).toBe(`change/${RUN}`);
+    expect(run.clarifications).toEqual([
+      { step: "design", question, status: "unanswered", at: expect.any(String) },
+    ]);
+    expect(run.clarifications.some((record) => record.status === "pending")).toBe(false);
+    for (const file of [
+      join(fx.root, `openspec/changes/${RUN}/questions.md`),
+      join(fx.root, `.factory/clarifications/${RUN}.md`),
+    ]) {
+      const text = readFileSync(file, "utf8");
+      expect(text).toContain("_(not answered yet)_");
+      expect(text).not.toContain("_(awaiting answer)_");
+    }
+  });
+
+  test("Answering in the TUI after Ctrl-C and resuming works", async () => {
+    await init();
+    const prompt = interruptingAsk();
+    const runFactory = await open(fx.root, {
+      out: () => {},
+      err: () => {},
+      runtime: () => askingRuntime(),
+      ask: prompt.ask,
+    });
+    expect(await runFactory.run("Add math helpers")).toEqual({
+      id: RUN,
+      phase: "design",
+      detail: "interrupted",
+    });
+
+    const answerFactory = await open(fx.root);
+    await answerFactory.answer(RUN, "Postgres", question);
+    expect(loadRun(fx.root, RUN)?.clarifications).toEqual([
+      { step: "design", question, status: "answered", answer: "Postgres", at: expect.any(String) },
+    ]);
+    const fileOf = (rel: string): string => join(fx.root, rel);
+    for (const file of [
+      fileOf(`openspec/changes/${RUN}/questions.md`),
+      fileOf(`.factory/clarifications/${RUN}.md`),
+    ])
+      expect(readFileSync(file, "utf8")).toContain("**Answer:** Postgres");
+
+    const resumedAsked: string[] = [];
+    const resumeFactory = await open(fx.root, {
+      out: () => {},
+      err: () => {},
+      runtime: () => askingRuntime(),
+      ask: (q: string) => {
+        resumedAsked.push(q);
+        return Promise.resolve("unexpected");
+      },
+    });
+    const resumed = await resumeFactory.resume(RUN);
+    expect(resumed.phase).toBe("awaiting-approval");
+    expect(resumedAsked).toEqual([]);
+    expect(loadRun(fx.root, RUN)?.clarifications).toEqual([
+      { step: "design", question, status: "answered", answer: "Postgres", at: expect.any(String) },
+    ]);
+    for (const file of [
+      fileOf(`openspec/changes/${RUN}/questions.md`),
+      fileOf(`.factory/clarifications/${RUN}.md`),
+    ])
+      expect(readFileSync(file, "utf8")).toContain("**Answer:** Postgres");
+  });
+
+  test("Ctrl-C during intake keeps the generic message", async () => {
+    await init();
+    const err: string[] = [];
+    const prompt = interruptingAsk();
+    const before = process.listenerCount("SIGINT");
+    const runtime = new ScriptedRuntime(async (call) =>
+      call.agent === "orchestrator"
+        ? {
+            handoff: {
+              task: "intake",
+              decisions: [`change-id: ${RUN}`, "summary: Math helpers", "repos: app"],
+              openQuestions: [question],
+            },
+          }
+        : { handoff: {} },
+    );
+    const factory = await open(fx.root, {
+      out: () => {},
+      err: (line) => err.push(line),
+      runtime: () => runtime,
+      ask: prompt.ask,
+    });
+    const outcome = await factory.run("Add math helpers");
+    expect(outcome).toEqual({ id: RUN, phase: "design", detail: "interrupted" });
+    expect(err.join("\n")).toContain(
+      "interrupt: stopping safely (state is kept; continue with `loomwright resume`)",
+    );
+    expect(err.join("\n")).not.toContain("answer in loomwright tui");
+    expect(err.join("\n")).not.toContain(`loomwright resume ${RUN}`);
+    expect(prompt.signal()?.aborted).toBe(true);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+  });
+});

@@ -28,7 +28,7 @@ import { ExitCode } from "../src/exit-codes.ts";
 import { open } from "../src/factory.ts";
 import type { Finding } from "../src/handoff/schema.ts";
 import { approve } from "../src/pipeline/approve.ts";
-import { Pipeline } from "../src/pipeline/context.ts";
+import { interruptMessage, Pipeline } from "../src/pipeline/context.ts";
 import { design, intake } from "../src/pipeline/design.ts";
 import { drive } from "../src/pipeline/drive.ts";
 import { Progress } from "../src/pipeline/progress.ts";
@@ -491,6 +491,158 @@ describe("design clarify wait lifecycle", () => {
           { name: "after settling", run: settledRun, uptoSeq: settledSeq },
         ]),
       ).toEqual([]);
+    } finally {
+      fx.cleanup();
+    }
+  });
+});
+
+describe("clarify wait interrupts", () => {
+  const question = "Which storage backend?";
+
+  const waitForPrompt = (
+    onAsk: (signal: AbortSignal | undefined) => void = () => {},
+  ): {
+    ask: (question: string, initial?: string, signal?: AbortSignal) => Promise<string | undefined>;
+    asked: Promise<void>;
+    signal: () => AbortSignal | undefined;
+  } => {
+    let resolveAsked: () => void = () => {};
+    const asked = new Promise<void>((resolve) => {
+      resolveAsked = resolve;
+    });
+    let promptSignal: AbortSignal | undefined;
+    return {
+      ask: (_question, _initial, signal) => {
+        promptSignal = signal;
+        resolveAsked();
+        onAsk(signal);
+        return new Promise<string | undefined>((resolve) => {
+          if (signal?.aborted === true) {
+            resolve(undefined);
+            return;
+          }
+          signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+        });
+      },
+      asked,
+      signal: () => promptSignal,
+    };
+  };
+
+  test("Ctrl-C during a design prompt prints the resume guidance", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const controller = new AbortController();
+      const sink = new MemorySink();
+      const lines: string[] = [];
+      let clock = 0;
+      const prompt = waitForPrompt();
+      const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime: runtimeAsking(question),
+        out: (line) => lines.push(line),
+        signal: controller.signal,
+        events: { sink },
+        ask: prompt.ask,
+        heartbeatMs: 0,
+        now: () => clock,
+      });
+      expect(await intake(p, "Add math helpers")).toBe(ID);
+      expect(p.waiting).toBe(false);
+      expect(p.runId).toBe(ID);
+      const driving = drive(p, ID);
+      await prompt.asked;
+      expect(p.waiting).toBe(true);
+      expect(interruptMessage(p)).toBe(
+        `answer in loomwright tui (Q), then loomwright resume ${ID}`,
+      );
+
+      clock += 10 * 60_000;
+      controller.abort();
+      const outcome = await driving;
+      lines.length = 0;
+      p.progress.tick();
+      expect(lines.join("\n")).not.toContain("waiting for your answer");
+      p.progress.stop();
+
+      expect(outcome).toEqual({ id: ID, phase: "design", detail: "interrupted" });
+      expect(p.waiting).toBe(false);
+      expect(prompt.signal()?.aborted).toBe(true);
+      const run = loadRun(fx.root, ID);
+      if (run === undefined) throw new Error("the interrupted design left no run state");
+      expect(run.phase).toBe("design");
+      expect(run.branches["."]?.branch).toBe(`change/${ID}`);
+      expect(run.clarifications).toEqual([
+        { step: "design", question, status: "unanswered", at: expect.any(String) },
+      ]);
+      expect(run.clarifications.some((record) => record.status === "pending")).toBe(false);
+      for (const file of [
+        join(fx.root, `openspec/changes/${ID}/questions.md`),
+        join(fx.root, `.factory/clarifications/${ID}.md`),
+      ]) {
+        const text = readFileSync(file, "utf8");
+        expect(text).toContain("_(not answered yet)_");
+        expect(text).not.toContain("_(awaiting answer)_");
+      }
+      expect(sink.ofType("question.raised").map((event) => event.data.status)).toEqual([
+        "pending",
+        "unanswered",
+      ]);
+      const finished = sink.ofType("agent.finished").find((event) => event.data.step === "design");
+      expect(finished?.data.durationMs).toBe(0);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  test("Ctrl-C during intake keeps the generic message and records no pending", async () => {
+    const fx = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const controller = new AbortController();
+      const sink = new MemorySink();
+      const prompt = waitForPrompt();
+      const runtime = new ScriptedRuntime(async (call) =>
+        call.agent === "orchestrator"
+          ? {
+              handoff: {
+                task: "intake",
+                decisions: [`change-id: ${ID}`, "summary: Math helpers", "repos: app"],
+                openQuestions: [question],
+              },
+            }
+          : { handoff: {} },
+      );
+      const p = new Pipeline(fx.root, loadConfig(fx.root).config, {
+        runtime,
+        out: () => {},
+        signal: controller.signal,
+        events: { sink },
+        ask: prompt.ask,
+        heartbeatMs: 0,
+      });
+      const intakeDone = intake(p, "Add math helpers");
+      await prompt.asked;
+      expect(p.waiting).toBe(true);
+      expect(p.runId).toBeUndefined();
+      expect(p.bound).toBe(false);
+      expect(interruptMessage(p)).toBe(
+        "interrupt: stopping safely (state is kept; continue with `loomwright resume`)",
+      );
+
+      controller.abort();
+      const id = await intakeDone;
+      p.progress.stop();
+
+      expect(id).toBe(ID);
+      expect(p.waiting).toBe(false);
+      const run = loadRun(fx.root, ID);
+      expect(run?.clarifications).toEqual([
+        { step: "intake", question, status: "unanswered", at: expect.any(String) },
+      ]);
+      expect(run?.clarifications.some((record) => record.status === "pending")).toBe(false);
+      expect(sink.ofType("question.raised").map((event) => event.data)).toEqual([
+        { step: "intake", question, status: "unanswered" },
+      ]);
     } finally {
       fx.cleanup();
     }

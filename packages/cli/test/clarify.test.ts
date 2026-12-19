@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeCommand } from "@loomwright/core/events/inbox";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { open } from "@loomwright/core/factory";
 import type { Handoff } from "@loomwright/core/handoff/schema";
 import { inboxAnswerSource } from "@loomwright/core/pipeline/answer";
 import {
@@ -17,8 +18,16 @@ import {
   upsertClarifications,
   writeClarifications,
 } from "@loomwright/core/pipeline/clarify";
+import { design, intake } from "@loomwright/core/pipeline/design";
 import { clarifyPrompt } from "@loomwright/core/pipeline/prompts";
 import { type Clarification, loadRun, newRun, saveRun } from "@loomwright/core/state/run";
+import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
+import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import {
+  createInitialisedSingleRepoFixture,
+  type Fixture,
+} from "../../../test/fixtures/workspaces.ts";
+import { withPipeline } from "../src/commands/pipeline-commands.ts";
 import { askText, runCli } from "../src/main.ts";
 
 const mainPath = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -709,5 +718,205 @@ describe("--interactive removal", () => {
     expect(code).toBe(ExitCode.Usage);
     expect(err.join("\n")).toContain("--interactive was removed");
     expect(err.join("\n")).toContain("refine");
+  });
+});
+describe("clarify interrupt guidance", () => {
+  const ID = "add-health";
+  const question = "Which storage backend?";
+  const TASKS: ScriptedTask[] = [
+    {
+      id: "1.1",
+      title: "Add a multiply helper",
+      repo: "app",
+      deps: [],
+      touches: ["src/mul.ts"],
+      file: "src/mul.ts",
+      content: "export const mul = (a: number, b: number): number => a * b;\n",
+    },
+  ];
+
+  let fx: Fixture;
+  beforeEach(async () => {
+    fx = await createInitialisedSingleRepoFixture(["init"]);
+  });
+  afterEach(() => fx.cleanup());
+
+  const askingRuntime = (): ScriptedRuntime => {
+    const base = factoryScript({
+      changeId: ID,
+      summary: "Math helpers",
+      repos: ["app"],
+      tasks: TASKS,
+    });
+    return new ScriptedRuntime(async (call) => {
+      const step = await base(call);
+      if (call.agent === "architect" && call.prompt.startsWith("Write the OpenSpec change"))
+        return { ...step, handoff: { ...(step.handoff ?? {}), openQuestions: [question] } };
+      return step;
+    });
+  };
+
+  const interruptingAsk = () => {
+    let promptSignal: AbortSignal | undefined;
+    let asked = 0;
+    const ask = (
+      _question: string,
+      _initial?: string,
+      signal?: AbortSignal,
+    ): Promise<string | undefined> => {
+      asked++;
+      promptSignal = signal;
+      process.emit("SIGINT");
+      if (signal?.aborted === true) return Promise.resolve(undefined);
+      return new Promise((resolve) => {
+        signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+    };
+    return { ask, signal: () => promptSignal, count: () => asked };
+  };
+
+  const clarificationFiles = (): string[] => [
+    join(fx.root, `openspec/changes/${ID}/questions.md`),
+    join(fx.root, `.factory/clarifications/${ID}.md`),
+  ];
+
+  test("Ctrl-C during a design prompt prints the resume guidance", async () => {
+    const runtime = askingRuntime();
+    const err: string[] = [];
+    const prompt = interruptingAsk();
+    const before = process.listenerCount("SIGINT");
+    const code = await runCli(["run", "Add math helpers"], {
+      cwd: fx.root,
+      out: () => {},
+      err: (line) => err.push(line),
+      runtime: () => runtime,
+      ask: prompt.ask,
+    });
+    expect(code).toBe(ExitCode.Paused);
+    expect(err.join("\n")).toContain(
+      "answer in loomwright tui (Q), then loomwright resume add-health",
+    );
+    expect(err.join("\n")).not.toContain("interrupt: stopping safely");
+    expect(prompt.signal()?.aborted).toBe(true);
+    expect(prompt.count()).toBe(1);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+    const run = loadRun(fx.root, ID);
+    if (run === undefined) throw new Error("the interrupted design left no run state");
+    expect(run.phase).toBe("design");
+    expect(run.branches["."]?.branch).toBe(`change/${ID}`);
+    expect(run.clarifications).toEqual([
+      { step: "design", question, status: "unanswered", at: expect.any(String) },
+    ]);
+    expect(run.clarifications.some((record) => record.status === "pending")).toBe(false);
+    for (const file of clarificationFiles()) {
+      const text = readFileSync(file, "utf8");
+      expect(text).toContain("_(not answered yet)_");
+      expect(text).not.toContain("_(awaiting answer)_");
+    }
+  });
+
+  test("The CLI withPipeline signal handler prints the resume guidance", async () => {
+    const runtime = askingRuntime();
+    const err: string[] = [];
+    const prompt = interruptingAsk();
+    const before = process.listenerCount("SIGINT");
+    const result = await withPipeline(
+      {
+        cwd: fx.root,
+        out: () => {},
+        err: (line) => err.push(line),
+        runtime: () => runtime,
+        ask: prompt.ask,
+      },
+      ID,
+      {},
+      async (p) => {
+        const id = await intake(p, "Add math helpers");
+        await design(p, id);
+        return { id, phase: p.run(id).phase };
+      },
+    );
+    expect(result).toEqual({ id: ID, phase: "design" });
+    expect(err.join("\n")).toContain(
+      "answer in loomwright tui (Q), then loomwright resume add-health",
+    );
+    expect(prompt.signal()?.aborted).toBe(true);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+    expect(loadRun(fx.root, ID)?.phase).toBe("design");
+  });
+
+  test("Answering in the TUI after Ctrl-C and resuming works", async () => {
+    const runtime = askingRuntime();
+    const prompt = interruptingAsk();
+    const code = await runCli(["run", "Add math helpers"], {
+      cwd: fx.root,
+      out: () => {},
+      err: () => {},
+      runtime: () => runtime,
+      ask: prompt.ask,
+    });
+    expect(code).toBe(ExitCode.Paused);
+
+    const factory = await open(fx.root);
+    await factory.answer(ID, "Postgres", question);
+    expect(loadRun(fx.root, ID)?.clarifications).toEqual([
+      { step: "design", question, status: "answered", answer: "Postgres", at: expect.any(String) },
+    ]);
+    for (const file of clarificationFiles())
+      expect(readFileSync(file, "utf8")).toContain("**Answer:** Postgres");
+
+    const resumeAsked: string[] = [];
+    const resumeRuntime = askingRuntime();
+    const resumed = await runCli(["resume", ID], {
+      cwd: fx.root,
+      out: () => {},
+      err: () => {},
+      runtime: () => resumeRuntime,
+      ask: (q) => {
+        resumeAsked.push(q);
+        return Promise.resolve("unexpected");
+      },
+    });
+    expect(resumed).toBe(ExitCode.Ok);
+    expect(resumeAsked).toEqual([]);
+    const run = loadRun(fx.root, ID);
+    expect(run?.phase).toBe("awaiting-approval");
+    expect(run?.clarifications).toEqual([
+      { step: "design", question, status: "answered", answer: "Postgres", at: expect.any(String) },
+    ]);
+    for (const file of clarificationFiles())
+      expect(readFileSync(file, "utf8")).toContain("**Answer:** Postgres");
+  });
+
+  test("Ctrl-C during intake keeps the generic message", async () => {
+    const runtime = new ScriptedRuntime(async (call) =>
+      call.agent === "orchestrator"
+        ? {
+            handoff: {
+              task: "intake",
+              decisions: [`change-id: ${ID}`, "summary: Math helpers", "repos: app"],
+              openQuestions: [question],
+            },
+          }
+        : { handoff: {} },
+    );
+    const err: string[] = [];
+    const prompt = interruptingAsk();
+    const before = process.listenerCount("SIGINT");
+    const code = await runCli(["run", "Add math helpers"], {
+      cwd: fx.root,
+      out: () => {},
+      err: (line) => err.push(line),
+      runtime: () => runtime,
+      ask: prompt.ask,
+    });
+    expect(code).toBe(ExitCode.Paused);
+    expect(err.join("\n")).toContain(
+      "interrupt: stopping safely (state is kept; continue with `loomwright resume`)",
+    );
+    expect(err.join("\n")).not.toContain("answer in loomwright tui");
+    expect(err.join("\n")).not.toContain(`loomwright resume ${ID}`);
+    expect(prompt.signal()?.aborted).toBe(true);
+    expect(process.listenerCount("SIGINT")).toBe(before);
   });
 });

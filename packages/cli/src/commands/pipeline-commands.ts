@@ -14,7 +14,7 @@ import {
 import { CHANGE_ID } from "@loomwright/core/git/repo";
 import { LOCK_FILE } from "@loomwright/core/lock/lock";
 import { pruneLogs } from "@loomwright/core/logs/log";
-import { Pipeline } from "@loomwright/core/pipeline/context";
+import { interruptMessage, Pipeline } from "@loomwright/core/pipeline/context";
 import type { Verbosity } from "@loomwright/core/pipeline/progress";
 import { OpencodeRuntime } from "@loomwright/core/runtime/opencode";
 import { readActive, releaseDriver } from "@loomwright/core/state/active";
@@ -58,12 +58,6 @@ export async function withPipeline<T>(
       }));
   const runtime = factory(root, config, changeId);
   const controller = new AbortController();
-  const onSignal = (): void => {
-    io.err("interrupt: stopping safely (state is kept; continue with `loomwright resume`)");
-    controller.abort();
-  };
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
   const p = new Pipeline(root, config, {
     runtime,
     out: (l) => io.out(l),
@@ -72,6 +66,12 @@ export async function withPipeline<T>(
     ...(io.ask === undefined ? {} : { ask: io.ask }),
     clarify: options.clarify ?? true,
   });
+  const onSignal = (): void => {
+    io.err(interruptMessage(p));
+    controller.abort();
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
   try {
     return await work(p);
   } finally {
@@ -151,9 +151,13 @@ export async function openReadOnlyFactory(io: Io): Promise<Factory> {
   return openReadOnly(undefined, factoryOptions(io));
 }
 
-/** A paused or aborted drive exits 6; every other outcome exits 0, as before the rewiring. */
+/** A paused, aborted or interrupted drive exits 6; every other outcome exits 0. */
 function exitCodeFor(outcome: RunOutcome): ExitCode {
-  return outcome.phase === "paused" || outcome.phase === "aborted" ? ExitCode.Paused : ExitCode.Ok;
+  return outcome.phase === "paused" ||
+    outcome.phase === "aborted" ||
+    outcome.detail === "interrupted"
+    ? ExitCode.Paused
+    : ExitCode.Ok;
 }
 
 export function changeIdArg(command: string, positionals: readonly string[]): string {

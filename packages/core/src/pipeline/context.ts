@@ -87,6 +87,19 @@ export class ChangeAborted extends Error {
   }
 }
 
+function isSamePhaseChange(data: unknown): boolean {
+  if (typeof data !== "object" || data === null) return false;
+  if (!("from" in data) || !("to" in data)) return false;
+  return data.from === data.to;
+}
+
+/** The line a SIGINT/SIGTERM handler prints; a bound clarify wait names the next steps. */
+export function interruptMessage(p: Pick<Pipeline, "waiting" | "runId">): string {
+  if (p.waiting && p.runId !== undefined)
+    return `answer in loomwright tui (Q), then loomwright resume ${p.runId}`;
+  return "interrupt: stopping safely (state is kept; continue with `loomwright resume`)";
+}
+
 export class Pipeline {
   readonly limiter = new RateLimiter();
   readonly agents: Semaphore;
@@ -94,6 +107,8 @@ export class Pipeline {
   readonly progress: Progress;
   #events: Emitter;
   #bound: string | undefined;
+  #waiting = false;
+  #interruptedWait = false;
 
   constructor(
     readonly root: string,
@@ -115,6 +130,13 @@ export class Pipeline {
       },
     });
     this.#events = this.#newEmitter();
+    deps.signal.addEventListener(
+      "abort",
+      () => {
+        if (this.#waiting) this.#interruptedWait = true;
+      },
+      { once: true },
+    );
   }
 
   /** The event stream of the bound run. */
@@ -132,6 +154,11 @@ export class Pipeline {
     return this.#bound;
   }
 
+  /** Whether a clarify callback is waiting for the user's answer. */
+  get waiting(): boolean {
+    return this.#waiting;
+  }
+
   /** Binds to a run's stream, continuing its sequence; a different run gets a fresh emitter. */
   bindRun(id: string): void {
     if (this.#bound === id) return;
@@ -146,7 +173,10 @@ export class Pipeline {
 
   /** Emits one event when bound; unbound steps print directly instead (there is no run id yet). */
   emit(type: EventType, data: unknown): void {
-    if (this.#bound !== undefined) this.#events.emit(type, data);
+    if (this.#bound === undefined) return;
+    // A phase transition suppressed by an interrupt must not replay as a no-op change.
+    if (type === "phase.changed" && isSamePhaseChange(data)) return;
+    this.#events.emit(type, data);
   }
 
   #newEmitter(): Emitter {
@@ -190,7 +220,16 @@ export class Pipeline {
   }
 
   update(id: string, mutate: (draft: RunState) => void): Promise<RunState> {
-    return updateRun(this.root, id, mutate);
+    if (!this.#interruptedWait) return updateRun(this.root, id, mutate);
+    return updateRun(this.root, id, (draft) => {
+      const phase = draft.phase;
+      const pausedReason = draft.pausedReason;
+      mutate(draft);
+      // An interrupt during a clarify wait stops resumable in the phase it interrupted.
+      draft.phase = phase;
+      if (pausedReason === undefined) delete draft.pausedReason;
+      else draft.pausedReason = pausedReason;
+    });
   }
 
   /** Whether `loomwright abort` asked this change to stop. */
@@ -324,7 +363,15 @@ export class Pipeline {
       let turn = await promptForHandoff(session, call.prompt, signal);
       let usage = turn.usage;
       for (let round = 1; call.clarify && turn.outcome === "succeeded" && turn.handoff; round++) {
-        const next = await call.clarify(turn.handoff, round);
+        this.#waiting = true;
+        if (this.deps.signal.aborted) this.#interruptedWait = true;
+        let next: string | undefined;
+        try {
+          next = await call.clarify(turn.handoff, round);
+        } finally {
+          this.#waiting = false;
+        }
+        if (this.deps.signal.aborted) this.#interruptedWait = true;
         if (next === undefined) break;
         turn = await promptForHandoff(session, next, signal);
         usage = addUsage(usage, turn.usage);

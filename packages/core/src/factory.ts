@@ -19,7 +19,7 @@ import { pruneLogs } from "./logs/log.ts";
 import { applyAnswerCommand } from "./pipeline/answer.ts";
 import { approve as approvePipeline } from "./pipeline/approve.ts";
 import type { Ask } from "./pipeline/clarify.ts";
-import { Pipeline } from "./pipeline/context.ts";
+import { interruptMessage, Pipeline } from "./pipeline/context.ts";
 import { design, intake } from "./pipeline/design.ts";
 import { drive } from "./pipeline/drive.ts";
 import type { Verbosity } from "./pipeline/progress.ts";
@@ -197,14 +197,6 @@ async function withPipeline<T>(
   const ownSignal = options.signal === undefined;
   const controller = new AbortController();
   const signal = options.signal ?? controller.signal;
-  const onSignal = (): void => {
-    err("interrupt: stopping safely (state is kept; continue with `loomwright resume`)");
-    controller.abort();
-  };
-  if (ownSignal) {
-    process.once("SIGINT", onSignal);
-    process.once("SIGTERM", onSignal);
-  }
   const p = new Pipeline(root, config, {
     runtime,
     out,
@@ -215,6 +207,14 @@ async function withPipeline<T>(
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(commandOptions.clarify === undefined ? {} : { clarify: commandOptions.clarify }),
   });
+  const onSignal = (): void => {
+    err(interruptMessage(p));
+    controller.abort();
+  };
+  if (ownSignal) {
+    process.once("SIGINT", onSignal);
+    process.once("SIGTERM", onSignal);
+  }
   setCommandErrorReporter(p, err);
   try {
     return await work(p);
@@ -335,10 +335,12 @@ function createFactory(
         "intake",
         async (p) => {
           const id = await intake(p, request);
+          if (p.deps.signal.aborted) return { id, phase: p.run(id).phase, detail: "interrupted" };
           await p.update(id, (d) => {
             d.rewords = commandOptions?.rewords ?? p.config.workflow.rewords;
           });
           const result = await design(p, id);
+          if (p.deps.signal.aborted) return { id, phase: p.run(id).phase, detail: "interrupted" };
           const run = p.run(id);
           if (run.clarifications.length > 0) {
             const questions = join(
