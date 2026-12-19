@@ -1,0 +1,15 @@
+{
+  "changeId": "surface-clarify-waiting-state",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "a126c10dc1aa29d39bde79e94db6a947d2ccc80c",
+  "hash": "ef64cf7da0781e62aa09826077a64be58e411e820ae6db7a5f9f57a3722554a6",
+  "approvedAt": "2026-12-19T17:09:31.862Z",
+  "history": [
+    {
+      "hash": "e655c4c50d553b11f925701700400b88590ce0f2a90f1939f0e97a52fdda7a94",
+      "specCommit": "a3dee6d480f9fbb327a94308ee2c5d6cb9c6c1ac",
+      "at": "2026-12-18T14:33:18.314Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
