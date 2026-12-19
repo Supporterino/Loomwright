@@ -34,7 +34,11 @@ function findRecord(
     // appended: a re-delivery is a no-op instead of answering another unanswered record.
     return records.find((record) => record.step === "answer" && record.question === "answer");
   }
-  return records.find((record) => record.question === command.question);
+  // An earlier step may have answered the same question text; settle the pending record first.
+  return (
+    records.find((record) => record.question === command.question && record.status === "pending") ??
+    records.find((record) => record.question === command.question)
+  );
 }
 
 /**

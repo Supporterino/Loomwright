@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setCommandErrorReporter, writeCommand } from "../src/events/inbox.ts";
 import { readEvents } from "../src/events/reader.ts";
 import { openStandaloneEvents } from "../src/events/standalone.ts";
-import { applyAnswerCommand, inboxAnswerSource } from "../src/pipeline/answer.ts";
+import { applyAnswerCommand, applyInboxAnswer, inboxAnswerSource } from "../src/pipeline/answer.ts";
 import { loadRun, newRun, type RunState, saveRun } from "../src/state/run.ts";
 
 const ID = "add-health";
@@ -99,6 +99,33 @@ describe("applyAnswerCommand", () => {
       status: "answered",
       answer: "yes",
     });
+  });
+
+  test("a pending record wins over an earlier answered record with the same question", async () => {
+    const earlier = {
+      step: "intake",
+      question: "Ship it?",
+      status: "answered",
+      answer: "yes",
+      at: "2026-01-01T00:00:00.000Z",
+    } as const;
+    save([earlier, { ...unanswered, status: "pending" }]);
+    const applied: string[] = [];
+
+    const result = await applyAnswerCommand(
+      root,
+      ID,
+      { question: "Ship it?", answer: "shipping" },
+      {
+        onApplied: (record) => applied.push(`${record.step}:${record.question}:${record.answer}`),
+      },
+    );
+
+    expect(result).toBe("applied");
+    expect(applied).toEqual(["design:Ship it?:shipping"]);
+    const records = loadRun(root, ID)?.clarifications;
+    expect(records?.[0]).toMatchObject({ step: "intake", status: "answered", answer: "yes" });
+    expect(records?.[1]).toMatchObject({ step: "design", status: "answered", answer: "shipping" });
   });
 
   test("a live driver owns the answer and both clarification files are rewritten", async () => {
@@ -338,6 +365,37 @@ describe("applyAnswerCommand", () => {
 });
 
 describe("inboxAnswerSource", () => {
+  test("an inbox answer settles the pending record over an earlier answered one", async () => {
+    save([
+      {
+        step: "intake",
+        question: "Ship it?",
+        status: "answered",
+        answer: "yes",
+        at: "2026-01-01T00:00:00.000Z",
+      },
+      { step: "design", question: "Ship it?", status: "pending", at: "t" },
+    ]);
+    const target = { root, emit: () => {} };
+    const file = writeCommand(root, {
+      command: "answer",
+      runId: ID,
+      question: "Ship it?",
+      answer: "shipping",
+    });
+
+    const result = await applyInboxAnswer(target, ID, file, {
+      question: "Ship it?",
+      answer: "shipping",
+    });
+
+    expect(result).toBe("applied");
+    expect(existsSync(file)).toBe(false);
+    const records = loadRun(root, ID)?.clarifications;
+    expect(records?.[0]).toMatchObject({ step: "intake", answer: "yes" });
+    expect(records?.[1]).toMatchObject({ step: "design", status: "answered", answer: "shipping" });
+  });
+
   test("a failed inbox answer is reported once per wait, not every poll", async () => {
     save([{ step: "design", question: "Ship it?", status: "pending", at: "t" }]);
     // Block the local clarification write so applying the answer throws.
