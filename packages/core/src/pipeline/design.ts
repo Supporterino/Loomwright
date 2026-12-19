@@ -16,6 +16,7 @@ import { inboxAnswerSource } from "./answer.ts";
 import {
   type Ask,
   askQuestions,
+  keepSettledClarifications,
   normalizePendingClarifications,
   recordPending,
   recordUnanswered,
@@ -395,19 +396,21 @@ export async function design(p: Pipeline, id: string): Promise<{ ok: boolean; is
           runId: id,
         });
       }
+      let settled: readonly Clarification[] = records;
       const updated = await p.update(id, (d) => {
-        d.clarifications = upsertClarifications(d.clarifications, records);
+        settled = keepSettledClarifications(d.clarifications, records);
+        d.clarifications = upsertClarifications(d.clarifications, settled);
       });
-      for (const record of records) emitQuestion(p, record);
+      for (const record of settled) emitQuestion(p, record);
       writeClarifications({
         root: p.root,
         id,
         specDir: dir,
         records: updated.clarifications,
       });
-      if (ask === undefined || !records.some((record) => record.status !== "unanswered"))
+      if (ask === undefined || !settled.some((record) => record.status !== "unanswered"))
         return undefined;
-      return clarifyPrompt("design", records);
+      return clarifyPrompt("design", settled);
     },
     retry: async (_handoff, attempt) => {
       if (attempt > p.config.gates.maxRetries) return undefined;

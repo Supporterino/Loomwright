@@ -4,12 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeCommand } from "@loomwright/core/events/inbox";
+import { RunEvent } from "@loomwright/core/events/protocol";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { open } from "@loomwright/core/factory";
 import type { Handoff } from "@loomwright/core/handoff/schema";
 import { inboxAnswerSource } from "@loomwright/core/pipeline/answer";
 import {
   askQuestions,
+  keepSettledClarifications,
   mergeQuestionsBlock,
   normalizePendingClarifications,
   recordPending,
@@ -150,6 +152,24 @@ describe("clarification records", () => {
       ["Q2", "skipped", undefined],
     ]);
     expect(merged.some((r) => r.status === "pending")).toBe(false);
+  });
+
+  test("Settling keeps an existing answered or skipped record over unanswered", () => {
+    const merged = keepSettledClarifications(
+      [record("Q1", "answered", "Postgres"), record("Q2", "skipped"), record("Q3", "pending")],
+      [
+        record("Q1", "unanswered"),
+        record("Q2", "unanswered"),
+        record("Q3", "unanswered"),
+        record("Q4", "unanswered"),
+      ],
+    );
+    expect(merged.map((r) => [r.question, r.status, r.answer])).toEqual([
+      ["Q1", "answered", "Postgres"],
+      ["Q2", "skipped", undefined],
+      ["Q3", "unanswered", undefined],
+      ["Q4", "unanswered", undefined],
+    ]);
   });
 
   test("Pending is recorded and announced before asking: recordPending marks every question pending", () => {
@@ -997,5 +1017,44 @@ describe("clarify interrupt guidance", () => {
     expect(err.join("\n")).not.toContain(`loomwright resume ${ID}`);
     expect(prompt.signal()?.aborted).toBe(true);
     expect(process.listenerCount("SIGINT")).toBe(before);
+  });
+
+  test("An answer recorded before Ctrl-C settles is kept and emitted as answered", async () => {
+    const runtime = askingRuntime();
+    const factory = await open(fx.root);
+    const ask = async (q: string, _initial?: string, signal?: AbortSignal) => {
+      await factory.answer(ID, "Postgres", q);
+      process.emit("SIGINT");
+      if (signal?.aborted === true) return undefined;
+      return new Promise<string | undefined>((resolve) => {
+        signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+    };
+    const before = process.listenerCount("SIGINT");
+    const code = await runCli(["run", "Add math helpers"], {
+      cwd: fx.root,
+      out: () => {},
+      err: () => {},
+      runtime: () => runtime,
+      ask,
+    });
+    expect(code).toBe(ExitCode.Paused);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+    const run = loadRun(fx.root, ID);
+    expect(run?.clarifications).toEqual([
+      { step: "design", question, status: "answered", answer: "Postgres", at: expect.any(String) },
+    ]);
+    for (const file of clarificationFiles())
+      expect(readFileSync(file, "utf8")).toContain("**Answer:** Postgres");
+    const events = readFileSync(join(fx.root, `.factory/events/${ID}.jsonl`), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => RunEvent.parse(JSON.parse(line)));
+    expect(
+      events.filter((event) => event.type === "question.raised").map((event) => event.data),
+    ).toEqual([
+      { step: "design", question, status: "pending" },
+      { step: "design", question, status: "answered", answer: "Postgres" },
+    ]);
   });
 });

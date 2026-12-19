@@ -232,6 +232,26 @@ export function upsertClarifications(
   return [...map.values()];
 }
 
+/**
+ * Incoming `unanswered` records keep an existing `answered` or `skipped` record for the same
+ * step and question; every other incoming record wins.
+ */
+export function keepSettledClarifications(
+  existing: readonly Clarification[],
+  incoming: readonly Clarification[],
+): Clarification[] {
+  const settled = new Map(
+    existing
+      .filter((record) => record.status === "answered" || record.status === "skipped")
+      .map((record) => [key(record.step, record.question), record]),
+  );
+  return incoming.map((record) =>
+    record.status === "unanswered"
+      ? (settled.get(key(record.step, record.question)) ?? record)
+      : record,
+  );
+}
+
 const answerLine = (record: Clarification): string => {
   switch (record.status) {
     case "answered":
