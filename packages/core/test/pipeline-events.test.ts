@@ -22,7 +22,7 @@ import { eventLogPath } from "../src/events/jsonl.ts";
 import { MemorySink } from "../src/events/memory.ts";
 import { compareSnapshots } from "../src/events/parity.ts";
 import { RunEvent, reduce } from "../src/events/protocol.ts";
-import { readEventLines } from "../src/events/reader.ts";
+import { readEventLines, readEvents } from "../src/events/reader.ts";
 import { TerminalSink } from "../src/events/terminal.ts";
 import { ExitCode } from "../src/exit-codes.ts";
 import { open } from "../src/factory.ts";
@@ -498,6 +498,12 @@ describe("design clarify wait lifecycle", () => {
       );
       const architectCalls = runtime.calls.filter((call) => call.agent === "architect");
       expect(architectCalls.some((call) => call.prompt.includes("Postgres"))).toBe(true);
+      const stored = readEvents(fx.root, ID);
+      const seqs = stored.events.map((event) => event.seq);
+      expect(stored.missing).toEqual([]);
+      expect(stored.skipped).toEqual([]);
+      expect(seqs).toEqual(seqs.map((_, index) => index + 1));
+      expect(new Set(seqs).size).toBe(seqs.length);
     } finally {
       fx.cleanup();
     }

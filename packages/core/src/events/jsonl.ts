@@ -18,6 +18,11 @@ export function eventLogPath(root: string, runId: string): string {
   return factoryDir(root, "events", `${runId}.jsonl`);
 }
 
+/** Lock file serialising `seq` allocation and the append for one run's event log. */
+export function eventLogLockPath(root: string, runId: string): string {
+  return factoryDir(root, "runs", `${runId}.events.lock`);
+}
+
 /**
  * The last complete line's `seq`, or 0 when the file is missing, empty or has no newline.
  * A trailing line without a newline is a crash tail and is deliberately ignored.

@@ -1,6 +1,13 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { redact, secretEnvValues } from "../logs/redact.ts";
-import { appendTruncatedValue, eventLogPath, lastCompleteSeq } from "./jsonl.ts";
+import { withFileLockSync } from "../state/files.ts";
+import {
+  appendTruncatedValue,
+  eventLogLockPath,
+  eventLogPath,
+  JsonlSink,
+  lastCompleteSeq,
+} from "./jsonl.ts";
 import { assertRunId, type EventType, PROTOCOL_VERSION, RunEvent } from "./protocol.ts";
 import type { EventSink, SinkTarget, Verbosity } from "./sink.ts";
 
@@ -52,8 +59,10 @@ export class EventEmitter implements Emitter {
   readonly #env: Readonly<Record<string, string | undefined>>;
   readonly #capBytes: number;
   readonly #now: () => Date;
+  readonly #writesLog: boolean;
   #runId: string | undefined;
   #lastSeq = 0;
+  #logSize: number | undefined;
   #resumed = false;
   #closed = false;
 
@@ -65,6 +74,7 @@ export class EventEmitter implements Emitter {
     this.#env = options.env ?? process.env;
     this.#capBytes = options.capBytes ?? DEFAULT_CAP_BYTES;
     this.#now = options.now ?? (() => new Date());
+    this.#writesLog = options.sinks.some((sink) => sink instanceof JsonlSink);
   }
 
   get runId(): string | undefined {
@@ -88,6 +98,7 @@ export class EventEmitter implements Emitter {
     this.#runId = runId;
     const target: SinkTarget = { root: this.#root, runId, verbosity: this.#verbosity };
     for (const sink of this.#sinks) sink.bind?.(target);
+    this.#logSize = existsSync(path) ? statSync(path).size : undefined;
   }
 
   emit(type: EventType, data: unknown): RunEvent {
@@ -96,6 +107,17 @@ export class EventEmitter implements Emitter {
     if (runId === undefined) throw new Error("event emitter is not bound to a run");
     if (this.#resumed && type === "run.started")
       throw new Error(`run ${runId} is resumed; it must not emit run.started again`);
+    const path = eventLogPath(this.#root, runId);
+    if (!this.#writesLog) return this.#emitLocked(runId, path, type, data);
+    // Another emitter (a standalone direct answer) may have appended since our last event; the
+    // lock makes read-last-seq + append one step, so two writers never allocate the same seq.
+    return withFileLockSync(eventLogLockPath(this.#root, runId), () =>
+      this.#emitLocked(runId, path, type, data),
+    );
+  }
+
+  #emitLocked(runId: string, path: string, type: EventType, data: unknown): RunEvent {
+    if (this.#writesLog) this.#syncLastSeq(path);
     const at = this.#now();
     const seq = this.#lastSeq + 1;
     const redacted = this.#redactValue(data, secretEnvValues(this.#env), this.#heuristic);
@@ -110,7 +132,16 @@ export class EventEmitter implements Emitter {
     });
     for (const sink of this.#sinks) sink.write(event);
     this.#lastSeq = seq;
+    if (this.#writesLog) this.#logSize = existsSync(path) ? statSync(path).size : undefined;
     return event;
+  }
+
+  #syncLastSeq(path: string): void {
+    if (!existsSync(path)) return;
+    const size = statSync(path).size;
+    if (this.#logSize === size) return;
+    this.#lastSeq = Math.max(this.#lastSeq, lastCompleteSeq(path));
+    this.#logSize = size;
   }
 
   close(): void {
@@ -119,6 +150,7 @@ export class EventEmitter implements Emitter {
     for (const sink of this.#sinks) sink.close?.();
     this.#runId = undefined;
     this.#lastSeq = 0;
+    this.#logSize = undefined;
     this.#resumed = false;
   }
 

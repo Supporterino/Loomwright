@@ -113,6 +113,54 @@ function lockIsStale(path: string, staleAfterMs: number): boolean {
   }
 }
 
+function isErrnoCode(err: unknown, code: string): boolean {
+  return typeof err === "object" && err !== null && "code" in err && err.code === code;
+}
+
+/** Blocks the calling thread briefly; only for the synchronous lock below. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Synchronous variant of `withFileLock` for callers that cannot await (the event emitter's
+ * `seq` allocation and append). Uses the same lock-file format so stale locks still break.
+ */
+export function withFileLockSync<T>(
+  path: string,
+  fn: () => T,
+  options: { timeoutMs?: number; staleAfterMs?: number } = {},
+): T {
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const staleAfterMs = options.staleAfterMs ?? STALE_AFTER_MS;
+  mkdirSync(dirname(path), { recursive: true });
+  const started = Date.now();
+  for (let delay = 5; ; delay = Math.min(delay * 2, 200)) {
+    try {
+      const fd = openSync(path, "wx");
+      writeFileSync(
+        fd,
+        JSON.stringify({ pid: process.pid, host: hostname(), at: Date.now() } satisfies LockOwner),
+      );
+      closeSync(fd);
+      break;
+    } catch (err: unknown) {
+      if (!isErrnoCode(err, "EEXIST")) throw err;
+      if (lockIsStale(path, staleAfterMs)) {
+        rmSync(path, { force: true });
+        continue;
+      }
+      if (Date.now() - started > timeoutMs) throw new Error(`timed out waiting for lock ${path}`);
+      sleepSync(delay);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
 /**
  * Runs `fn` while holding an exclusive lock file (`O_EXCL` create). Waits with backoff;
  * breaks locks whose owner died or that are older than a minute. Most locks are only held
