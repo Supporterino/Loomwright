@@ -115,20 +115,21 @@ accept `Enter` to answer one, and send it through `Factory.answer`.
 - **WHEN** `Factory.answer` is called with the question and an answer while no live driver owns the run
 - **THEN** the pending record becomes `answered`, one `question.answered` is appended, and both clarification files are rewritten
 
-### Requirement: A live clarify prompt is unblocked by an inbox answer
-While a clarify prompt waits for a run with a live driver, the driver SHALL poll
-`.factory/commands/<id>/` and consume an `answer` matching a pending question of the waiting round.
-It SHALL apply the answer through the shared clarification-answer path, close the prompt when its
-own question is answered, skip questions already answered from the inbox, and leave other commands
-for the next safe point.
+### Requirement: A live clarify prompt is unblocked by a TUI answer
+While a clarify prompt waits, the driver SHALL consume an `answer` in
+`.factory/commands/<id>/` matching a pending question and observe pending questions settled
+directly in run state (as `Factory.answer` does when no live driver holds `active.lock`). It SHALL
+apply inbox answers through the shared clarification-answer path, close the prompt when its own
+question is answered, skip questions already answered, and leave other commands for the next safe
+point.
 
 #### Scenario: A TUI answer resolves the waiting prompt
-- **WHEN** a run waits at a design clarify prompt and the TUI calls `Factory.answer` with that question and answer, writing the inbox command
-- **THEN** the driver consumes the command while waiting, closes the prompt, records the answer as answered, emits `question.answered`, rewrites the clarification files, and removes the command file
-- **AND** the agent follow-up turn receives the answer and the run continues without a terminal keystroke
+- **WHEN** a run waits at a design clarify prompt and the TUI calls `Factory.answer` with that question and answer
+- **THEN** `Factory.answer` applies the answer directly to run state because no live driver holds `active.lock` (no inbox command is written), records the question as `answered`, emits `question.answered`, and rewrites the clarification files
+- **AND** the waiting driver observes the settled record on its run-state poll, closes the prompt, and the agent follow-up turn receives the answer and the run continues without a terminal keystroke
 
 #### Scenario: A later pending question can be answered first
-- **WHEN** two questions are pending and an inbox answer names the second one while the prompt waits on the first
+- **WHEN** two questions are pending and an answer for the second one arrives from the inbox or a direct run-state write while the prompt waits on the first
 - **THEN** the second record becomes answered and the prompt keeps waiting on the first
 - **AND** when the question loop reaches the second question it uses the recorded answer without prompting
 
@@ -156,9 +157,10 @@ config and generated JSON schema SHALL include the key.
 
 ### Requirement: A clarify timeout records unanswered and continues
 When a prompt reaches `workflow.clarifyTimeoutMinutes`, the CLI SHALL cancel it, record the current
-and every remaining question of the round as `unanswered`, and continue as `--no-interactive` does;
-when nothing in the round was answered or skipped, no clarify follow-up turn SHALL run. It SHALL
-print a hint naming `loomwright tui (Q)`. Earlier answers in the round MUST be kept.
+question and each remaining question not already settled by an answer or skip as `unanswered`, and
+continue as `--no-interactive` does; when nothing in the round was answered or skipped, no clarify
+follow-up turn SHALL run. It SHALL print a hint naming `loomwright tui (Q)`. Earlier answers, skips
+and answers already recorded from outside the terminal MUST be kept.
 
 #### Scenario: A timeout records unanswered and continues
 - **WHEN** `clarifyTimeoutMinutes` is positive, one design question is pending, and no answer arrives within the limit
@@ -169,6 +171,10 @@ print a hint naming `loomwright tui (Q)`. Earlier answers in the round MUST be k
 #### Scenario: Earlier answers survive a later timeout
 - **WHEN** a round has two questions, the first is answered and the second times out
 - **THEN** the first is `answered`, the second is `unanswered`, and the follow-up clarify prompt carries the first answer
+
+#### Scenario: An external answer to a later question survives a timeout
+- **WHEN** a round has two questions, the first times out, and the second was already answered from outside the terminal
+- **THEN** the first is `unanswered`, the second is `answered`, and the external answer is kept
 
 #### Scenario: Timeout applies to intake too
 - **WHEN** intake waits past the timeout for an answer

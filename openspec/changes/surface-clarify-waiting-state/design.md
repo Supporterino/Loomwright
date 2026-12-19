@@ -56,26 +56,33 @@ event log exists during an intake wait; only the terminal wait and timeout apply
    pending records in the shared `applyAnswerCommand` path, so a direct answer settles one without
    a driver.
 
-4. **A live wait consumes a matching inbox answer.** While a clarify prompt waits, the driver polls
-   `.factory/commands/<id>/` (a short interval, injectable in tests) and consumes `answer` commands
-   whose question matches a pending clarification of the waiting round, using the same
-   `applyAnswerCommand` + `question.answered` + clarification rewrite + file removal path that
-   `consumeCommands` uses (extracted into a shared helper). Answering the currently prompted
-   question aborts that prompt's per-question controller, closing readline; answers for later
-   pending questions of the round are recorded and skipped when their turn comes. Non-answer
-   commands, invalid files and answers naming no pending question stay for `consumeCommands`.
-   Rejected: the TUI writing run state directly while a driver is live (two writers, against
-   ADR-0046/0050), or making `Factory.answer` block until the driver applies it (the TUI must not
-   wait for a driver).
+4. **A live wait observes an answer in the inbox or in run state.** While a clarify prompt waits,
+   the driver polls `.factory/commands/<id>/` and the round's pending records in run state (a short
+   interval, injectable in tests). An inbox `answer` whose question matches a pending clarification
+   of the waiting round is consumed using the same `applyAnswerCommand` + `question.answered` +
+   clarification rewrite + file removal path that `consumeCommands` uses (extracted into a shared
+   helper). For design and adopt waits the driver holds no `active.lock`, so `Factory.answer`
+   applies the answer directly to run state under the run lock per ADR-0050, emits
+   `question.answered` and rewrites the clarification files; the driver's run-state poll sees the
+   settled pending record and closes the prompt. When a driver does hold `active.lock`,
+   `Factory.answer` writes the inbox command instead. Answering the currently prompted question
+   aborts that prompt's per-question controller, closing readline; answers for later pending
+   questions of the round are recorded and skipped when their turn comes. Non-answer commands,
+   invalid files and answers naming no pending question stay for `consumeCommands`. Rejected:
+   making design/adopt waits hold `active.lock` or a wait marker only to force the inbox path
+   (liveness and abort guards would change), the TUI writing run state directly while a driver
+   holds `active.lock` (two concurrent writers), or making `Factory.answer` block until the driver
+   applies it (the TUI must not wait for a driver).
 
 5. **Cancellation, timeout and Ctrl-C share one prompt abort path.** `Ask` gains an optional
    `AbortSignal` (third parameter); CLI `askText` closes its readline interface on abort and
    resolves `undefined`. `askQuestions` runs each question under a per-question controller linked to
    the pipeline signal, a per-question timeout (`workflow.clarifyTimeoutMinutes` × 60 000 ms when
-   positive) and an optional external-answer source, and on abort or timeout records the current and
-   remaining questions as `unanswered`. Timeout prints a hint naming `loomwright tui (Q)` and
-   continues as `--no-interactive` does (no follow-up prompt when nothing in the round was answered
-   or skipped; earlier answers are kept). `workflow.clarifyTimeoutMinutes` is an optional integer
+   positive) and an optional external-answer source, and on abort or timeout records the current
+   question and each remaining question not already settled externally as `unanswered` (earlier
+   answers, skips and answers recorded from outside the terminal are kept). Timeout prints a hint
+   naming `loomwright tui (Q)` and continues as `--no-interactive` does (no follow-up prompt when
+   nothing in the round was answered or skipped). `workflow.clarifyTimeoutMinutes` is an optional integer
    0–1440, default 0 = disabled, per question; the rendered initial config includes the key and no
    `schemaVersion` or migration change is needed. Both signal handlers (`core/src/factory.ts` and
    `cli/src/commands/pipeline-commands.ts`) ask the pipeline whether a clarify wait is active and
@@ -115,9 +122,13 @@ None configured. Internal surfaces that change:
   pending line; they still see the settled `question.raised`. `PROTOCOL_VERSION` stays `1` because
   the existing values keep their meaning and readers already skip unparseable payloads. Streams
   without questions or without pending events replay unchanged.
-- **Inbox polling while waiting.** The driver polls the command inbox during a clarify wait; other
-  commands stay queued until the next safe point. Tests inject the poll interval and clock. A
-  second writer race is unchanged in kind (the TUI writes only the inbox while a driver is live).
+- **Answer races while waiting.** The driver polls the command inbox and run state during a clarify
+  wait; other commands stay queued until the next safe point. Tests inject the poll interval and
+  clock. While a live driver holds `active.lock`, the TUI writes only the inbox; during design and
+  adopt waits no `active.lock` is held, so `Factory.answer` applies the answer directly to run
+  state under the run lock (ADR-0050) and the driver only reads it, avoiding concurrent writers.
+  The live-wait answer test exercises a run with no `active.lock` (the production design/adopt
+  path) rather than claiming active.
 - **Readline cancellation** depends on closing the interface resolving/rejecting the pending
   question in Bun/Node. `askText` must guarantee the promise resolves `undefined` on abort; the
   test uses an injected stream or a spawned process. Only the first SIGINT is handled by the
@@ -130,4 +141,5 @@ None configured. Internal surfaces that change:
   fixture updated in its task. New tests go into existing test files, avoiding `test/timings.json`
   churn; if a new test file is added, run `bun run test:timings`.
 - **`clarifyTimeoutMinutes` is per question.** A user answering each prompt before the limit never
-  times out; an unattended wait records the remaining questions unanswered and continues.
+  times out; an unattended wait records the remaining unsettled questions unanswered, keeps any
+  answers already recorded, and continues.
