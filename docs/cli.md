@@ -42,7 +42,7 @@ loomwright init [--plan] [--force] [--allow-downgrade] [--no-commit] [--no-graph
 
 Installs or refreshes the factory. `--plan` prints what would be created, replaced or archived and writes nothing. It runs these steps in order:
 1. Checks git, opencode, openspec and graphify against the pinned ranges. A missing or unsupported tool exits with 4 and prints its install command. opencode's floor is raised when an existing `factory.config.jsonc` enables a feature that needs a newer version: `mcp.roles` needs 2.2.0, and the error names it.
-2. Detects the workspace, existing `opencode.json` instructions and generated contracts, and writes `factory.config.jsonc` if there is none.
+2. Detects the workspace, existing `opencode.json` instructions and generated contracts, and writes `factory.config.jsonc` if there is none; the config includes `runtime.kind` with default `"opencode"`.
 3. On the first install, archives replaced custom agents, commands and skills under `.factory/legacy/<timestamp>/`; OpenSpec's `opsx-*`/`openspec-*` files stay.
 4. Renders the managed files:
    - agents, standards and schemas;
@@ -129,7 +129,7 @@ loomwright doctor [--json]
 ```
 
 A read-only health check. It looks at:
-- **Tools:** the installed git, opencode, OpenSpec and Graphify against the lock's ranges and against what this factory version supports, including the opencode floors its configured features need. An enabled feature whose floor the installed opencode misses is a failure; a lock whose opencode floor is behind the config is a warning that points at `loomwright update`. The factory version that wrote the lock is checked too.
+- **Tools:** the installed git, opencode, OpenSpec and Graphify against the lock's ranges and against what this factory version supports, including the opencode floors its configured features need. An enabled feature whose floor the installed opencode misses is a failure; a lock whose opencode floor is behind the config is a warning that points at `loomwright update`. The factory version that wrote the lock is checked too. The active runtime adapter is selected by `runtime.kind` in `factory.config.jsonc` (default `"opencode"`); the credential and model checks below go through that adapter.
 - **Install:** the config, the managed files (out of date, edited by you, deleted by you) and the Ponytail content hash.
 - **Repos:**
   - submodule state; for uninitialised ones it offers `git submodule update --init` when run in a terminal;

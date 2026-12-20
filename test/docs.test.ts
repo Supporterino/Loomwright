@@ -593,6 +593,87 @@ describe("documentation", () => {
     expect(gateBullet).toBeDefined();
     expect(gateBullet).toContain("replaces the script lookup");
   });
+
+  test("the guide covers a second adapter", () => {
+    const guide = read("docs/runtime-adapters.md");
+    for (const term of [
+      "lifecycle",
+      "turns",
+      "cancellation",
+      "events",
+      "permission",
+      "MCP",
+      "skills",
+      "model-id parsing",
+      "listModels",
+      "listCredentials",
+      "capabilities",
+      "availability",
+      "doctor",
+      "ask",
+      "registry registration",
+      "stub testing",
+      "second-adapter checklist",
+    ])
+      expect(guide, term).toContain(term);
+    expect(guide).toContain("StubRuntime");
+    expect(guide).toContain(".opencode/agents");
+    expect(guide).toContain(".opencode/opencode.jsonc");
+    expect(guide).toContain("plugin");
+    expect(guide).toContain("standards");
+    expect(guide).toContain("opencode-specific");
+  });
+
+  test("the ADR is valid and indexed", () => {
+    const adr = read("docs/decisions/0063-agent-runtime-port.md");
+    expect(adr.startsWith("# 0063 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of ["runtime.kind", "AgentRuntime", "capabilities", "StubRuntime"])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain("| [0063](0063-agent-runtime-port.md)");
+  });
+
+  test("config key docs are updated", () => {
+    const readme = read("README.md");
+    const runtimeRow = readme.split("\n").find((line) => line.startsWith("| `runtime."));
+    expect(runtimeRow).toBeDefined();
+    expect(runtimeRow).toContain("runtime.kind");
+    expect(runtimeRow).toContain('"opencode"');
+    const cli = read("docs/cli.md");
+    expect(cli).toContain("runtime.kind");
+    expect(cli).toContain('"opencode"');
+  });
+
+  test("the changeset exists and is a patch", () => {
+    const text = read(".changeset", "introduce-agent-runtime-port.md");
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+    expect(frontmatter).toContain('"@loomwright/cli": patch');
+    expect(text.toLowerCase()).toContain("runtime");
+    expect(text.toLowerCase()).toContain("port");
+    expect(text.toLowerCase()).toContain("adapter");
+    expect(text.toLowerCase()).toContain("refactor");
+  });
+
+  test("rendering stays opencode-specific for now", () => {
+    const adr = read("docs/decisions/0063-agent-runtime-port.md");
+    const guide = read("docs/runtime-adapters.md");
+    for (const [file, text] of [
+      ["docs/decisions/0063-agent-runtime-port.md", adr],
+      ["docs/runtime-adapters.md", guide],
+    ] as const) {
+      for (const term of [
+        ".opencode/agents",
+        ".opencode/opencode.jsonc",
+        "plugin",
+        "standards",
+        "opencode-specific",
+      ])
+        expect(text, `${file}: ${term}`).toContain(term);
+      expect(text.toLowerCase(), file).toContain("generalis");
+    }
+  });
 });
 
 describe("compatibility surface", () => {
