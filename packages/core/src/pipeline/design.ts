@@ -40,9 +40,11 @@ export function specDir(p: Pipeline, draft: string | undefined): string {
   return specDirFor(p.root, draft);
 }
 
-/** The ask function, when clarification is enabled and somebody can answer. */
+/** The ask function, when clarification is enabled: an injected ask wins over the runtime. */
 function asker(p: Pipeline): Ask | undefined {
-  return p.config.workflow.refine && p.deps.clarify !== false ? p.deps.ask : undefined;
+  if (!p.config.workflow.refine || p.deps.clarify === false) return undefined;
+  if (p.deps.ask !== undefined) return p.deps.ask;
+  return (question, initial, signal) => p.deps.runtime.ask(question, initial, signal);
 }
 
 const questionsLabel = (count: number): string => `${count} question${count === 1 ? "" : "s"}`;

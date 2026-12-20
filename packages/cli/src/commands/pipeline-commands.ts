@@ -56,6 +56,7 @@ export async function withPipeline<T>(
         config: c,
         changeId: id,
         turnTimeoutMs: c.runtime.turnTimeoutMinutes * 60_000,
+        ...(io.ask === undefined ? {} : { ask: io.ask }),
       }));
   const runtime = factory(root, config, changeId);
   try {

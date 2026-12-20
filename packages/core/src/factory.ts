@@ -193,6 +193,7 @@ async function withPipeline<T>(
         config: c,
         changeId: id,
         turnTimeoutMs: c.runtime.turnTimeoutMinutes * 60_000,
+        ...(options.ask === undefined ? {} : { ask: options.ask }),
       }));
   const runtime = makeRuntime(root, config, changeId);
   try {

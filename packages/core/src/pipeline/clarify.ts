@@ -1,14 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Handoff } from "../handoff/schema.ts";
+import type { Ask } from "../runtime/types.ts";
 import type { Clarification } from "../state/run.ts";
 
-/** Asks one free-text question; undefined means nobody can answer (no TTY) or the user stopped. */
-export type Ask = (
-  question: string,
-  initial?: string,
-  signal?: AbortSignal,
-) => Promise<string | undefined>;
+export type { Ask };
 
 /** External answers (e.g. the command inbox) that can settle a prompt while it waits. */
 export interface ExternalAnswerSource {
