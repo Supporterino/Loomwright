@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { DoctorReport } from "@loomwright/core/doctor/doctor";
 import { gateExecutables } from "@loomwright/core/doctor/doctor";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { readLock } from "@loomwright/core/lock/lock";
 import { claimActive } from "@loomwright/core/state/active";
 import {
   createInitialisedSingleRepoFixture,
@@ -468,6 +469,104 @@ esac
     expect(find(edited, "your edits")?.detail).toContain(".opencode/agents/tester.md");
     writeFileSync(join(root, ".opencode/plugins/factory.js"), "export default {};\n");
     expect(find(await report(root), "guard plugin")).toMatchObject({ status: "fail" });
+  });
+
+  test("scenario: doctor output is unchanged", async () => {
+    const root = await installed(createSingleRepoFixture, { app: passAll });
+    const credential = join(fx.base, "credentials.json");
+    writeFileSync(
+      credential,
+      JSON.stringify([
+        {
+          id: "cred-1",
+          integrationID: "anthropic",
+          label: "anthropic",
+          active: true,
+          value: { type: "key", key: "sk-ant-test" },
+        },
+      ]),
+    );
+    const dbFile = join(fx.base, "doctor-db.txt");
+    const script = join(fx.base, "opencode-doctor-parity");
+    writeFileSync(
+      script,
+      `#!/bin/sh
+case "$1" in
+  auth)
+    case "$2" in
+      export) cat '${credential}' ;;
+      import) printf '%s' "$OPENCODE_DB" > '${dbFile}'; exit 2 ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  models) printf '%s\\n' anthropic/claude-haiku-5-5 anthropic/claude-opus-5-5 anthropic/claude-sonnet-5-5 ;;
+  *) echo "opencode v2.2.0" ;;
+esac
+`,
+    );
+    chmodSync(script, 0o755);
+    const saved = process.env.AI_FACTORY_OPENCODE_BIN;
+    process.env.AI_FACTORY_OPENCODE_BIN = script;
+    try {
+      const res = await cli(root, "doctor", "--json");
+      expect(res.code).toBe(ExitCode.Ok);
+      const json = JSON.parse(res.out) as DoctorReport;
+      expect(find(json, "stored")).toMatchObject({
+        status: "ok",
+        detail: "1 credential(s) for anthropic",
+      });
+      expect(find(json, "reviewer")).toMatchObject({
+        status: "ok",
+        detail: "anthropic/claude-opus-5-5",
+      });
+      expect(find(json, "import")).toMatchObject({ status: "warn" });
+      expect(find(json, "import")?.detail).toContain("could not import");
+      const tempDb = readFileSync(dbFile, "utf8");
+      expect(tempDb).toContain("loomwright-doctor-");
+      expect(existsSync(dirname(tempDb))).toBe(false);
+      expect(existsSync(join(root, ".factory", "opencode", "opencode.db"))).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_OPENCODE_BIN;
+      else process.env.AI_FACTORY_OPENCODE_BIN = saved;
+    }
+  });
+
+  test("scenario: init, update, sync and doctor floors are unchanged", async () => {
+    const root = await installed(createSingleRepoFixture, { app: passAll });
+    expect(readLock(root)?.tools.opencode.min).toBe("2.1.2");
+    await enableMcpRoles(root);
+
+    await asOpencode("2.2.0", async () => {
+      const stale = find(await report(root), "opencode");
+      expect(stale).toMatchObject({ status: "warn", fix: "loomwright update" });
+      expect(stale?.detail).toContain("2.1.2");
+      expect(stale?.detail).toContain("2.2.0");
+      expect(stale?.detail).toContain("mcp.roles");
+    });
+
+    await asOpencode("2.1.2", async () => {
+      const json = await report(root);
+      expect(find(json, "opencode")).toMatchObject({ status: "fail" });
+      expect(find(json, "opencode")?.detail).toContain("mcp.roles");
+      expect(find(json, "opencode")?.fix).toContain("@opencode/cli@2.2.0");
+      expect((await cli(root, "doctor")).code).toBe(ExitCode.Precondition);
+
+      const head = await gitOut(root, "rev-parse", "HEAD");
+      const initRun = await cli(root, "init");
+      expect(initRun.code).toBe(ExitCode.Precondition);
+      expect(initRun.err).toContain("mcp.roles");
+      expect(initRun.err).toContain("@opencode/cli@2.2.0");
+      expect(readLock(root)?.tools.opencode.min).toBe("2.1.2");
+      expect(await gitOut(root, "rev-parse", "HEAD")).toBe(head);
+
+      const updateRun = await cli(root, "update");
+      expect(updateRun.code).toBe(ExitCode.Ok);
+      expect(updateRun.out).toContain("warning: opencode");
+      expect(updateRun.out).toContain("mcp.roles");
+      expect(updateRun.out).toContain("@opencode/cli@2.2.0");
+      expect(readLock(root)?.tools.opencode.min).toBe("2.2.0");
+      expect(readLock(root)?.tools.opencode.maxExclusive).toBe("3.0.0");
+    });
   });
 
   test("doctor fails an unmet feature floor", async () => {

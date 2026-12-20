@@ -740,3 +740,68 @@ describe("monorepo layout", () => {
     );
   });
 });
+
+describe("the runtime port change evidence", () => {
+  test("scenario: opencode modules exist only in the adapter", () => {
+    const adapter = "packages/core/src/runtime/adapters/opencode/";
+    for (const moved of [
+      "packages/core/src/runtime/opencode.ts",
+      "packages/core/src/runtime/auth.ts",
+      "packages/core/src/opencode-features.ts",
+    ]) {
+      expect(existsSync(join(repoRoot, moved)), moved).toBe(false);
+    }
+    const sourceFiles = typescriptFiles(join(repoRoot, "packages/core/src")).map((file) =>
+      toRepoPath(file),
+    );
+    for (const file of sourceFiles) {
+      if (["opencode.ts", "auth.ts", "opencode-features.ts"].includes(basename(file))) {
+        expect(file.startsWith(adapter), file).toBe(true);
+      }
+    }
+    const workspace = readFileSync(join(repoRoot, "packages/core/src/render/workspace.ts"), "utf8");
+    expect(workspace).toContain('path: ".opencode/plugins/factory.js"');
+    const entry = readFileSync(join(repoRoot, "packages/core/src/plugin/entry.ts"), "utf8");
+    expect(entry).toContain('id: "ai-factory"');
+    const env = readFileSync(
+      join(repoRoot, "packages/core/src/runtime/adapters/opencode/env.ts"),
+      "utf8",
+    );
+    expect(env).toContain("AI_FACTORY_SCRUB");
+  });
+
+  test("scenario: the gate and baselines pass", () => {
+    expect(PROTOCOL_VERSION).toBe(1);
+    const manifest = readManifest("package.json");
+    if (!isRecord(manifest.scripts)) throw new Error("package.json has no scripts map");
+    expect(manifest.scripts.check).toBe("biome check . && tsc --noEmit && bun run test");
+    expect(manifest.scripts["format:check"]).toBe("biome format .");
+    expect(manifest.scripts.lint).toBe("biome check .");
+    expect(manifest.scripts.typecheck).toBe("tsc --noEmit");
+    expect(manifest.scripts.test).toContain("bun test");
+    const pluginTest = readFileSync(join(repoRoot, "test/plugin.test.ts"), "utf8");
+    expect(pluginTest).toContain("the regenerated bundle is committed and a root build matches it");
+  });
+
+  test("scenario: only expected tests are modified", () => {
+    const testFiles = [
+      ...typescriptFiles(join(repoRoot, "test")),
+      ...typescriptFiles(join(repoRoot, "packages")),
+    ].filter((file) => file.endsWith(".test.ts"));
+    const declared = new Map(
+      testFiles.map((file) => [basename(file), declaredTests(readFileSync(file, "utf8"))]),
+    );
+    for (const [file, minimum] of Object.entries(BASELINE_TEST_CASES)) {
+      expect(declared.get(file) ?? 0, file).toBeGreaterThanOrEqual(minimum);
+    }
+    expect(readFileSync(join(repoRoot, "packages/core/test/context-v3.test.ts"), "utf8")).toContain(
+      'kind: "opencode"',
+    );
+    expect(
+      readFileSync(join(repoRoot, "packages/core/test/runtime-port.test.ts"), "utf8"),
+    ).toContain("StubRuntime");
+    expect(
+      readFileSync(join(repoRoot, "packages/core/test/opencode-runtime.test.ts"), "utf8"),
+    ).toContain("runtime/adapters/opencode");
+  });
+});

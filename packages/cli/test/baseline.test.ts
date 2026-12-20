@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { ExitCode } from "@loomwright/core/exit-codes";
 import { FACTORY_VERSION } from "@loomwright/core/version";
 import {
   CONTROL_ACTIONS,
@@ -186,6 +187,29 @@ describe("baseline: the status compatibility contract is captured", () => {
     const full = objectOf(json("status.json"), "status.json");
     expect(Array.isArray(full.runs)).toBe(true);
     expect(Array.isArray(full.corrupt)).toBe(true);
+  });
+});
+
+describe("baseline: CLI golden and exit-code behaviour", () => {
+  test("scenario: CLI golden and exit-code behaviour is unchanged", () => {
+    expect(read("single.stdout.txt")).toContain("===== run (exit 0) =====");
+    expect(read("submodules.stdout.txt")).toContain("===== run (exit 0) =====");
+    expect(read("single.exit.txt").trim()).toBe("0");
+    expect(read("submodules.exit.txt").trim()).toBe("0");
+    expect(sortedKeys(json("status.json"), "status.json")).toEqual([...STATUS_KEYS].sort());
+    expect(sortedKeys(json("status-id.json"), "status-id.json")).toEqual(
+      [...STATUS_BY_ID_KEYS].sort(),
+    );
+    expect(ExitCode).toEqual({
+      Ok: 0,
+      Failure: 1,
+      Usage: 2,
+      ConfigInvalid: 3,
+      Precondition: 4,
+      GateFailed: 5,
+      Paused: 6,
+      Drift: 10,
+    });
   });
 });
 

@@ -74,6 +74,18 @@ describe("opencodeRequirement", () => {
     expect(requirement).toBeUndefined();
     expect(requirement?.min ?? OPENCODE.min).toBe("2.1.2");
   });
+
+  test("scenario: feature requirement results are unchanged", () => {
+    const requirement = opencodeRequirement({
+      mcp: { roles: { implementer: ["mantine_*"] } },
+    });
+    expect(requirement?.min).toBe("2.2.0");
+    expect(requirement?.reason).toContain("mcp.roles");
+    expect(opencodeRequirement({ mcp: { roles: {} } })).toBeUndefined();
+    expect(opencodeRequirement({ mcp: { roles: { implementer: [] } } })).toBeUndefined();
+    expect(opencodeRequirement(agentConfig(["mantine_*"]))).toBeUndefined();
+    expect(OPENCODE.min).toBe("2.1.2");
+  });
 });
 
 describe("enabledOpencodeFeatures", () => {
