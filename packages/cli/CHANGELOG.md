@@ -2,6 +2,27 @@
 
 All notable changes per release. `loomwright update` applies them to an installed workspace (see [docs/cli.md](docs/cli.md#update)).
 
+## 1.8.0
+
+### Minor Changes
+
+- dc7ceb5: Surface clarify waits: a waiting heartbeat with the question repeated and wait time excluded from
+  agent duration, pending questions recorded in run state and emitted as `question.raised`,
+  `status`/TUI visibility with inbox answers unblocking a live wait, the optional
+  `workflow.clarifyTimeoutMinutes` (default 0 = disabled), Ctrl-C resume guidance and stale pending
+  normalization on resume.
+
+### Patch Changes
+
+- 7f0d218: Scope the Go profile's full-mode format gate to repository package files from
+  `go list ./...` before running `gofmt -l`, ignoring unformatted third-party
+  modules under `.factory/cache/go/mod`, `testdata` and dot directories, while
+  keeping the task-mode scoped `gofmt -l {files}` command unchanged; `go list`
+  failures fail the gate.
+- 9d8065e: Cap task, quick and review-fix commit subjects, strip duplicated prefixes and
+  area scopes, keep the full title or finding in the commit body, and add the
+  optional `commits.subjectMaxLength` setting (default 72).
+
 ## 1.7.0
 
 ### Minor Changes

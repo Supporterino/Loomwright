@@ -403,9 +403,14 @@ describe("documentation", () => {
     expect(read("docs/decisions/README.md")).toContain("| [0062](0062-clarify-waiting-state.md)");
   });
 
-  test("the waiting-state changeset is a minor release", () => {
-    const changeset = read(".changeset/surface-clarify-waiting-state.md");
-    expect(changeset).toContain('"@loomwright/cli": minor');
+  test("the waiting-state release is a minor release", () => {
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.8.0");
+    const end = changelog.indexOf("## 1.7.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    expect(section).toContain("### Minor Changes");
+    expect(section).toContain("Surface clarify waits");
   });
 
   test("ADR indexed: ADR-0057 records the multi-repo operator fixes", () => {
