@@ -232,6 +232,7 @@ describe("runtime capability validation", () => {
         models: { ...MODELS, agents: { specialist: `${MODEL}#fast` } },
         agents: [specialist],
       }),
+      config({ agents: [{ ...specialist, model: `${MODEL}#fast` }] }),
       config({ models: { ...MODELS, fallback: [`${MODEL}#fast`] } }),
     ]) {
       const error = refusal(variantsRuntime, cfg);

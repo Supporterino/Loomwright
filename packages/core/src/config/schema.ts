@@ -651,6 +651,7 @@ export function allModels(config: FactoryConfig): string[] {
     for (const model of Object.values(byRole)) if (model !== undefined) out.add(model);
   }
   for (const model of Object.values(config.models.agents)) out.add(model);
+  for (const agent of config.agents) if (agent.model !== undefined) out.add(agent.model);
   for (const model of config.models.fallback) out.add(model);
   return [...out].sort();
 }
