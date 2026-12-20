@@ -11,7 +11,6 @@ import {
   GATE_TYPES,
   type GateType,
   modelEntries,
-  providerIds,
   type RepoConfig,
 } from "../config/schema.ts";
 import { FactoryError } from "../errors.ts";
@@ -26,6 +25,7 @@ import { unadoptedChanges } from "../openspec/changes.ts";
 import { sandboxEnabled } from "../policy/sandbox.ts";
 import { parseScript, type Script } from "../policy/shell-parse.ts";
 import { PROFILES } from "../profiles/index.ts";
+import { credentialProviders } from "../runtime/credentials.ts";
 import { createRuntime, runtimeRequirement } from "../runtime/registry.ts";
 import { driverAlive, readActive, readQueue } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
@@ -718,18 +718,10 @@ function checkCaches(c: Checks, root: string): void {
   }
 }
 
-/** The provider ids whose stored credentials the runtime may see. */
-function credentialProvidersOf(config: FactoryConfig): string[] {
-  const providers = new Set(providerIds(config));
-  const search = config.websearch;
-  if (search !== false && search.provider !== "random") providers.add(search.provider);
-  return [...providers].sort();
-}
-
 async function checkModels(c: Checks, root: string, config: FactoryConfig): Promise<void> {
   c.in("credentials");
   const configured = modelEntries(config);
-  const providers = credentialProvidersOf(config);
+  const providers = credentialProviders(config);
   const runtime = createRuntime({ root, config, changeId: "doctor" });
   const credentials = await runtime.listCredentials();
   if (!credentials.ok) {

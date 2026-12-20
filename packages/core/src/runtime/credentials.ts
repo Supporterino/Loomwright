@@ -1,4 +1,13 @@
+import { type FactoryConfig, providerIds } from "../config/schema.ts";
 import { agentGitEnv } from "../git/hooks.ts";
+
+/** The providers whose credentials the private server may see. */
+export function credentialProviders(config: FactoryConfig): string[] {
+  const out = new Set(providerIds(config));
+  const search = config.websearch;
+  if (search !== false && search.provider !== "random") out.add(search.provider);
+  return [...out].sort();
+}
 
 /** Credential variables per provider id; only providers named in `models` get theirs. */
 export const PROVIDER_ENV: Readonly<Record<string, readonly string[]>> = {

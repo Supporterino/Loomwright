@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { FactoryConfig } from "../src/config/schema.ts";
 import {
   type CredentialApi,
   parseCredentialExport,
@@ -6,6 +7,7 @@ import {
   scopeCredentials,
   syncCredentials,
 } from "../src/runtime/adapters/opencode/auth.ts";
+import { credentialProviders } from "../src/runtime/credentials.ts";
 
 const key = (
   id: string,
@@ -123,6 +125,33 @@ describe("parseCredentialExport", () => {
   test("returns undefined for a failed or malformed export", () => {
     expect(parseCredentialExport("not json")).toBeUndefined();
     expect(parseCredentialExport("{}")).toBeUndefined();
+  });
+});
+
+describe("credentialProviders", () => {
+  const config = (websearch: false | { provider: string }): FactoryConfig =>
+    FactoryConfig.parse({
+      schemaVersion: 4,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: {
+        orchestrator: "anthropic/claude-sonnet-5-5",
+        architect: "anthropic/claude-sonnet-5-5",
+        reviewer: "anthropic/claude-sonnet-5-5",
+        implementer: "anthropic/claude-sonnet-5-5",
+        tester: "anthropic/claude-sonnet-5-5",
+        explorer: "anthropic/claude-sonnet-5-5",
+      },
+      websearch,
+    });
+
+  test("scopes model providers plus a named websearch provider", () => {
+    expect(credentialProviders(config({ provider: "tavily" }))).toEqual(["anthropic", "tavily"]);
+  });
+
+  test("scopes only model providers when websearch is random or off", () => {
+    expect(credentialProviders(config({ provider: "random" }))).toEqual(["anthropic"]);
+    expect(credentialProviders(config(false))).toEqual(["anthropic"]);
   });
 });
 

@@ -1,6 +1,7 @@
-import { type FactoryConfig, providerIds } from "../../../config/schema.ts";
 import { exec } from "../../../exec.ts";
 import { toolBin } from "../../../tools.ts";
+
+export { credentialProviders } from "../../credentials.ts";
 
 /**
  * opencode 2.x stores `opencode auth login` credentials in the `credential` table of its
@@ -183,14 +184,6 @@ export async function readStoredCredentials(
   });
   if (res.code !== 0) return undefined;
   return parseCredentialExport(res.stdout);
-}
-
-/** The providers whose credentials the private server may see. */
-export function credentialProviders(config: FactoryConfig): string[] {
-  const out = new Set(providerIds(config));
-  const search = config.websearch;
-  if (search !== false && search.provider !== "random") out.add(search.provider);
-  return [...out].sort();
 }
 
 export function scopeCredentials(
