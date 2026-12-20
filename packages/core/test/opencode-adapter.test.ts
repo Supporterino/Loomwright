@@ -19,7 +19,11 @@ import {
   serverEnv,
   splitModel,
 } from "../src/runtime/adapters/opencode/index.ts";
-import { createRuntime } from "../src/runtime/registry.ts";
+import {
+  checkRuntimeAvailability,
+  checkRuntimeTool,
+  createRuntime,
+} from "../src/runtime/registry.ts";
 import type { AgentRuntime, SessionActivity, SessionSpec } from "../src/runtime/types.ts";
 
 setDefaultTimeout(30_000);
@@ -213,8 +217,18 @@ describe("opencode adapter registry and availability", () => {
     const root = mkdtempSync(join(tmpdir(), "loomwright-adapter-avail-"));
     const restore = fakeOpencodeBin(root, 'echo "opencode v2.2.0"');
     try {
-      const runtime = createRuntime({ root, config: config(), changeId: "doctor" });
+      const cfg = config();
+      const runtime = createRuntime({ root, config: cfg, changeId: "doctor" });
       expect(await runtime.checkAvailability()).toEqual({ ok: true, version: "2.2.0" });
+      expect(await checkRuntimeAvailability({ root, config: cfg })).toEqual({
+        ok: true,
+        version: "2.2.0",
+      });
+      expect(await checkRuntimeTool({ root, config: cfg })).toEqual({
+        tool: "opencode",
+        ok: true,
+        version: "2.2.0",
+      });
       expect(existsSync(join(root, ".factory", "opencode"))).toBe(false);
 
       restore();
@@ -226,6 +240,14 @@ describe("opencode adapter registry and availability", () => {
         expect(status.problem).toContain("newer than supported");
         expect(status.fix).toContain("@opencode/cli@2.2.0");
         expect(status.version).toBe("3.0.0");
+        expect(await checkRuntimeAvailability({ root, config: cfg })).toEqual(status);
+        expect(await checkRuntimeTool({ root, config: cfg })).toEqual({
+          tool: "opencode",
+          ok: false,
+          version: "3.0.0",
+          problem: status.problem,
+          fix: status.fix,
+        });
         expect(existsSync(join(root, ".factory", "opencode"))).toBe(false);
       } finally {
         newer();

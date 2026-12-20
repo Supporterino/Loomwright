@@ -14,8 +14,8 @@ import { planSync } from "@loomwright/core/managed/sync";
 import { unadoptedChanges } from "@loomwright/core/openspec/changes";
 import { renderOpenspecTools } from "@loomwright/core/openspec/cli";
 import { renderWorkspace } from "@loomwright/core/render/workspace";
-import { runtimeRequirement } from "@loomwright/core/runtime/registry";
-import { checkTools, type ToolName } from "@loomwright/core/tools";
+import { checkRuntimeTool } from "@loomwright/core/runtime/registry";
+import { checkTool, type ToolName } from "@loomwright/core/tools";
 import { FACTORY_VERSION } from "@loomwright/core/version";
 import { archiveLegacySetups } from "@loomwright/core/workspace/legacy";
 import {
@@ -118,15 +118,29 @@ export const initCommand: Command = {
 
     const configPath = join(root, CONFIG_FILE);
     const newConfig = !existsSync(configPath);
-    // An existing config may enable a feature that needs a newer opencode; a fresh install has none.
     const existingConfig = newConfig ? undefined : loadConfig(root).config;
-    const requirement =
-      existingConfig === undefined ? undefined : runtimeRequirement(existingConfig);
+    const detection = newConfig ? await detectWorkspace(root) : undefined;
+    // A team that already uses OpenSpec keeps its config.yaml: the first config lists it as
+    // unmanaged, since that hint cannot be followed before a config exists (audit G2).
+    const keepOpenspec =
+      newConfig &&
+      !values.force &&
+      existsSync(join(root, OPENSPEC_CONFIG)) &&
+      readLock(root) === undefined;
+    const rendered = detection !== undefined ? renderInitialConfig(detection) : undefined;
+    const configText =
+      rendered !== undefined && keepOpenspec
+        ? setJsonc(rendered, ["unmanaged"], [OPENSPEC_CONFIG])
+        : rendered;
+    const config =
+      configText !== undefined
+        ? parseConfigText(configText, CONFIG_FILE)
+        : (existingConfig ?? loadConfig(root).config);
 
-    const tools = await checkTools(
-      REQUIRED_TOOLS,
-      root,
-      requirement === undefined ? {} : { opencode: requirement },
+    const tools = await Promise.all(
+      REQUIRED_TOOLS.map((name) =>
+        name === "opencode" ? checkRuntimeTool({ root, config }) : checkTool(name, root),
+      ),
     );
     const missing = tools.filter((t) => !t.ok);
     if (missing.length > 0) {
@@ -147,7 +161,6 @@ export const initCommand: Command = {
     }
 
     const unadopted = unadoptedChanges(root);
-    const detection = newConfig ? await detectWorkspace(root) : undefined;
     // Replacing an existing set is reversible: archive agents/commands/skills the factory
     // takes over before planning, and never touch additions made after the first install.
     const legacy =
@@ -157,22 +170,6 @@ export const initCommand: Command = {
             detection.repos.map((r) => r.path),
           )
         : undefined;
-    // A team that already uses OpenSpec keeps its config.yaml: the first config lists it as
-    // unmanaged, since that hint cannot be followed before a config exists (audit G2).
-    const keepOpenspec =
-      newConfig &&
-      !values.force &&
-      existsSync(join(root, OPENSPEC_CONFIG)) &&
-      readLock(root) === undefined;
-    const rendered = detection !== undefined ? renderInitialConfig(detection) : undefined;
-    const configText =
-      rendered !== undefined && keepOpenspec
-        ? setJsonc(rendered, ["unmanaged"], [OPENSPEC_CONFIG])
-        : rendered;
-    const config =
-      configText !== undefined
-        ? parseConfigText(configText, CONFIG_FILE)
-        : (existingConfig ?? loadConfig(root).config);
 
     // OpenSpec's opencode files are rendered aside and managed like the factory's own.
     const openspecFiles = await renderOpenspecTools(root);

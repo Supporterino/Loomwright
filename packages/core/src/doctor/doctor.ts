@@ -26,11 +26,11 @@ import { sandboxEnabled } from "../policy/sandbox.ts";
 import { parseScript, type Script } from "../policy/shell-parse.ts";
 import { PROFILES } from "../profiles/index.ts";
 import { credentialProviders } from "../runtime/credentials.ts";
-import { createRuntime, runtimeRequirement } from "../runtime/registry.ts";
+import { checkRuntimeTool, createRuntime, runtimeRequirement } from "../runtime/registry.ts";
 import { driverAlive, readActive, readQueue } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
 import { scanRuns } from "../state/run.ts";
-import { checkTools, compareVersions, type ToolName, toolEnv } from "../tools.ts";
+import { checkTool, checkTools, compareVersions, type ToolName, toolEnv } from "../tools.ts";
 import { FACTORY_VERSION, runVersion } from "../version.ts";
 import { GRAPHIFY, OPENCODE } from "../versions.ts";
 import { INSTALL_PATHS, planWorkspace } from "../workspace/sync.ts";
@@ -235,7 +235,14 @@ async function checkToolsAndLock(
       ? requirement.min
       : OPENCODE.min;
   const names: ToolName[] = ["git", "opencode", "openspec", "graphify"];
-  for (const t of await checkTools(names, root, requirement ? { opencode: requirement } : {})) {
+  const tools = await Promise.all(
+    names.map((name) =>
+      name === "opencode" && config !== undefined
+        ? checkRuntimeTool({ root, config })
+        : checkTool(name, root, name === "opencode" ? requirement : undefined),
+    ),
+  );
+  for (const t of tools) {
     if (!t.ok) {
       c.add("fail", t.tool, t.problem, t.fix);
       continue;

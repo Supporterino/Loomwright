@@ -9,8 +9,8 @@ import { currentBranch, ensureClean } from "@loomwright/core/git/repo";
 import { updateGraph } from "@loomwright/core/graph/graph";
 import { ensureNotNewer } from "@loomwright/core/lock/lock";
 import { renderOpenspecTools } from "@loomwright/core/openspec/cli";
-import { runtimeRequirement } from "@loomwright/core/runtime/registry";
-import { checkTools } from "@loomwright/core/tools";
+import { checkRuntimeTool } from "@loomwright/core/runtime/registry";
+import { checkTool, type ToolName } from "@loomwright/core/tools";
 import {
   backup,
   changesInProgress,
@@ -131,11 +131,13 @@ Upgrades this workspace to the installed factory version, as one local commit
     }
 
     // Warning-only: an unmet floor is how the workspace records the new requirement (design D4).
-    const requirement = runtimeRequirement(plan.config);
-    const tools = await checkTools(
-      ["git", "opencode", "openspec", "graphify"],
-      root,
-      requirement === undefined ? {} : { opencode: requirement },
+    const names: readonly ToolName[] = ["git", "opencode", "openspec", "graphify"];
+    const tools = await Promise.all(
+      names.map((name) =>
+        name === "opencode"
+          ? checkRuntimeTool({ root, config: plan.config })
+          : checkTool(name, root),
+      ),
     );
     for (const t of tools) if (!t.ok) io.out(`warning: ${t.tool}: ${t.problem} → ${t.fix}`);
 

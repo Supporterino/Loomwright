@@ -1,5 +1,5 @@
 import type { FactoryConfig } from "../config/schema.ts";
-import type { ToolRequirement } from "../tools.ts";
+import type { ToolName, ToolRequirement, ToolStatus } from "../tools.ts";
 import { opencodeAdapter } from "./adapters/opencode/index.ts";
 import type { AgentRuntime, Ask, Availability } from "./types.ts";
 
@@ -54,6 +54,24 @@ export function createRuntime(options: RuntimeOptions): AgentRuntime {
 /** Checks whether the active runtime can run, without starting it. */
 export function checkRuntimeAvailability(options: AvailabilityOptions): Promise<Availability> {
   return runtimeAdapterFor(options.config.runtime.kind).checkAvailability(options);
+}
+
+/** Maps the active runtime's availability probe onto the generic tool-check row. */
+export async function checkRuntimeTool(
+  options: AvailabilityOptions,
+  tool: ToolName = "opencode",
+): Promise<ToolStatus> {
+  const availability = await checkRuntimeAvailability(options);
+  if (!availability.ok) {
+    return {
+      tool,
+      ok: false,
+      ...(availability.version === undefined ? {} : { version: availability.version }),
+      problem: availability.problem,
+      fix: availability.fix,
+    };
+  }
+  return { tool, ok: true, version: availability.version ?? "unknown" };
 }
 
 /** The active runtime's extra version floor for configured features, if any. */
