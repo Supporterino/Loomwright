@@ -57,7 +57,7 @@ describe("v3 context config", () => {
     });
     expect(cfg.release).toEqual({ detect: true });
     expect(cfg.websearch).toEqual({ provider: "random" });
-    expect(cfg.runtime).toEqual({ turnTimeoutMinutes: 60 });
+    expect(cfg.runtime).toEqual({ kind: "opencode", turnTimeoutMinutes: 60 });
   });
 
   test("clarifyRounds is bounded", () => {

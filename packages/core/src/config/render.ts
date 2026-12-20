@@ -135,8 +135,8 @@ ${contracts}
   ],
 
   "parallel": { "maxAgents": 4, "maxGateProcesses": 2, "withinRepo": "worktrees" },
-  // Per agent turn wall-clock limit in minutes; a timed-out turn is retried.
-  "runtime": { "turnTimeoutMinutes": 60 },
+  // Agent runtime adapter ("opencode") and per agent turn wall-clock limit in minutes.
+  "runtime": { "kind": "opencode", "turnTimeoutMinutes": 60 },
   "tokens": { "mode": "report", "contextPackMaxTokens": 8000, "gateOutputMaxLines": 80 },
   "addons": {
     "ponytail": {

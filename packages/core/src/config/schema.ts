@@ -253,6 +253,8 @@ const ParallelConfig = z.strictObject({
 });
 
 const RuntimeConfig = z.strictObject({
+  /** Agent runtime adapter; a future adapter adds its kind to this enum. */
+  kind: z.enum(["opencode"]).default("opencode"),
   /** Per agent turn wall-clock limit in minutes; a timed-out turn is retried. */
   turnTimeoutMinutes: z
     .int()
