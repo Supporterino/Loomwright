@@ -17,7 +17,7 @@ import {
 } from "../../../test/fixtures/scripted-runtime.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
 import { Pipeline } from "../src/pipeline/context.ts";
-import { agentRules } from "../src/policy/permissions.ts";
+import { agentRules, customAgentRules } from "../src/policy/permissions.ts";
 import { OpencodeRuntime, splitModel } from "../src/runtime/adapters/opencode/index.ts";
 import { limited, RATE_LIMITED, RateLimiter } from "../src/runtime/rate-limit.ts";
 import {
@@ -28,6 +28,7 @@ import {
   type SessionSpec,
   ZERO_USAGE,
 } from "../src/runtime/types.ts";
+import { agentForTask } from "../src/tasks/routing.ts";
 
 setDefaultTimeout(30_000);
 
@@ -266,6 +267,86 @@ describe("AgentRuntime port", () => {
       expect(spec?.skills).toEqual(["typescript"]);
       expect(spec?.mcpGrants).toEqual(["mantine_*"]);
       expect(spec?.timeoutMs).toBe(7 * 60_000);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("scenario: request fields reach the runtime unchanged through the pipeline for a routed custom agent", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-custom-request-"));
+    try {
+      const cfg = FactoryConfig.parse({
+        schemaVersion: 4,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: MODEL,
+          architect: MODEL,
+          reviewer: MODEL,
+          implementer: MODEL,
+          tester: MODEL,
+          explorer: MODEL,
+        },
+        agents: [
+          {
+            id: "ui",
+            phase: "implementer",
+            description: "UI specialist",
+            prompt: "Build the UI.",
+            edits: ["src/ui/**"],
+            shell: ["bun test*"],
+            skills: ["design-system"],
+            web: true,
+            mcp: ["mantine_*"],
+          },
+        ],
+        routing: [{ paths: ["src/ui/**"], agent: "ui" }],
+        runtime: { kind: "opencode", turnTimeoutMinutes: 3 },
+      });
+      const custom = cfg.agents[0];
+      if (custom === undefined) throw new Error("expected the ui custom agent");
+      const routed = agentForTask(cfg, "app", ["src/ui/Button.tsx"]);
+      expect(routed).toEqual({ agent: "ui", role: "implementer", custom: true });
+      const runtime = new StubRuntime(() => ({ handoff: { task: "1.1" } }));
+      const p = new Pipeline(root, cfg, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        heartbeatMs: 0,
+      });
+      const result = await p.call({
+        changeId: "intake",
+        agent: routed.agent,
+        role: routed.role,
+        modelRole: "implementer",
+        context: {
+          directory: root,
+          workspace: root,
+          repo: "app",
+          task: "1.1",
+          touches: ["src/ui/Button.tsx"],
+        },
+        title: "custom request fields",
+        step: "1.1",
+        prompt: "Task 1.1",
+      });
+      p.progress.stop();
+      expect(result.outcome).toBe("succeeded");
+      const spec = runtime.calls[0]?.spec;
+      expect(spec?.role).toBe("implementer");
+      expect(spec?.workingDir).toBe(root);
+      expect(spec?.permissions).toEqual(
+        customAgentRules(custom.phase, {
+          edits: custom.edits,
+          shell: custom.shell,
+          skills: custom.skills.length > 0,
+          web: custom.web,
+          mcp: custom.mcp,
+        }),
+      );
+      expect(spec?.skills).toEqual(["design-system"]);
+      expect(spec?.mcpGrants).toEqual(["mantine_*"]);
+      expect(spec?.timeoutMs).toBe(3 * 60_000);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
