@@ -631,6 +631,35 @@ exit 1`,
     }
   });
 
+  test("stop during startup before the child spawns cancels start without leaving a server", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-adapter-stop-"));
+    const marker = join(root, "spawned.txt");
+    const restore = fakeOpencodeBin(
+      root,
+      `if [ "$1" = "serve" ]; then printf spawned > '${marker}'; fi\nexit 0`,
+    );
+    const runtime = new OpencodeRuntime({
+      root,
+      config: config(),
+      changeId: "add-stop",
+      baseEnv: { PATH: process.env.PATH, HOME: join(root, "home") },
+    });
+    try {
+      const started = runtime.start().then(
+        () => "started",
+        (err: unknown) => (err instanceof Error ? err.message : String(err)),
+      );
+      await runtime.stop();
+      expect(await started).toContain("stopped during startup");
+      expect(existsSync(marker)).toBe(false);
+      expect(runtime.serverPid).toBeUndefined();
+    } finally {
+      await runtime.close();
+      restore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("cancel interrupts a running turn with exactly one interrupt request", async () => {
     const root = mkdtempSync(join(tmpdir(), "loomwright-adapter-cancel-"));
     const restore = fakeOpencodeBin(

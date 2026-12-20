@@ -158,6 +158,8 @@ export class OpencodeRuntime implements AgentRuntime {
 
   /** The server start in flight, shared by concurrent `start()` callers. */
   #starting: Promise<void> | undefined;
+  /** Aborted by `stop()` so a start in flight cancels instead of spawning after shutdown. */
+  #startAbort: AbortController | undefined;
 
   constructor(opts: OpencodeRuntimeOptions) {
     this.#opts = opts;
@@ -273,16 +275,23 @@ export class OpencodeRuntime implements AgentRuntime {
     if (this.#starting) return this.#starting;
     if (this.#alive()) return;
     // One shared start: concurrent callers await it instead of each spawning a server.
-    const starting = this.#startServer();
+    const cancel = new AbortController();
+    this.#startAbort = cancel;
+    const starting = this.#startServer(cancel.signal);
     this.#starting = starting;
     try {
       await starting;
     } finally {
       if (this.#starting === starting) this.#starting = undefined;
+      if (this.#startAbort === cancel) this.#startAbort = undefined;
     }
   }
 
-  async #startServer(): Promise<void> {
+  async #startServer(stop: AbortSignal): Promise<void> {
+    const checkStopped = (): void => {
+      if (stop.aborted) throw new Error("opencode runtime stopped during startup");
+    };
+    checkStopped();
     if (this.#proc !== undefined) {
       this.#events.abort();
       this.#events = new AbortController();
@@ -291,9 +300,11 @@ export class OpencodeRuntime implements AgentRuntime {
     }
     const password = randomBytes(18).toString("base64url");
     const port = await freePort();
+    checkStopped();
     mkdirSync(join(this.#opts.root, ".factory", "opencode"), { recursive: true });
     this.#base = `http://127.0.0.1:${port}`;
     this.#auth = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
+    checkStopped();
     this.#proc = spawn(
       toolBin("opencode"),
       ["serve", "--hostname", "127.0.0.1", "--port", String(port)],
@@ -309,6 +320,7 @@ export class OpencodeRuntime implements AgentRuntime {
     });
     const deadline = Date.now() + (this.#opts.startTimeoutMs ?? 30_000);
     for (;;) {
+      checkStopped();
       if (this.#proc.exitCode !== null)
         throw new TransientError(`opencode serve exited (${this.#proc.exitCode}): ${stderr}`);
       try {
@@ -320,11 +332,14 @@ export class OpencodeRuntime implements AgentRuntime {
       } catch {
         // Not listening yet.
       }
+      checkStopped();
       if (Date.now() > deadline)
         throw new TransientError(`opencode serve did not start: ${stderr}`);
       await new Promise((r) => setTimeout(r, 200));
     }
+    checkStopped();
     await this.#syncCredentials();
+    checkStopped();
     void this.#watchEvents();
   }
 
@@ -633,9 +648,18 @@ export class OpencodeRuntime implements AgentRuntime {
 
   /** Stops the private server; `close()` is kept as an alias. */
   async stop(): Promise<void> {
+    this.#startAbort?.abort();
     this.#events.abort();
     this.#activity.clear();
     this.#toolNames.clear();
+    const starting = this.#starting;
+    if (starting !== undefined) {
+      try {
+        await starting;
+      } catch {
+        // Startup cut short by stop is expected; kill any child it managed to spawn below.
+      }
+    }
     const proc = this.#proc;
     if (!proc || !this.#alive()) return;
     proc.kill("SIGTERM");
