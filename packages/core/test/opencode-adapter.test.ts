@@ -455,6 +455,54 @@ exit 1`,
     }
   });
 
+  test("listModels carries the import warning when models listing also fails", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-adapter-models-fail-"));
+    const credentials = join(root, "credentials.json");
+    writeFileSync(
+      credentials,
+      JSON.stringify([
+        {
+          id: "cred-key",
+          integrationID: "anthropic",
+          label: "primary",
+          active: true,
+          value: { type: "key", key: "sk-secret" },
+        },
+      ]),
+    );
+    const restore = fakeOpencodeBin(
+      root,
+      `case "$1" in
+  auth)
+    if [ "$2" = "export" ]; then cat '${credentials}'; exit 0; fi
+    if [ "$2" = "import" ]; then echo "import failed" >&2; exit 2; fi
+    ;;
+  models)
+    echo "models failed" >&2
+    exit 2
+    ;;
+esac
+exit 1`,
+    );
+    try {
+      const runtime = new OpencodeRuntime({
+        root,
+        config: config(),
+        changeId: "add-models",
+        baseEnv: { PATH: process.env.PATH },
+      });
+      const listing = await runtime.listModels();
+      expect(listing).toMatchObject({
+        ok: false,
+        problem: "could not list opencode's models: models failed",
+        warning: "could not import stored credentials into the check database: import failed",
+      });
+    } finally {
+      restore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("scenario: private DB, credentials and permission rejection are unchanged", async () => {
     const root = mkdtempSync(join(tmpdir(), "loomwright-adapter-perm-"));
     try {

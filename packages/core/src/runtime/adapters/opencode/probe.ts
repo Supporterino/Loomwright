@@ -85,6 +85,7 @@ export async function listOpencodeModels(
       return {
         ok: false,
         problem: `could not list opencode's models: ${(res.stderr || res.stdout).trim().split("\n")[0] ?? ""}`,
+        ...(warning === undefined ? {} : { warning }),
       };
     }
     const models = res.stdout

@@ -750,12 +750,12 @@ async function checkModels(c: Checks, root: string, config: FactoryConfig): Prom
   // providers only), with a throwaway database so doctor stays read-only. The adapter
   // imports stored credentials into that database exactly as the runtime imports its own.
   const models = await runtime.listModels();
+  if (models.warning !== undefined) c.add("warn", "import", models.warning);
   if (!models.ok) {
     c.in("models");
     c.add("warn", "models", models.problem);
     return;
   }
-  if (models.warning !== undefined) c.add("warn", "import", models.warning);
   c.in("models");
   const available = new Set(models.models);
   for (const [role, model] of configured) {

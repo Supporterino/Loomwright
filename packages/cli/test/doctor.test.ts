@@ -199,6 +199,54 @@ esac
     });
   });
 
+  test("reports the import warning when models listing also fails", async () => {
+    const root = await installed(createSingleRepoFixture, { app: passAll });
+    const credential = join(fx.base, "credentials.json");
+    writeFileSync(
+      credential,
+      JSON.stringify([
+        {
+          id: "cred-1",
+          integrationID: "anthropic",
+          label: "anthropic",
+          active: true,
+          value: { type: "key", key: "sk-ant-test" },
+        },
+      ]),
+    );
+    const script = join(fx.base, "opencode-failing-import-and-models");
+    writeFileSync(
+      script,
+      `#!/bin/sh
+case "$1" in
+  auth)
+    case "$2" in
+      export) cat '${credential}' ;;
+      import) echo "import failed" >&2; exit 2 ;;
+    esac
+    ;;
+  models) echo "models failed" >&2; exit 2 ;;
+  *) echo "opencode v2.2.0" ;;
+esac
+`,
+    );
+    chmodSync(script, 0o755);
+    const saved = process.env.AI_FACTORY_OPENCODE_BIN;
+    process.env.AI_FACTORY_OPENCODE_BIN = script;
+    try {
+      const res = await cli(root, "doctor", "--json");
+      expect(res.code).toBe(ExitCode.Ok);
+      const json = JSON.parse(res.out) as DoctorReport;
+      expect(find(json, "import")).toMatchObject({ status: "warn" });
+      expect(find(json, "import")?.detail).toContain("could not import");
+      expect(find(json, "models")).toMatchObject({ status: "warn" });
+      expect(find(json, "models")?.detail).toContain("could not list opencode's models");
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_OPENCODE_BIN;
+      else process.env.AI_FACTORY_OPENCODE_BIN = saved;
+    }
+  });
+
   test("reports corrupt run files and a corrupt active lock (audit P15)", async () => {
     const root = await installed(createSingleRepoFixture, { app: passAll });
     mkdirSync(join(root, ".factory/runs"), { recursive: true });

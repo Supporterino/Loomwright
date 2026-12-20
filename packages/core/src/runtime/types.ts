@@ -84,7 +84,7 @@ export type CredentialListing =
 
 export type ModelListing =
   | { readonly ok: true; readonly models: readonly string[]; readonly warning?: string }
-  | { readonly ok: false; readonly problem: string };
+  | { readonly ok: false; readonly problem: string; readonly warning?: string };
 
 /** Normalised turn failure classes; the error text stays readable for retry logic. */
 export type FailureKind =
