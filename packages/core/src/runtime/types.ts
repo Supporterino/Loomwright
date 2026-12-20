@@ -176,7 +176,8 @@ export interface AgentRuntime {
   ask(question: string, initial?: string, signal?: AbortSignal): Promise<string | undefined>;
 }
 
-const RATE_LIMITED_ERROR = /\b(429|rate.?limit(ed)?|overloaded|too many requests|529)\b/i;
+/** Shared by failure classification and retry backoff so both agree on rate-limit errors. */
+export const RATE_LIMITED = /\b(429|rate.?limit(ed)?|overloaded|too many requests|529)\b/i;
 
 /** Classifies a turn failure without changing the existing error text retry logic reads. */
 export function classifyFailure(
@@ -185,7 +186,7 @@ export function classifyFailure(
 ): FailureKind | undefined {
   if (outcome === "succeeded") return undefined;
   const text = error ?? "";
-  if (RATE_LIMITED_ERROR.test(text)) return "rate-limit";
+  if (RATE_LIMITED.test(text)) return "rate-limit";
   if (/turn timed out|\btimed out\b|\btimeout\b/i.test(text)) return "timeout";
   if (outcome === "interrupted") return "interrupted";
   if (/\b(provider|authentication|unauthorized|forbidden|api key|credential)\b/i.test(text))

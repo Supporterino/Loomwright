@@ -1,6 +1,6 @@
 import { TransientError } from "../errors.ts";
 import type { AgentSession, Turn } from "./types.ts";
-import { addUsage } from "./types.ts";
+import { addUsage, RATE_LIMITED } from "./types.ts";
 
 /**
  * Shared per-provider limiter (§11): a rate-limit or overload error makes every session of
@@ -21,8 +21,6 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     signal?.addEventListener("abort", done, { once: true });
   });
 }
-
-export const RATE_LIMITED = /\b(429|rate.?limit(ed)?|overloaded|too many requests|529)\b/i;
 
 export class RateLimiter {
   readonly #until = new Map<string, number>();
