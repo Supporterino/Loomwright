@@ -170,7 +170,7 @@ const ROLE_FOR_PHASE: Readonly<Record<string, Role>> = {
   implementer: "implementer",
 };
 
-function skillNames(config: FactoryConfig, role: Role, repo?: string): string[] {
+export function skillNames(config: FactoryConfig, role: Role, repo?: string): string[] {
   return [
     ...new Set([
       ...(config.skills.roles[role] ?? []),
@@ -240,7 +240,7 @@ function renderAgent(config: FactoryConfig, spec: AgentSpec): ManagedFile {
 }
 
 /** The tester may edit the test files of every language in the workspace. */
-function workspaceTestGlobs(config: FactoryConfig): string[] {
+export function workspaceTestGlobs(config: FactoryConfig): string[] {
   const languages = config.repos.flatMap((r) => [
     ...r.languages,
     ...(r.subPaths ?? []).flatMap((s) => s.languages),

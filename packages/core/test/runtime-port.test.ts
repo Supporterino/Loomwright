@@ -16,6 +16,8 @@ import {
   USAGE_PER_TURN,
 } from "../../../test/fixtures/scripted-runtime.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
+import { Pipeline } from "../src/pipeline/context.ts";
+import { agentRules } from "../src/policy/permissions.ts";
 import { OpencodeRuntime, splitModel } from "../src/runtime/adapters/opencode/index.ts";
 import { limited, RateLimiter } from "../src/runtime/rate-limit.ts";
 import {
@@ -197,6 +199,69 @@ describe("AgentRuntime port", () => {
     expect(call?.spec.skills).toEqual(["typescript"]);
     expect(call?.spec.mcpGrants).toEqual(["mantine_*"]);
     expect(call?.spec.timeoutMs).toBe(1234);
+  });
+
+  test("scenario: request fields reach the runtime unchanged through the pipeline", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-request-"));
+    try {
+      const cfg = FactoryConfig.parse({
+        schemaVersion: 4,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: MODEL,
+          architect: MODEL,
+          reviewer: MODEL,
+          implementer: "anthropic/claude-sonnet-5-5#fast",
+          tester: MODEL,
+          explorer: MODEL,
+        },
+        mcp: { roles: { implementer: ["mantine_*"] } },
+        skills: { roles: { implementer: ["typescript"] } },
+        runtime: { kind: "opencode", turnTimeoutMinutes: 7 },
+      });
+      const runtime = new StubRuntime(() => ({ handoff: { task: "1.1" } }));
+      const p = new Pipeline(root, cfg, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        heartbeatMs: 0,
+      });
+      const result = await p.call({
+        changeId: "intake",
+        agent: "implementer-app",
+        role: "implementer",
+        modelRole: "implementer",
+        context: {
+          directory: root,
+          workspace: root,
+          repo: "app",
+          task: "1.1",
+          touches: ["src/**"],
+        },
+        title: "request fields",
+        step: "1.1",
+        prompt: "Task 1.1",
+      });
+      p.progress.stop();
+      expect(result.outcome).toBe("succeeded");
+      const spec = runtime.calls[0]?.spec;
+      expect(spec?.role).toBe("implementer");
+      expect(spec?.model).toBe("anthropic/claude-sonnet-5-5#fast");
+      expect(spec?.workingDir).toBe(root);
+      expect(spec?.permissions).toEqual(
+        agentRules("implementer", [], {
+          web: true,
+          skills: true,
+          mcp: ["mantine_*"],
+        }),
+      );
+      expect(spec?.skills).toEqual(["typescript"]);
+      expect(spec?.mcpGrants).toEqual(["mantine_*"]);
+      expect(spec?.timeoutMs).toBe(7 * 60_000);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("scenario: the adapter owns model-id parsing", () => {

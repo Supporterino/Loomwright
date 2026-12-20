@@ -9,7 +9,13 @@ import type { InstallStep } from "../gates/install.ts";
 import { setCommitSigning } from "../git/signing.ts";
 import type { Handoff } from "../handoff/schema.ts";
 import { appendLog } from "../logs/log.ts";
-import type { AgentRole } from "../policy/permissions.ts";
+import {
+  type AgentRole,
+  type AgentRuleOptions,
+  agentRules,
+  customAgentRules,
+} from "../policy/permissions.ts";
+import { skillNames, workspaceTestGlobs } from "../render/workspace.ts";
 import { promptForHandoff } from "../runtime/handoff.ts";
 import { limited, RateLimiter } from "../runtime/rate-limit.ts";
 import {
@@ -78,6 +84,54 @@ export interface AgentResult {
   readonly usage: Usage;
   readonly sessionId: string;
   readonly model: string;
+}
+
+/** Neutral request fields the pipeline passes alongside the session context. */
+function requestFields(
+  config: FactoryConfig,
+  call: AgentCall,
+): Pick<SessionSpec, "role" | "workingDir" | "permissions" | "skills" | "mcpGrants" | "timeoutMs"> {
+  const timeoutMs = config.runtime.turnTimeoutMinutes * 60_000;
+  const custom = config.agents.find((agent) => agent.id === call.agent);
+  if (custom !== undefined) {
+    return {
+      role: call.role,
+      workingDir: call.context.directory,
+      permissions: customAgentRules(custom.phase, {
+        edits: custom.edits,
+        shell: custom.shell,
+        skills: custom.skills.length > 0,
+        web: custom.web,
+        mcp: custom.mcp,
+      }),
+      skills: custom.skills,
+      mcpGrants: custom.mcp,
+      timeoutMs,
+    };
+  }
+  const skills = skillNames(
+    config,
+    call.modelRole,
+    call.role === "implementer" ? call.context.repo : undefined,
+  );
+  const mcp = config.mcp.roles[call.modelRole];
+  const options: AgentRuleOptions = {
+    ...(skills.length > 0 ? { skills: true } : {}),
+    ...(call.role === "orchestrator" ? {} : { web: true }),
+    ...(mcp === undefined ? {} : { mcp }),
+  };
+  return {
+    role: call.role,
+    workingDir: call.context.directory,
+    permissions: agentRules(
+      call.role,
+      call.role === "tester" ? workspaceTestGlobs(config) : [],
+      options,
+    ),
+    skills,
+    mcpGrants: mcp ?? [],
+    timeoutMs,
+  };
 }
 
 /** `loomwright abort` was requested for the change: stop at the next safe point. */
@@ -274,6 +328,7 @@ export class Pipeline {
     let model = first;
     let raw: AgentSession | undefined;
     let lastError: unknown;
+    const request = requestFields(this.config, call);
     for (const candidate of [first, ...this.config.models.fallback]) {
       try {
         raw = await this.deps.runtime.open({
@@ -281,6 +336,7 @@ export class Pipeline {
           model: candidate,
           title: call.title,
           context: { ...call.context, changeId: call.changeId, role: call.role },
+          ...request,
           onActivity: (activity) => this.#activity(call.step, activity),
         });
         model = candidate;
