@@ -385,6 +385,38 @@ describe("AgentRuntime port", () => {
     );
   });
 
+  test("scenario: a timeout is classified - a late timeout after the turn finished keeps it succeeded", async () => {
+    await withFakeOpencode(
+      { turnDelayMs: 5, turnTimeoutMs: 30, waitPollMs: 5000, finalSessionGetDelayMs: 100 },
+      async (runtime) => {
+        const session = await runtime.open(openSpec());
+        const turn = await session.prompt("Task 1.1");
+        expect(turn.outcome).toBe("succeeded");
+        expect(turn.failureKind).toBeUndefined();
+        expect(turn.error).toBeUndefined();
+      },
+    );
+  });
+
+  test("scenario: a timeout is classified - turn timed out stays alongside the assistant error", async () => {
+    await withFakeOpencode(
+      {
+        turnDelayMs: null,
+        turnTimeoutMs: 30,
+        waitPollMs: 5000,
+        assistantError: "provider overloaded",
+      },
+      async (runtime) => {
+        const session = await runtime.open(openSpec());
+        const turn = await session.prompt("Task 1.1");
+        expect(turn.outcome).toBe("interrupted");
+        expect(turn.failureKind).toBe("timeout");
+        expect(turn.error).toContain("turn timed out");
+        expect(turn.error).toContain("provider overloaded");
+      },
+    );
+  });
+
   test("scenario: credential summaries contain no secret values", async () => {
     const root = mkdtempSync(join(tmpdir(), "loomwright-cred-"));
     const script = join(root, "fake-opencode.sh");
@@ -559,6 +591,8 @@ interface FakeOpencodeOptions {
   readonly turnDelayMs?: number | null;
   readonly turnTimeoutMs?: number;
   readonly waitPollMs?: number;
+  readonly finalSessionGetDelayMs?: number;
+  readonly assistantError?: string;
 }
 
 interface FakeOpencodeServer {
@@ -608,8 +642,11 @@ function fakeOpencode(options: FakeOpencodeOptions): FakeOpencodeServer {
     if (pathname === "/api/credential" && method === "GET") return json([]);
     if (pathname === "/api/agent") return json([{ id: "implementer-app" }]);
     if (pathname === "/api/session" && method === "POST") return json({ id: "ses_test" });
-    if (pathname === "/api/session/ses_test" && method === "GET")
+    if (pathname === "/api/session/ses_test" && method === "GET") {
+      if (promptCount > 0 && options.finalSessionGetDelayMs !== undefined)
+        await new Promise((resolve) => setTimeout(resolve, options.finalSessionGetDelayMs));
       return json({ cost: 0.02, tokens: {} });
+    }
     if (pathname === "/api/session/ses_test/message" && method === "GET") return json(messages);
     if (pathname === "/api/session/ses_test/prompt" && method === "POST") {
       promptCount++;
@@ -630,6 +667,17 @@ function fakeOpencode(options: FakeOpencodeOptions): FakeOpencodeServer {
       if (current !== undefined) {
         pending = undefined;
         if (current.timer !== undefined) clearTimeout(current.timer);
+        if (options.assistantError !== undefined) {
+          const user = { id: `m${++nextMessage}`, type: "user" };
+          const assistant = {
+            id: `m${++nextMessage}`,
+            type: "assistant",
+            content: [],
+            error: { message: options.assistantError },
+          };
+          const idle = { id: `m${++nextMessage}`, type: "idle", outcome: "interrupted" };
+          messages = [idle, assistant, user, ...messages];
+        }
         current.resolve();
       }
       return new Response(null, { status: 204 });

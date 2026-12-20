@@ -563,12 +563,15 @@ export class OpencodeRuntime implements AgentRuntime {
       ...(cancelSignal === undefined ? [] : [cancelSignal]),
     ]);
     let interrupted = false;
+    let timedOut = false;
     let messages: ServerMessage[];
     try {
       messages = await this.#awaitTurn(id, marker, stop);
+      timedOut = timeout.aborted;
     } catch (err) {
       if (err instanceof TransientError) throw err; // the server died mid-turn
       interrupted = true;
+      timedOut = timeout.aborted;
       try {
         await this.#api("POST", `/api/session/${id}/interrupt`, undefined, undefined, {
           reconnect: false,
@@ -605,14 +608,18 @@ export class OpencodeRuntime implements AgentRuntime {
         : finalOutcome === "failed"
           ? "failed"
           : "succeeded";
-    const error = last?.error?.message ?? (timeout.aborted ? "turn timed out" : undefined);
-    const failureKind: FailureKind | undefined = timeout.aborted
-      ? "timeout"
-      : outcome === "succeeded"
-        ? undefined
-        : interrupted || outcome === "interrupted"
-          ? "interrupted"
-          : classifyFailure(error, outcome);
+    const errorParts = [last?.error?.message, ...(timedOut ? ["turn timed out"] : [])].filter(
+      (part): part is string => part !== undefined && part !== "",
+    );
+    const error = errorParts.length === 0 ? undefined : errorParts.join("; ");
+    const failureKind: FailureKind | undefined =
+      timedOut && outcome !== "succeeded"
+        ? "timeout"
+        : outcome === "succeeded"
+          ? undefined
+          : interrupted || outcome === "interrupted"
+            ? "interrupted"
+            : classifyFailure(error, outcome);
     return {
       text: textOut,
       outcome,
