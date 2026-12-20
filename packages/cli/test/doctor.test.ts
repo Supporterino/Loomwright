@@ -187,7 +187,14 @@ esac
       expect(check).toMatchObject({ status: "warn" });
       expect(check?.detail).toContain("could not import");
       expect(res.err).not.toContain("EPIPE");
-      expect(find(json, "stored")).toMatchObject({ status: "ok" });
+      expect(find(json, "stored")).toMatchObject({
+        status: "ok",
+        detail: "1 credential(s) for anthropic",
+      });
+      expect(find(json, "reviewer")).toMatchObject({
+        status: "ok",
+        detail: "anthropic/claude-opus-5-5",
+      });
     });
   });
 

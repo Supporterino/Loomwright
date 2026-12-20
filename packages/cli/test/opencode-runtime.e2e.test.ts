@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { loadConfig } from "@loomwright/core/config/load";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { readFactoryEnv } from "@loomwright/core/legacy-names";
-import { OpencodeRuntime } from "@loomwright/core/runtime/opencode";
+import { OpencodeRuntime } from "@loomwright/core/runtime/adapters/opencode/index";
 import { type StubServer, startStubModel } from "../../../test/fixtures/stub-model.ts";
 import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
 import { cli } from "../../../test/helpers.ts";

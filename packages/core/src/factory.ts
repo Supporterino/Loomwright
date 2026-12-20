@@ -23,7 +23,7 @@ import { interruptMessage, Pipeline } from "./pipeline/context.ts";
 import { design, intake } from "./pipeline/design.ts";
 import { drive } from "./pipeline/drive.ts";
 import type { Verbosity } from "./pipeline/progress.ts";
-import { OpencodeRuntime } from "./runtime/opencode.ts";
+import { createRuntime } from "./runtime/registry.ts";
 import type { AgentRuntime } from "./runtime/types.ts";
 import { retryTask } from "./scheduler/scheduler.ts";
 import type { ActiveLock } from "./state/active.ts";
@@ -187,7 +187,7 @@ async function withPipeline<T>(
   const makeRuntime =
     options.runtime ??
     ((r: string, c: FactoryConfig, id: string): AgentRuntime =>
-      new OpencodeRuntime({
+      createRuntime({
         root: r,
         config: c,
         changeId: id,

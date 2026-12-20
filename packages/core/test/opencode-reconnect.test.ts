@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FactoryConfig } from "../src/config/schema.ts";
 import { TransientError } from "../src/errors.ts";
-import { OpencodeRuntime } from "../src/runtime/opencode.ts";
+import { OpencodeRuntime } from "../src/runtime/adapters/opencode/index.ts";
 
 interface Fault {
   /** Which requests fail (all requests by default). */

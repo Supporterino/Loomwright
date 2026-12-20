@@ -16,7 +16,7 @@ import { LOCK_FILE } from "@loomwright/core/lock/lock";
 import { pruneLogs } from "@loomwright/core/logs/log";
 import { interruptMessage, Pipeline } from "@loomwright/core/pipeline/context";
 import type { Verbosity } from "@loomwright/core/pipeline/progress";
-import { OpencodeRuntime } from "@loomwright/core/runtime/opencode";
+import { createRuntime } from "@loomwright/core/runtime/registry";
 import { readActive, releaseDriver } from "@loomwright/core/state/active";
 import { readOrCorrupt } from "@loomwright/core/state/files";
 import { loadRun } from "@loomwright/core/state/run";
@@ -50,7 +50,7 @@ export async function withPipeline<T>(
   const factory =
     io.runtime ??
     ((r, c, id) =>
-      new OpencodeRuntime({
+      createRuntime({
         root: r,
         config: c,
         changeId: id,

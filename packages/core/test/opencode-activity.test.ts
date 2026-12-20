@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FactoryConfig } from "../src/config/schema.ts";
-import { OpencodeRuntime } from "../src/runtime/opencode.ts";
+import { OpencodeRuntime } from "../src/runtime/adapters/opencode/index.ts";
 import type { SessionActivity } from "../src/runtime/types.ts";
 
 /** The runtime turns opencode's event stream into display progress for exactly its sessions. */

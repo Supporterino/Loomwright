@@ -1,25 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { allModels, type FactoryConfig } from "../config/schema.ts";
-import { TransientError } from "../errors.ts";
-import { exec } from "../exec.ts";
-import { agentGitEnv } from "../git/hooks.ts";
-import { appendLog } from "../logs/log.ts";
-import { opencodeRequirement } from "../opencode-features.ts";
-import { sandboxEnabled } from "../policy/sandbox.ts";
-import { sessionContextFile } from "../policy/session-files.ts";
-import { checkTool, toolBin } from "../tools.ts";
-import {
-  credentialProviders,
-  readStoredCredentials,
-  scopeCredentials,
-  syncCredentials,
-} from "./auth.ts";
-import { PROVIDER_ENV, scrubList } from "./credentials.ts";
+import type { FactoryConfig } from "../../../config/schema.ts";
+import { TransientError } from "../../../errors.ts";
+import { appendLog } from "../../../logs/log.ts";
+import { sessionContextFile } from "../../../policy/session-files.ts";
+import { toolBin } from "../../../tools.ts";
 import {
   type AgentRuntime,
   type AgentSession,
@@ -33,8 +20,25 @@ import {
   type SessionActivity,
   type SessionSpec,
   type Turn,
-  type Usage,
-} from "./types.ts";
+} from "../../types.ts";
+import {
+  credentialProviders,
+  readStoredCredentials,
+  scopeCredentials,
+  syncCredentials,
+} from "./auth.ts";
+import { freePort, serverEnv } from "./env.ts";
+import {
+  mapOpencodeEvent,
+  minus,
+  rejectOpencodePermission,
+  type ServerEvent,
+  type ServerMessage,
+  type SessionInfo,
+  usageOf,
+} from "./events.ts";
+import { splitModel } from "./model.ts";
+import { checkOpencodeAvailability, listOpencodeCredentials, listOpencodeModels } from "./probe.ts";
 
 /**
  * Drives one private `opencode serve` per CLI run (ADR-0001; verified end to end in
@@ -42,167 +46,6 @@ import {
  * the role's model passed explicitly, a curated environment, and every permission prompt
  * rejected (headless `ask` would wait forever).
  */
-
-/** System variables the server (and the agents' shells) may see. */
-const ENV_ALLOW = [
-  "PATH",
-  "HOME",
-  "USER",
-  "LOGNAME",
-  "SHELL",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "TERM",
-  "TMPDIR",
-  "TZ",
-];
-const PROXY_ENV = [
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "NO_PROXY",
-  "http_proxy",
-  "https_proxy",
-  "no_proxy",
-];
-
-export function providersOf(config: FactoryConfig): string[] {
-  return [...new Set(allModels(config).map((m) => m.split("/")[0] ?? ""))].filter(Boolean);
-}
-
-export function serverEnv(
-  root: string,
-  config: FactoryConfig,
-  password: string,
-  base: NodeJS.ProcessEnv = process.env,
-): Record<string, string> {
-  const env: Record<string, string> = {};
-  const keep = [
-    ...ENV_ALLOW,
-    ...PROXY_ENV,
-    ...providersOf(config).flatMap((p) => PROVIDER_ENV[p] ?? []),
-  ];
-  for (const name of keep) {
-    const value = base[name];
-    if (value !== undefined) env[name] = value;
-  }
-  const graph = join(root, "graphify-out", "graph.json");
-  return {
-    ...env,
-    ...agentGitEnv({}),
-    OPENCODE_PASSWORD: password,
-    OPENCODE_DB: join(root, ".factory", "opencode", "opencode.db"),
-    LOOMWRIGHT_WORKSPACE: root,
-    AI_FACTORY_WORKSPACE: root,
-    // The plugin removes these from every shell it lets run, sandboxes the shell and marks it
-    // `AI_FACTORY_SANDBOX=wrapped` so a nested factory run does not wrap it again.
-    AI_FACTORY_SCRUB: scrubList().join(","),
-    AI_FACTORY_SANDBOX: sandboxEnabled(config.security.sandbox) ? "seatbelt" : "off",
-    LOOMWRIGHT_GRAPH: graph,
-    AI_FACTORY_GRAPH: graph,
-    NO_COLOR: "1",
-  };
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const address = srv.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-export function splitModel(model: string): { providerID: string; id: string; variant?: string } {
-  const slash = model.indexOf("/");
-  const [id = "", variant] = model.slice(slash + 1).split("#");
-  return { providerID: model.slice(0, slash), id, ...(variant ? { variant } : {}) };
-}
-
-interface ServerMessage {
-  readonly type: string;
-  readonly outcome?: string;
-  readonly content?: { type: string; text?: string }[];
-  readonly error?: { message?: string };
-}
-
-/** The parts of an opencode SSE event this runtime reads (all optional; events vary by version). */
-interface ServerEvent {
-  readonly type?: string;
-  readonly data?: {
-    readonly sessionID?: string;
-    readonly id?: string;
-    readonly assistantMessageID?: string;
-    readonly name?: string;
-    readonly input?: unknown;
-    readonly action?: string;
-    readonly resources?: string[];
-    readonly model?: {
-      readonly providerID?: string;
-      readonly id?: string;
-      readonly modelID?: string;
-    };
-    readonly tokens?: {
-      readonly input?: number;
-      readonly output?: number;
-      readonly reasoning?: number;
-      readonly cache?: { readonly read?: number; readonly write?: number };
-    };
-    readonly cost?: number;
-    readonly error?: { readonly message?: string };
-    readonly reason?: string;
-  };
-}
-
-const toolKey = (message: string, id: string): string => `${message}\0${id}`;
-
-/** Per-step usage from `session.step.ended`; absent on older servers, so it is optional. */
-function stepUsage(data: NonNullable<ServerEvent["data"]>): Usage | undefined {
-  const tokens = data.tokens;
-  if (tokens === undefined) return undefined;
-  return {
-    input: tokens.input ?? 0,
-    output: tokens.output ?? 0,
-    reasoning: tokens.reasoning ?? 0,
-    cacheRead: tokens.cache?.read ?? 0,
-    cacheWrite: tokens.cache?.write ?? 0,
-    cost: data.cost ?? 0,
-  };
-}
-
-interface SessionInfo {
-  readonly outcome?: string;
-  readonly cost?: number;
-  readonly tokens?: {
-    input?: number;
-    output?: number;
-    reasoning?: number;
-    cache?: { read?: number; write?: number };
-  };
-}
-
-function usageOf(s: SessionInfo): Usage {
-  return {
-    input: s.tokens?.input ?? 0,
-    output: s.tokens?.output ?? 0,
-    reasoning: s.tokens?.reasoning ?? 0,
-    cacheRead: s.tokens?.cache?.read ?? 0,
-    cacheWrite: s.tokens?.cache?.write ?? 0,
-    cost: s.cost ?? 0,
-  };
-}
-
-const minus = (a: Usage, b: Usage): Usage => ({
-  input: a.input - b.input,
-  output: a.output - b.output,
-  reasoning: a.reasoning - b.reasoning,
-  cacheRead: a.cacheRead - b.cacheRead,
-  cacheWrite: a.cacheWrite - b.cacheWrite,
-  cost: a.cost - b.cost,
-});
 
 /**
  * Upper bound on one `/wait` long-poll. That request sends no response headers until the
@@ -286,7 +129,7 @@ export interface OpencodeRuntimeOptions {
   /** Waits before each reconnect try on a refused or reset connection (default 1, 2, 4, 8, 16 s). */
   readonly reconnectDelaysMs?: readonly number[];
   /** HTTP client (tests inject failures here; default: global fetch). */
-  readonly fetch?: typeof fetch;
+  readonly fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   /** Base environment the curated server env is taken from (default: process.env). */
   readonly baseEnv?: NodeJS.ProcessEnv;
   /** Clarification prompt; `undefined` when the caller cannot answer questions. */
@@ -401,90 +244,24 @@ export class OpencodeRuntime implements AgentRuntime {
 
   /** Checks the installed opencode version and feature floor without starting the server. */
   async checkAvailability(): Promise<Availability> {
-    const status = await checkTool(
-      "opencode",
-      this.#opts.root,
-      opencodeRequirement(this.#opts.config),
-    );
-    if (status.ok) return { ok: true, version: status.version };
-    return {
-      ok: false,
-      problem: status.problem,
-      fix: status.fix,
-      ...(status.version === undefined ? {} : { version: status.version }),
-    };
+    return checkOpencodeAvailability(this.#opts.root, this.#opts.config);
   }
 
   async listCredentials(): Promise<CredentialListing> {
-    const exported = await readStoredCredentials(
+    return listOpencodeCredentials(
       this.#opts.root,
+      this.#opts.config,
       this.#opts.baseEnv ?? process.env,
     );
-    if (exported === undefined) {
-      return {
-        ok: false,
-        problem: "could not read opencode's stored credentials; environment variables still work",
-      };
-    }
-    const scoped = scopeCredentials(exported, credentialProviders(this.#opts.config));
-    return {
-      ok: true,
-      credentials: scoped.map((entry) => ({
-        provider: entry.integrationID,
-        label: entry.label,
-        active: entry.active,
-      })),
-    };
   }
 
   /** Lists models through a throwaway database; stored credentials never leave the probe. */
   async listModels(): Promise<ModelListing> {
-    const exported = await readStoredCredentials(
+    return listOpencodeModels(
       this.#opts.root,
+      this.#opts.config,
       this.#opts.baseEnv ?? process.env,
     );
-    const stored =
-      exported === undefined
-        ? []
-        : scopeCredentials(exported, credentialProviders(this.#opts.config));
-    const tmp = mkdtempSync(join(tmpdir(), "loomwright-doctor-"));
-    let warning: string | undefined;
-    try {
-      const env = {
-        ...serverEnv(this.#opts.root, this.#opts.config, "doctor", this.#opts.baseEnv),
-        OPENCODE_DB: join(tmp, "opencode.db"),
-      };
-      if (stored.length > 0) {
-        const imported = await exec([toolBin("opencode"), "auth", "import", "--standalone"], {
-          cwd: this.#opts.root,
-          env,
-          replaceEnv: true,
-          input: JSON.stringify(stored),
-          timeoutMs: 60_000,
-        });
-        if (imported.code !== 0)
-          warning = `could not import stored credentials into the check database: ${(imported.stderr || imported.stdout).trim().split("\n")[0] ?? ""}`;
-      }
-      const res = await exec([toolBin("opencode"), "models", "--standalone"], {
-        cwd: this.#opts.root,
-        env,
-        replaceEnv: true,
-        timeoutMs: 60_000,
-      });
-      if (res.code !== 0) {
-        return {
-          ok: false,
-          problem: `could not list opencode's models: ${(res.stderr || res.stdout).trim().split("\n")[0] ?? ""}`,
-        };
-      }
-      const models = res.stdout
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean);
-      return { ok: true, models, ...(warning === undefined ? {} : { warning }) };
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
   }
 
   async ask(question: string, initial?: string, signal?: AbortSignal): Promise<string | undefined> {
@@ -633,7 +410,7 @@ export class OpencodeRuntime implements AgentRuntime {
     if (typeof sessionID === "string") {
       const listener = this.#activity.get(sessionID);
       if (listener !== undefined) {
-        const activity = this.#activityOf(event);
+        const activity = mapOpencodeEvent(event, this.#toolNames);
         if (activity !== undefined) {
           // Progress is display-only: a broken terminal must never break the session.
           try {
@@ -643,84 +420,9 @@ export class OpencodeRuntime implements AgentRuntime {
           }
         }
       }
-    }
-    if (event.type !== "permission.asked" || !event.data?.id || !sessionID) return;
-    const { id } = event.data;
-    appendLog(this.#opts.root, this.#opts.changeId, {
-      kind: "permission-rejected",
-      session: sessionID,
-      action: event.data.action,
-      resources: event.data.resources,
-    });
-    const reply = await this.#api("POST", `/api/session/${sessionID}/permission/${id}/reply`, {
-      decision: "reject",
-    });
-    if (reply.status >= 400) await this.#api("POST", `/api/session/${sessionID}/interrupt`);
-  }
-
-  /** Tool name cached from `session.tool.input.started`, when the event itself lacks it. */
-  #toolName(data: NonNullable<ServerEvent["data"]>): string {
-    if (typeof data.id === "string" && typeof data.assistantMessageID === "string") {
-      const name = this.#toolNames.get(toolKey(data.assistantMessageID, data.id));
-      if (name !== undefined) return name;
-    }
-    return typeof data.name === "string" ? data.name : "tool";
-  }
-
-  /** The opencode event stream as display progress; unknown and foreign events are ignored. */
-  #activityOf(event: ServerEvent): SessionActivity | undefined {
-    const data = event.data;
-    if (data === undefined) return undefined;
-    switch (event.type) {
-      case "session.step.started": {
-        const model = data.model;
-        const name =
-          model === undefined
-            ? undefined
-            : [model.providerID, model.id ?? model.modelID]
-                .filter((p) => p !== undefined)
-                .join("/");
-        return { kind: "step-started", ...(name ? { model: name } : {}) };
-      }
-      case "session.tool.input.started": {
-        if (
-          typeof data.id === "string" &&
-          typeof data.assistantMessageID === "string" &&
-          typeof data.name === "string"
-        ) {
-          this.#toolNames.set(toolKey(data.assistantMessageID, data.id), data.name);
-        }
-        return undefined;
-      }
-      case "session.tool.called":
-        return {
-          kind: "tool",
-          tool: this.#toolName(data),
-          ...(data.input === undefined ? {} : { input: data.input }),
-        };
-      case "session.tool.success":
-      case "session.tool.failed": {
-        const tool = this.#toolName(data);
-        const error = data.error?.message;
-        if (typeof data.id === "string" && typeof data.assistantMessageID === "string")
-          this.#toolNames.delete(toolKey(data.assistantMessageID, data.id));
-        return {
-          kind: "tool-done",
-          tool,
-          status: event.type === "session.tool.failed" ? "failed" : "ok",
-          ...(typeof error === "string" ? { error } : {}),
-        };
-      }
-      case "session.step.ended": {
-        const usage = stepUsage(data);
-        return usage === undefined ? undefined : { kind: "step-done", usage };
-      }
-      case "session.retry.scheduled": {
-        const reason = data.error?.message ?? data.reason;
-        return { kind: "retry", ...(typeof reason === "string" ? { reason } : {}) };
-      }
-      default:
-        return undefined;
+      await rejectOpencodePermission(this.#opts.root, this.#opts.changeId, sessionID, event, {
+        request: (method, path, body) => this.#api<unknown>(method, path, body),
+      });
     }
   }
 

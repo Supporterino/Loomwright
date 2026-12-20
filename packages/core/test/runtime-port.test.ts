@@ -16,7 +16,7 @@ import {
   USAGE_PER_TURN,
 } from "../../../test/fixtures/scripted-runtime.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
-import { OpencodeRuntime, splitModel } from "../src/runtime/opencode.ts";
+import { OpencodeRuntime, splitModel } from "../src/runtime/adapters/opencode/index.ts";
 import { limited, RateLimiter } from "../src/runtime/rate-limit.ts";
 import {
   type AgentRuntime,

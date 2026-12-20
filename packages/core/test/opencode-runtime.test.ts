@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FactoryConfig } from "../src/config/schema.ts";
-import { OpencodeRuntime, serverEnv } from "../src/runtime/opencode.ts";
+import { OpencodeRuntime, serverEnv } from "../src/runtime/adapters/opencode/index.ts";
 
 /**
  * A turn longer than the `/wait` poll bound must keep polling. Regression test for the

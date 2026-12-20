@@ -1,6 +1,6 @@
-import { type FactoryConfig, providerIds } from "../config/schema.ts";
-import { exec } from "../exec.ts";
-import { toolBin } from "../tools.ts";
+import { type FactoryConfig, providerIds } from "../../../config/schema.ts";
+import { exec } from "../../../exec.ts";
+import { toolBin } from "../../../tools.ts";
 
 /**
  * opencode 2.x stores `opencode auth login` credentials in the `credential` table of its

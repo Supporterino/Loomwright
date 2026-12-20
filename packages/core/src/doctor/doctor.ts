@@ -1,5 +1,4 @@
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { delimiter, extname, join } from "node:path";
 import { committedRecords } from "../artifacts/export.ts";
 import { ARTIFACTS_DIR } from "../artifacts/paths.ts";
@@ -12,10 +11,11 @@ import {
   GATE_TYPES,
   type GateType,
   modelEntries,
+  providerIds,
   type RepoConfig,
 } from "../config/schema.ts";
 import { FactoryError } from "../errors.ts";
-import { exec, git } from "../exec.ts";
+import { git } from "../exec.ts";
 import { type ResolvedGate, resolveGates } from "../gates/resolve.ts";
 import { worktreeFiles } from "../gates/targets.ts";
 import { prePushState } from "../git/hooks.ts";
@@ -27,17 +27,11 @@ import { unadoptedChanges } from "../openspec/changes.ts";
 import { sandboxEnabled } from "../policy/sandbox.ts";
 import { parseScript, type Script } from "../policy/shell-parse.ts";
 import { PROFILES } from "../profiles/index.ts";
-import {
-  credentialProviders,
-  readStoredCredentials,
-  type StoredCredential,
-  scopeCredentials,
-} from "../runtime/auth.ts";
-import { serverEnv } from "../runtime/opencode.ts";
+import { createRuntime } from "../runtime/registry.ts";
 import { driverAlive, readActive, readQueue } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
 import { scanRuns } from "../state/run.ts";
-import { checkTools, compareVersions, type ToolName, toolBin, toolEnv } from "../tools.ts";
+import { checkTools, compareVersions, type ToolName, toolEnv } from "../tools.ts";
 import { FACTORY_VERSION, runVersion } from "../version.ts";
 import { GRAPHIFY, OPENCODE } from "../versions.ts";
 import { INSTALL_PATHS, planWorkspace } from "../workspace/sync.ts";
@@ -725,82 +719,57 @@ function checkCaches(c: Checks, root: string): void {
   }
 }
 
+/** The provider ids whose stored credentials the runtime may see. */
+function credentialProvidersOf(config: FactoryConfig): string[] {
+  const providers = new Set(providerIds(config));
+  const search = config.websearch;
+  if (search !== false && search.provider !== "random") providers.add(search.provider);
+  return [...providers].sort();
+}
+
 async function checkModels(c: Checks, root: string, config: FactoryConfig): Promise<void> {
   c.in("credentials");
   const configured = modelEntries(config);
-  const providers = credentialProviders(config);
-  const exported = await readStoredCredentials(root, process.env);
-  let stored: StoredCredential[] = [];
-  if (exported === undefined) {
+  const providers = credentialProvidersOf(config);
+  const runtime = createRuntime({ root, config, changeId: "doctor" });
+  const credentials = await runtime.listCredentials();
+  if (!credentials.ok) {
     c.add(
       "warn",
       "stored",
-      "could not read opencode's stored credentials; environment variables still work",
+      credentials.problem,
       "check `opencode auth export`, or export the provider key",
     );
   } else {
-    stored = scopeCredentials(exported, providers);
-    const found = [...new Set(stored.map((entry) => entry.integrationID))];
+    const stored = credentials.credentials;
+    const found = [...new Set(stored.map((entry) => entry.provider))];
     if (stored.length === 0)
       c.add("ok", "stored", `none for ${providers.join(", ")}; using environment variables only`);
     else c.add("ok", "stored", `${stored.length} credential(s) for ${found.join(", ")}`);
   }
 
   // Same curated environment as the server the pipeline starts (credentials of named
-  // providers only), with a throwaway database so doctor stays read-only. Stored credentials
-  // are imported into that database exactly as the runtime imports them into its own.
-  const tmp = mkdtempSync(join(tmpdir(), "loomwright-doctor-"));
-  try {
-    const env = { ...serverEnv(root, config, "doctor"), OPENCODE_DB: join(tmp, "opencode.db") };
-    if (stored.length > 0) {
-      const imported = await exec([toolBin("opencode"), "auth", "import", "--standalone"], {
-        cwd: root,
-        env,
-        replaceEnv: true,
-        input: JSON.stringify(stored),
-        timeoutMs: 60_000,
-      });
-      if (imported.code !== 0)
-        c.add(
-          "warn",
-          "import",
-          `could not import stored credentials into the check database: ${(imported.stderr || imported.stdout).trim().split("\n")[0] ?? ""}`,
-        );
-    }
+  // providers only), with a throwaway database so doctor stays read-only. The adapter
+  // imports stored credentials into that database exactly as the runtime imports its own.
+  const models = await runtime.listModels();
+  if (!models.ok) {
     c.in("models");
-    const res = await exec([toolBin("opencode"), "models", "--standalone"], {
-      cwd: root,
-      env,
-      replaceEnv: true,
-      timeoutMs: 60_000,
-    });
-    if (res.code !== 0) {
+    c.add("warn", "models", models.problem);
+    return;
+  }
+  if (models.warning !== undefined) c.add("warn", "import", models.warning);
+  c.in("models");
+  const available = new Set(models.models);
+  for (const [role, model] of configured) {
+    const id = model.split("#")[0] ?? model;
+    if (available.has(id)) c.add("ok", role, model);
+    else
       c.add(
-        "warn",
-        "models",
-        `could not list opencode's models: ${(res.stderr || res.stdout).trim().split("\n")[0] ?? ""}`,
+        "fail",
+        role,
+        `${model} is not available to opencode`,
+        `set the provider's credentials (env or \`opencode auth login\`) or change the model in factory.config.jsonc`,
       );
-      return;
-    }
-    const available = new Set(
-      res.stdout
-        .split("\n")
-        .map((l) => l.trim())
-        .filter(Boolean),
-    );
-    for (const [role, model] of configured) {
-      const id = model.split("#")[0] ?? model;
-      if (available.has(id)) c.add("ok", role, model);
-      else
-        c.add(
-          "fail",
-          role,
-          `${model} is not available to opencode`,
-          `set the provider's credentials (env or \`opencode auth login\`) or change the model in factory.config.jsonc`,
-        );
-    }
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
   }
 }
 
