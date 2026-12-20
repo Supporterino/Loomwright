@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import {
   ScriptedRuntime,
   StubRuntime,
@@ -18,6 +19,7 @@ import {
 import { FactoryConfig } from "../src/config/schema.ts";
 import { Pipeline } from "../src/pipeline/context.ts";
 import { agentRules, customAgentRules } from "../src/policy/permissions.ts";
+import { renderWorkspace } from "../src/render/workspace.ts";
 import { OpencodeRuntime, splitModel } from "../src/runtime/adapters/opencode/index.ts";
 import { limited, RATE_LIMITED, RateLimiter } from "../src/runtime/rate-limit.ts";
 import {
@@ -347,6 +349,142 @@ describe("AgentRuntime port", () => {
       expect(spec?.skills).toEqual(["design-system"]);
       expect(spec?.mcpGrants).toEqual(["mantine_*"]);
       expect(spec?.timeoutMs).toBe(3 * 60_000);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("scenario: request fields reach the runtime unchanged - port fields match the rendered opencode agents", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-rendered-"));
+    try {
+      const cfg = FactoryConfig.parse({
+        schemaVersion: 4,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: MODEL,
+          architect: MODEL,
+          reviewer: MODEL,
+          implementer: MODEL,
+          tester: MODEL,
+          explorer: MODEL,
+        },
+        mcp: { roles: { implementer: ["mantine_*"], architect: ["docs_*"] } },
+        skills: {
+          roles: { implementer: ["typescript"], reviewer: ["review"] },
+          repos: { app: ["app-skill"] },
+        },
+        agents: [
+          {
+            id: "ui",
+            phase: "implementer",
+            description: "UI specialist",
+            prompt: "Build the UI.",
+            edits: ["src/ui/**"],
+            shell: ["bun test*"],
+            skills: ["design-system"],
+            web: true,
+            mcp: ["mantine_*"],
+          },
+        ],
+        runtime: { kind: "opencode", turnTimeoutMinutes: 4 },
+      });
+      const files = renderWorkspace(cfg);
+      const calls = [
+        {
+          agent: "orchestrator",
+          role: "orchestrator",
+          modelRole: "orchestrator",
+          skills: [],
+          mcpGrants: [],
+        },
+        {
+          agent: "architect",
+          role: "architect",
+          modelRole: "architect",
+          skills: [],
+          mcpGrants: ["docs_*"],
+        },
+        { agent: "explorer", role: "explorer", modelRole: "explorer", skills: [], mcpGrants: [] },
+        {
+          agent: "reviewer",
+          role: "reviewer",
+          modelRole: "reviewer",
+          skills: ["review"],
+          mcpGrants: [],
+        },
+        {
+          agent: "contract-reviewer",
+          role: "contract-reviewer",
+          modelRole: "contractReviewer",
+          skills: [],
+          mcpGrants: [],
+        },
+        { agent: "tester", role: "tester", modelRole: "tester", skills: [], mcpGrants: [] },
+        {
+          agent: "implementer-app",
+          role: "implementer",
+          modelRole: "implementer",
+          skills: ["typescript", "app-skill"],
+          mcpGrants: ["mantine_*"],
+        },
+        {
+          agent: "ui",
+          role: "implementer",
+          modelRole: "implementer",
+          skills: ["design-system"],
+          mcpGrants: ["mantine_*"],
+        },
+      ] as const;
+      const runtime = new StubRuntime(() => ({ handoff: { task: "1.1" } }));
+      const p = new Pipeline(root, cfg, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        heartbeatMs: 0,
+      });
+      for (const call of calls) {
+        const before = runtime.calls.length;
+        await p.call({
+          changeId: "intake",
+          agent: call.agent,
+          role: call.role,
+          modelRole: call.modelRole,
+          context: {
+            directory: root,
+            workspace: root,
+            repo: "app",
+            task: "1.1",
+            touches: ["src/**"],
+          },
+          title: call.agent,
+          step: "1.1",
+          prompt: "Task 1.1",
+        });
+        const spec = runtime.calls[before]?.spec;
+        const rendered =
+          files.find((file) => file.path === `.opencode/agents/${call.agent}.md`)?.content ?? "";
+        const front = parseYaml(rendered.split("---\n")[1] ?? "") as {
+          permissions: ReturnType<typeof agentRules>;
+        };
+        expect(spec?.permissions).toEqual(front.permissions);
+        expect(spec?.skills).toEqual([...call.skills]);
+        expect(spec?.mcpGrants).toEqual([...call.mcpGrants]);
+        if (call.skills.length === 0) {
+          expect(rendered).not.toContain("## Skills");
+        } else {
+          const list = call.skills.map((skill) => `\`${skill}\``).join(", ");
+          expect(rendered).toContain(`Load these skills first: ${list}.`);
+        }
+        for (const grant of call.mcpGrants) {
+          expect(front.permissions).toContainEqual({
+            action: grant,
+            resource: "*",
+            effect: "allow",
+          });
+        }
+      }
+      p.progress.stop();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

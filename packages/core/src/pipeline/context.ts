@@ -9,13 +9,8 @@ import type { InstallStep } from "../gates/install.ts";
 import { setCommitSigning } from "../git/signing.ts";
 import type { Handoff } from "../handoff/schema.ts";
 import { appendLog } from "../logs/log.ts";
-import {
-  type AgentRole,
-  type AgentRuleOptions,
-  agentRules,
-  customAgentRules,
-} from "../policy/permissions.ts";
-import { skillNames, workspaceTestGlobs } from "../render/workspace.ts";
+import type { AgentRole } from "../policy/permissions.ts";
+import { customAgentAccess, roleAccess } from "../render/workspace.ts";
 import { promptForHandoff } from "../runtime/handoff.ts";
 import { limited, RateLimiter } from "../runtime/rate-limit.ts";
 import {
@@ -95,43 +90,19 @@ function requestFields(
 ): Pick<SessionSpec, "role" | "workingDir" | "permissions" | "skills" | "mcpGrants" | "timeoutMs"> {
   const timeoutMs = config.runtime.turnTimeoutMinutes * 60_000;
   const custom = config.agents.find((agent) => agent.id === call.agent);
-  if (custom !== undefined) {
-    return {
-      role: call.role,
-      workingDir: call.context.directory,
-      permissions: customAgentRules(custom.phase, {
-        edits: custom.edits,
-        shell: custom.shell,
-        skills: custom.skills.length > 0,
-        web: custom.web,
-        mcp: custom.mcp,
-      }),
-      skills: custom.skills,
-      mcpGrants: custom.mcp,
-      timeoutMs,
-    };
-  }
-  const skills = skillNames(
-    config,
-    call.modelRole,
-    call.role === "implementer" ? call.context.repo : undefined,
-  );
-  const mcp = config.mcp.roles[call.modelRole];
-  const options: AgentRuleOptions = {
-    ...(skills.length > 0 ? { skills: true } : {}),
-    ...(call.role === "orchestrator" ? {} : { web: true }),
-    ...(mcp === undefined ? {} : { mcp }),
-  };
+  const access =
+    custom !== undefined
+      ? customAgentAccess(custom)
+      : roleAccess(
+          config,
+          call.role,
+          call.modelRole,
+          call.role === "implementer" ? call.context.repo : undefined,
+        );
   return {
     role: call.role,
     workingDir: call.context.directory,
-    permissions: agentRules(
-      call.role,
-      call.role === "tester" ? workspaceTestGlobs(config) : [],
-      options,
-    ),
-    skills,
-    mcpGrants: mcp ?? [],
+    ...access,
     timeoutMs,
   };
 }

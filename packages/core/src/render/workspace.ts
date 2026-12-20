@@ -34,9 +34,9 @@ import {
 import { handoffJsonSchema } from "../handoff/schema.ts";
 import {
   type AgentRole,
-  type AgentRuleOptions,
   agentRules,
   customAgentRules,
+  type PermissionRule,
 } from "../policy/permissions.ts";
 import { PROFILES, profileSummary, profilesFor, renderStandard } from "../profiles/index.ts";
 
@@ -135,7 +135,7 @@ function frontmatter(spec: {
   role: AgentRole;
   testGlobs?: readonly string[];
   mode?: "primary" | "subagent" | "all";
-  permissions?: ReturnType<typeof agentRules>;
+  permissions?: readonly PermissionRule[];
 }): string {
   const data = {
     description: spec.description,
@@ -179,6 +179,45 @@ export function skillNames(config: FactoryConfig, role: Role, repo?: string): st
   ];
 }
 
+/** Permission rules, skills and MCP grants one agent runs with (rendered and ported alike). */
+export interface AgentAccess {
+  readonly permissions: readonly PermissionRule[];
+  readonly skills: readonly string[];
+  readonly mcpGrants: readonly string[];
+}
+
+/** Access for a built-in agent role; `repo` narrows the implementer's skills to one repo. */
+export function roleAccess(
+  config: FactoryConfig,
+  role: AgentRole,
+  modelRole: Role,
+  repo?: string,
+): AgentAccess {
+  const skills = skillNames(config, modelRole, repo);
+  const mcp = config.mcp.roles[modelRole];
+  const permissions = agentRules(role, role === "tester" ? workspaceTestGlobs(config) : [], {
+    ...(skills.length > 0 ? { skills: true } : {}),
+    ...(role === "orchestrator" ? {} : { web: true }),
+    ...(mcp === undefined ? {} : { mcp }),
+  });
+  return { permissions, skills, mcpGrants: mcp ?? [] };
+}
+
+/** Access for an explicit custom agent: exactly the scope in its config. */
+export function customAgentAccess(agent: FactoryConfig["agents"][number]): AgentAccess {
+  return {
+    permissions: customAgentRules(agent.phase, {
+      edits: agent.edits,
+      shell: agent.shell,
+      skills: agent.skills.length > 0,
+      web: agent.web,
+      mcp: agent.mcp,
+    }),
+    skills: agent.skills,
+    mcpGrants: agent.mcp,
+  };
+}
+
 function skillsSection(names: readonly string[]): string | undefined {
   if (names.length === 0) return undefined;
   return `## Skills\n\nLoad these skills first: ${names.map((n) => `\`${n}\``).join(", ")}. Use the skill tool before you start; follow the loaded skill over your own habits.`;
@@ -197,20 +236,10 @@ function sharedSections(role: AgentRole): string[] {
 }
 
 function renderAgent(config: FactoryConfig, spec: AgentSpec): ManagedFile {
-  const skillList = skillNames(config, spec.modelRole);
-  // Research is read-only, so every role that has tools may search and fetch. The
-  // orchestrator works from its prompt alone and keeps no tools.
-  const web = spec.role !== "orchestrator";
-  const options: AgentRuleOptions = {
-    ...(skillList.length > 0 ? { skills: true } : {}),
-    ...(web ? { web: true } : {}),
-    ...(config.mcp.roles[spec.modelRole] === undefined
-      ? {}
-      : { mcp: config.mcp.roles[spec.modelRole] }),
-  };
+  const access = roleAccess(config, spec.role, spec.modelRole);
   const section = spec.role === "reviewer" ? ponytailSection(config, "reviewer") : undefined;
   const addon = section === undefined ? [] : [section];
-  const skills = skillsSection(skillList);
+  const skills = skillsSection(access.skills);
   const instructions = instructionsSection(config);
   return {
     path: `.opencode/agents/${spec.id}.md`,
@@ -222,11 +251,7 @@ function renderAgent(config: FactoryConfig, spec: AgentSpec): ManagedFile {
         model: modelFor(config, spec.modelRole),
         role: spec.role,
         ...(spec.role === "tester" ? { testGlobs: workspaceTestGlobs(config) } : {}),
-        permissions: agentRules(
-          spec.role,
-          spec.role === "tester" ? workspaceTestGlobs(config) : [],
-          options,
-        ),
+        permissions: access.permissions,
       }),
       sections: [
         spec.body,
@@ -254,7 +279,8 @@ function renderImplementer(config: FactoryConfig, repo: RepoConfig): ManagedFile
   const standards = profilesFor(languages).map((p) => renderStandard(p, { comments: false }));
   const langs = languages.length > 0 ? languages.join(", ") : "none detected";
   const addon = ponytailSection(config, "implementer");
-  const skills = skillsSection(skillNames(config, "implementer", repo.name));
+  const access = roleAccess(config, "implementer", "implementer", repo.name);
+  const skills = skillsSection(access.skills);
   const instructions = instructionsSection(config, repo.name);
   return {
     path: `.opencode/agents/implementer-${repo.name}.md`,
@@ -265,13 +291,7 @@ function renderImplementer(config: FactoryConfig, repo: RepoConfig): ManagedFile
         description: `Loomwright implementer for ${repo.name} (${repo.path}; ${langs}).`,
         model: modelFor(config, "implementer", { repo: repo.name }),
         role: "implementer",
-        permissions: agentRules("implementer", [], {
-          web: true,
-          ...(skills === undefined ? {} : { skills: true }),
-          ...(config.mcp.roles.implementer === undefined
-            ? {}
-            : { mcp: config.mcp.roles.implementer }),
-        }),
+        permissions: access.permissions,
       }),
       sections: [
         implementer.replaceAll("{{repo}}", repo.name),
@@ -299,7 +319,8 @@ function renderCustomAgent(
     (agent.promptFile !== undefined && root !== undefined
       ? readFileSync(join(root, agent.promptFile), "utf8")
       : `# Role: ${agent.id}\n\n${agent.description}`);
-  const skills = skillsSection(agent.skills);
+  const access = customAgentAccess(agent);
+  const skills = skillsSection(access.skills);
   const instructions = instructionsSection(config);
   return {
     path: `.opencode/agents/${agent.id}.md`,
@@ -311,13 +332,7 @@ function renderCustomAgent(
         model: agent.model ?? modelFor(config, role, { agent: agent.id }),
         role: agentRole,
         mode: agent.mode,
-        permissions: customAgentRules(agentRole, {
-          edits: agent.edits,
-          shell: agent.shell,
-          skills: agent.skills.length > 0,
-          web: agent.web,
-          mcp: agent.mcp,
-        }),
+        permissions: access.permissions,
       }),
       sections: [
         body,
