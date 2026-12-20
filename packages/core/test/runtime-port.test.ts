@@ -19,7 +19,7 @@ import { FactoryConfig } from "../src/config/schema.ts";
 import { Pipeline } from "../src/pipeline/context.ts";
 import { agentRules } from "../src/policy/permissions.ts";
 import { OpencodeRuntime, splitModel } from "../src/runtime/adapters/opencode/index.ts";
-import { limited, RateLimiter } from "../src/runtime/rate-limit.ts";
+import { limited, RATE_LIMITED, RateLimiter } from "../src/runtime/rate-limit.ts";
 import {
   type AgentRuntime,
   type AgentSession,
@@ -344,6 +344,7 @@ describe("AgentRuntime port", () => {
   });
 
   test("scenario: a rate-limited turn is classified and retried", async () => {
+    expect(RATE_LIMITED.test("429 rate limited")).toBe(true);
     const directRuntime = new StubRuntime(() => ({
       outcome: "failed",
       error: "429 rate limited",

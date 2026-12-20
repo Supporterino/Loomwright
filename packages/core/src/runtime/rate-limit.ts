@@ -2,6 +2,8 @@ import { TransientError } from "../errors.ts";
 import type { AgentSession, Turn } from "./types.ts";
 import { addUsage, RATE_LIMITED } from "./types.ts";
 
+export { RATE_LIMITED } from "./types.ts";
+
 /**
  * Shared per-provider limiter (§11): a rate-limit or overload error makes every session of
  * that provider wait with exponential backoff. Waiting never counts as a retry, and an outage
