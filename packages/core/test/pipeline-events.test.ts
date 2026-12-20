@@ -918,6 +918,7 @@ describe("heartbeats in the event stream", () => {
       async open(spec) {
         return {
           id: "ses_test",
+          provider: "anthropic",
           cancel() {},
           prompt: async () => {
             spec.onActivity?.({ kind: "step-started", model: "stub/model" });

@@ -451,9 +451,10 @@ export class OpencodeRuntime implements AgentRuntime {
     await this.start();
     const directory = spec.workingDir ?? spec.context.directory;
     await this.#awaitAgent(directory, spec.agent);
+    const model = splitModel(spec.model);
     const created = await this.#api<{ id: string }>("POST", "/api/session", {
       agent: spec.agent,
-      model: splitModel(spec.model),
+      model,
       location: { directory },
       title: spec.title,
     });
@@ -472,6 +473,7 @@ export class OpencodeRuntime implements AgentRuntime {
     let active: AbortController | undefined;
     return {
       id,
+      provider: model.providerID,
       prompt: (text, signal) => {
         const cancel = new AbortController();
         active = cancel;

@@ -122,6 +122,7 @@ function costing(inner: AgentRuntime, orchestratorCost: number): AgentRuntime {
       const session = await inner.open(spec);
       return {
         id: session.id,
+        provider: session.provider,
         cancel: () => session.cancel(),
         async prompt(text, signal) {
           const turn = await session.prompt(text, signal);

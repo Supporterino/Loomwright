@@ -23,10 +23,12 @@ decision.
 | `listCredentials()`                | Credential listing: `{ provider, label, active }` summaries or a `problem` string. Never keys, tokens or secret metadata. |
 | `ask(question, initial?, signal?)` | Clarification transport; see [`ask`](#ask).                                                                               |
 
-`AgentSession` has `id`, `prompt(text, signal?)` and `cancel()`. `prompt()` sends one turn and
-resolves when the turn finishes; the optional `signal` aborts it. `cancel()` interrupts a running
-turn and is a no-op when the session is idle. Aborting the signal and calling `cancel()` share the
-adapter's interrupt path so both produce a `Turn` with `outcome: "interrupted"`.
+`AgentSession` has `id`, `provider`, `prompt(text, signal?)` and `cancel()`. `provider` is the
+adapter-parsed provider id for the session's model, which orchestration uses to group rate limits.
+`prompt()` sends one turn and resolves when the turn finishes; the optional `signal` aborts it.
+`cancel()` interrupts a running turn and is a no-op when the session is idle. Aborting the signal
+and calling `cancel()` share the adapter's interrupt path so both produce a `Turn` with
+`outcome: "interrupted"`.
 
 ### Turns
 
@@ -90,7 +92,8 @@ boundary for `pipeline`, `scheduler`, `gates`, `state`, `usage`, `events` and `p
 Config model ids use `provider/model` with an optional `#variant` suffix, for example
 `anthropic/claude-sonnet-5-5#fast`. The adapter owns parsing (`splitModel` in
 `adapters/opencode/model.ts`), because another runtime may use a different format. The pipeline
-passes the original model string through the port and never splits it. A runtime without variant
+passes the original model string through the port and never splits it; it groups rate limits by
+`AgentSession.provider`, which the adapter sets from its own parse. A runtime without variant
 support reports `variants: false` and the capability check refuses a `#variant` model.
 
 ## Permission, MCP and skill mapping
@@ -204,8 +207,9 @@ A second adapter must provide the following; use this second-adapter checklist w
    protocol.
 5. **Permission/MCP/skill mapping:** apply allow/deny permission rules without blocking headless
    turns, map skills and MCP grants or report the capability `false`.
-6. **Model-id parsing:** parse `provider/model#variant` (or its own format) inside the adapter;
-   refuse variants with `variants: false`.
+6. **Model-id parsing:** parse `provider/model#variant` (or its own format) inside the adapter,
+   expose the parsed provider as `AgentSession.provider`, and refuse variants with
+   `variants: false`.
 7. **Listings/doctor hooks:** implement `listModels()` and `listCredentials()` returning summaries
    with no secrets, and `checkAvailability()` with problem/fix messages.
 8. **`ask` transport:** expose `ask` or delegate to the injected prompt; leave waiting state in

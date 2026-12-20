@@ -148,6 +148,8 @@ export interface Turn {
 
 export interface AgentSession {
   readonly id: string;
+  /** Provider id parsed by the adapter; orchestration uses it for rate-limit grouping. */
+  readonly provider: string;
   /** Sends a message and waits until the agent is idle. */
   prompt(text: string, signal?: AbortSignal): Promise<Turn>;
   /** Interrupts a running turn; a no-op when the session is idle. */

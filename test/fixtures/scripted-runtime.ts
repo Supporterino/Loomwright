@@ -69,6 +69,8 @@ export interface StubRuntimeOptions {
   readonly ask?: Ask;
   readonly models?: readonly string[];
   readonly credentials?: readonly CredentialSummary[];
+  /** Adapter-owned model-id parsing for tests (default: text before the first "/"). */
+  readonly providerFor?: (model: string) => string;
 }
 
 function abortableDelay(ms: number, signal: AbortSignal): Promise<boolean> {
@@ -93,6 +95,11 @@ const interruptedTurn = (): Turn => ({
   failureKind: "interrupted",
 });
 
+function defaultProvider(model: string): string {
+  const slash = model.indexOf("/");
+  return slash < 0 ? model : model.slice(0, slash);
+}
+
 export class StubRuntime implements AgentRuntime {
   readonly calls: ScriptCall[] = [];
   running = 0;
@@ -105,6 +112,7 @@ export class StubRuntime implements AgentRuntime {
   readonly #askHook: Ask | undefined;
   readonly #models: readonly string[];
   readonly #credentials: readonly CredentialSummary[];
+  readonly #providerFor: (model: string) => string;
   #next = 0;
   closed = false;
   started = false;
@@ -117,6 +125,7 @@ export class StubRuntime implements AgentRuntime {
     this.#askHook = options.ask;
     this.#models = options.models ?? [];
     this.#credentials = options.credentials ?? [];
+    this.#providerFor = options.providerFor ?? defaultProvider;
   }
 
   async start(): Promise<void> {
@@ -153,6 +162,7 @@ export class StubRuntime implements AgentRuntime {
     let active: AbortController | undefined;
     return {
       id: sessionId,
+      provider: this.#providerFor(spec.model),
       cancel: () => {
         active?.abort();
       },

@@ -93,6 +93,7 @@ describe("AgentRuntime port", () => {
   test("scenario: the port type requires the full surface", () => {
     const session: AgentSession = {
       id: "ses_test",
+      provider: "stub",
       async prompt() {
         return completeTurn();
       },
@@ -169,6 +170,12 @@ describe("AgentRuntime port", () => {
     // @ts-expect-error: AgentSession requires cancel
     const missingCancel: AgentSession = withoutCancel;
     expect(missingCancel).toBeDefined();
+
+    const { provider, ...withoutProvider } = session;
+    void provider;
+    // @ts-expect-error: AgentSession requires provider
+    const missingProvider: AgentSession = withoutProvider;
+    expect(missingProvider).toBeDefined();
   });
 
   test("scenario: request fields reach the runtime unchanged", async () => {
@@ -278,6 +285,64 @@ describe("AgentRuntime port", () => {
     });
   });
 
+  test("scenario: the adapter owns model-id parsing for rate-limit grouping", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-provider-"));
+    try {
+      const cfg = FactoryConfig.parse({
+        schemaVersion: 4,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: "acme|route/model",
+          architect: "acme|route/model",
+          reviewer: "acme|route/model",
+          implementer: "acme|route/model",
+          tester: "acme|route/model",
+          explorer: "acme|route/model",
+        },
+      });
+      class RecordingLimiter extends RateLimiter {
+        readonly waited: string[] = [];
+        override async wait(provider: string): Promise<void> {
+          this.waited.push(provider);
+        }
+      }
+      const limiter = new RecordingLimiter();
+      const runtime = new StubRuntime(() => ({ handoff: { task: "1.1" } }), {
+        providerFor: () => "acme",
+      });
+      const p = new Pipeline(root, cfg, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        heartbeatMs: 0,
+        limiter,
+      });
+      const result = await p.call({
+        changeId: "intake",
+        agent: "implementer-app",
+        role: "implementer",
+        modelRole: "implementer",
+        context: {
+          directory: root,
+          workspace: root,
+          repo: "app",
+          task: "1.1",
+          touches: ["src/**"],
+        },
+        title: "provider",
+        step: "1.1",
+        prompt: "Task 1.1",
+      });
+      p.progress.stop();
+      expect(result.outcome).toBe("succeeded");
+      expect(runtime.calls[0]?.spec.model).toBe("acme|route/model");
+      expect(limiter.waited).toEqual(["acme"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("scenario: a rate-limited turn is classified and retried", async () => {
     const directRuntime = new StubRuntime(() => ({
       outcome: "failed",
@@ -347,6 +412,7 @@ describe("AgentRuntime port", () => {
   test("scenario: abort and explicit cancel interrupt a turn with the opencode adapter", async () => {
     await withFakeOpencode({ turnDelayMs: null }, async (runtime, server) => {
       const session = await runtime.open(openSpec());
+      expect(session.provider).toBe("stub");
       const pending = session.prompt("Task 1.1");
       await Bun.sleep(5);
       session.cancel();

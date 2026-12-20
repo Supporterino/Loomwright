@@ -52,6 +52,8 @@ export interface PipelineDeps {
   readonly clarify?: boolean;
   /** Tests: an extra sink (a `MemorySink`) receives the same events as the terminal. */
   readonly events?: { readonly sink?: EventSink };
+  /** Tests: the shared rate limiter; defaults to one with real backoff sleeps. */
+  readonly limiter?: RateLimiter;
 }
 
 export interface AgentCall {
@@ -155,7 +157,7 @@ export function interruptMessage(p: Pick<Pipeline, "waiting" | "runId">): string
 }
 
 export class Pipeline {
-  readonly limiter = new RateLimiter();
+  readonly limiter: RateLimiter;
   readonly agents: Semaphore;
   readonly gates: Semaphore;
   readonly progress: Progress;
@@ -170,6 +172,7 @@ export class Pipeline {
     readonly deps: PipelineDeps,
   ) {
     setCommitSigning(config.commits.sign);
+    this.limiter = deps.limiter ?? new RateLimiter();
     this.agents = new Semaphore(config.parallel.maxAgents);
     this.gates = new Semaphore(config.parallel.maxGateProcesses);
     this.progress = new Progress({
@@ -414,8 +417,7 @@ export class Pipeline {
         });
     };
     try {
-      const provider = model.split("/")[0] ?? model;
-      const session = limited(raw, this.limiter, provider);
+      const session = limited(raw, this.limiter, raw.provider);
       let turn = await promptForHandoff(session, call.prompt, signal);
       let usage = turn.usage;
       for (let round = 1; call.clarify && turn.outcome === "succeeded" && turn.handoff; round++) {
