@@ -1045,6 +1045,12 @@
             "gitmoji"
           ]
         },
+        "subjectMaxLength": {
+          "default": 72,
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 200
+        },
         "scopes": {
           "default": false,
           "type": "boolean"
@@ -1088,6 +1094,12 @@
         "rewords": {
           "default": false,
           "type": "boolean"
+        },
+        "clarifyTimeoutMinutes": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440
         },
         "quick": {
           "default": {},
