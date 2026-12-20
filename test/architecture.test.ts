@@ -216,6 +216,58 @@ export function checkImports(files: readonly ImportEdge[]): Violation[] {
   return violations;
 }
 
+/** Architecture boundary: orchestration and TUI stay on neutral runtime seams. */
+const ORCHESTRATION_SOURCE =
+  /^packages\/core\/src\/(?:pipeline|scheduler|gates|state|usage|events)\//;
+
+function isBoundaryTest(file: string): boolean {
+  return (
+    /(?:^|\/)(?:test|tests|__tests__)\//.test(file) || /\.(?:test|spec)\.(?:ts|tsx)$/.test(file)
+  );
+}
+
+function resolvesToOpencodeSpecific(target: string): boolean {
+  return (
+    /^packages\/core\/src\/runtime\/adapters(?:\/|$)/.test(target) ||
+    /^packages\/core\/src\/runtime\/opencode(?:[./-]|$)/.test(target) ||
+    /^packages\/core\/src\/runtime\/auth(?:[./-]|$)/.test(target) ||
+    /^packages\/core\/src\/opencode-features(?:[./-]|$)/.test(target)
+  );
+}
+
+function boundaryTarget(file: string, specifier: string): string | undefined {
+  if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    return posix.normalize(posix.join(posix.dirname(file), specifier));
+  }
+  if (specifier.startsWith("@loomwright/core/")) {
+    return `packages/core/src/${specifier.slice("@loomwright/core/".length)}`;
+  }
+  return undefined;
+}
+
+/**
+ * Orchestration directories and the TUI may not import the opencode adapter,
+ * opencode-specific runtime modules or the feature floors. The adapter tree,
+ * registry/composition seams and tests are allowed by virtue of not being
+ * orchestration/TUI importers (or being exempt tests).
+ */
+export function checkRuntimeBoundary(files: readonly ImportEdge[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const { file, specifier } of files) {
+    if (isBoundaryTest(file)) continue;
+    if (!ORCHESTRATION_SOURCE.test(file) && !file.startsWith("packages/tui/src/")) continue;
+    const target = boundaryTarget(file, specifier);
+    if (target === undefined || !resolvesToOpencodeSpecific(target)) continue;
+    violations.push({
+      file,
+      specifier,
+      rule: "runtime-boundary",
+      message: `${file} imports ${specifier}, which is opencode-specific and forbidden across the runtime boundary`,
+    });
+  }
+  return violations;
+}
+
 function typescriptFiles(directory: string, found: string[] = []): string[] {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (skippedDirectories.has(entry.name)) continue;
@@ -340,6 +392,115 @@ describe("dependency rule", () => {
   test("the real tree obeys the rule", () => {
     const edges = edgesOf(typescriptFiles(join(repoRoot, "packages")));
     expect(checkImports(edges)).toEqual([]);
+  });
+});
+
+describe("the runtime dependency boundary", () => {
+  const orchestrationDirectories = ["pipeline", "scheduler", "gates", "state", "usage", "events"];
+
+  test("the real tree passes the boundary scan", () => {
+    const files = [
+      ...orchestrationDirectories.flatMap((directory) =>
+        typescriptFiles(join(repoRoot, "packages/core/src", directory)),
+      ),
+      ...typescriptFiles(join(repoRoot, "packages/tui/src")),
+    ];
+    expect(checkRuntimeBoundary(edgesOf(files))).toEqual([]);
+  });
+
+  test("TUI only sees normalised run events", () => {
+    const edges = edgesOf(typescriptFiles(join(repoRoot, "packages/tui/src")));
+    expect(checkRuntimeBoundary(edges)).toEqual([]);
+    expect(
+      checkRuntimeBoundary([
+        {
+          file: "packages/tui/src/entry.tsx",
+          specifier: "@loomwright/core/runtime/adapters/opencode/index.ts",
+        },
+      ]).map((violation) => violation.rule),
+    ).toEqual(["runtime-boundary"]);
+  });
+
+  test("a synthetic violation fails", () => {
+    const violations = checkRuntimeBoundary([
+      {
+        file: "packages/core/src/pipeline/x.ts",
+        specifier: "../runtime/adapters/opencode/index.ts",
+      },
+      {
+        file: "packages/tui/src/entry.tsx",
+        specifier: "@loomwright/core/runtime/adapters/opencode/index.ts",
+      },
+    ]);
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toMatchObject({
+      file: "packages/core/src/pipeline/x.ts",
+      specifier: "../runtime/adapters/opencode/index.ts",
+      rule: "runtime-boundary",
+    });
+    expect(violations[0]?.message).toContain("packages/core/src/pipeline/x.ts");
+    expect(violations[0]?.message).toContain("../runtime/adapters/opencode/index.ts");
+    expect(violations[1]).toMatchObject({
+      file: "packages/tui/src/entry.tsx",
+      specifier: "@loomwright/core/runtime/adapters/opencode/index.ts",
+      rule: "runtime-boundary",
+    });
+  });
+
+  test("every orchestration directory and opencode-specific module is blocked", () => {
+    const violations = checkRuntimeBoundary([
+      ...orchestrationDirectories.map((directory) => ({
+        file: `packages/core/src/${directory}/x.ts`,
+        specifier: "../runtime/adapters/opencode/index.ts",
+      })),
+      { file: "packages/core/src/pipeline/x.ts", specifier: "../runtime/opencode.ts" },
+      { file: "packages/core/src/pipeline/x.ts", specifier: "../runtime/opencode" },
+      { file: "packages/core/src/pipeline/x.ts", specifier: "../runtime/auth.ts" },
+      { file: "packages/core/src/pipeline/x.ts", specifier: "../runtime/auth" },
+      { file: "packages/core/src/pipeline/x.ts", specifier: "../opencode-features.ts" },
+      {
+        file: "packages/tui/src/model/status.ts",
+        specifier: "@loomwright/core/opencode-features",
+      },
+    ]);
+    expect(violations).toHaveLength(orchestrationDirectories.length + 6);
+    for (const violation of violations) {
+      expect(violation.rule).toBe("runtime-boundary");
+      expect(violation.message).toContain(violation.file);
+      expect(violation.message).toContain(violation.specifier);
+    }
+  });
+
+  test("neutral seams, the adapter, composition roots and tests are allowed", () => {
+    expect(
+      checkRuntimeBoundary([
+        { file: "packages/core/src/pipeline/x.ts", specifier: "../runtime/types.ts" },
+        { file: "packages/core/src/pipeline/x.ts", specifier: "../runtime/handoff.ts" },
+        { file: "packages/core/src/pipeline/x.ts", specifier: "../runtime/rate-limit.ts" },
+        { file: "packages/core/src/pipeline/x.ts", specifier: "../runtime/registry.ts" },
+        {
+          file: "packages/core/src/runtime/registry.ts",
+          specifier: "./adapters/opencode/index.ts",
+        },
+        {
+          file: "packages/core/src/runtime/adapters/opencode/index.ts",
+          specifier: "./auth.ts",
+        },
+        { file: "packages/core/src/factory.ts", specifier: "./runtime/registry.ts" },
+        {
+          file: "packages/cli/src/main.ts",
+          specifier: "@loomwright/core/runtime/adapters/opencode/index.ts",
+        },
+        {
+          file: "packages/core/test/opencode-adapter.test.ts",
+          specifier: "../src/runtime/adapters/opencode/index.ts",
+        },
+        {
+          file: "test/opencode-runtime.test.ts",
+          specifier: "@loomwright/core/runtime/adapters/opencode/index.ts",
+        },
+      ]),
+    ).toEqual([]);
   });
 });
 
