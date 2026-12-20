@@ -520,6 +520,15 @@ describe("AgentRuntime port", () => {
     });
   });
 
+  test("scenario: a timeout is classified - StubRuntime times out a delayed turn", async () => {
+    const runtime = new StubRuntime(() => ({ delayMs: 10_000, handoff: { task: "1.1" } }));
+    const session = await runtime.open(openSpec({ timeoutMs: 20 }));
+    const turn = await session.prompt("Task 1.1");
+    expect(turn.outcome).toBe("interrupted");
+    expect(turn.failureKind).toBe("timeout");
+    expect(turn.error).toContain("turn timed out");
+  });
+
   test("scenario: a timeout is classified", async () => {
     await withFakeOpencode(
       { turnDelayMs: null, turnTimeoutMs: 30, waitPollMs: 5000 },

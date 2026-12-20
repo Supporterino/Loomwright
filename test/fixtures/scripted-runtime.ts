@@ -95,6 +95,14 @@ const interruptedTurn = (): Turn => ({
   failureKind: "interrupted",
 });
 
+const timedOutTurn = (): Turn => ({
+  text: "",
+  outcome: "interrupted",
+  usage: { ...USAGE_PER_TURN },
+  failureKind: "timeout",
+  error: "turn timed out",
+});
+
 function defaultProvider(model: string): string {
   const slash = model.indexOf("/");
   return slash < 0 ? model : model.slice(0, slash);
@@ -170,7 +178,13 @@ export class StubRuntime implements AgentRuntime {
         turn++;
         const cancel = new AbortController();
         active = cancel;
-        const stop = signal ? AbortSignal.any([signal, cancel.signal]) : cancel.signal;
+        const timeout =
+          spec.timeoutMs === undefined ? undefined : AbortSignal.timeout(spec.timeoutMs);
+        const stop = AbortSignal.any([
+          cancel.signal,
+          ...(signal === undefined ? [] : [signal]),
+          ...(timeout === undefined ? [] : [timeout]),
+        ]);
         const call: ScriptCall = {
           sessionId,
           agent: spec.agent,
@@ -190,10 +204,10 @@ export class StubRuntime implements AgentRuntime {
         );
         try {
           const step = await this.script(call);
-          if (stop.aborted) return interruptedTurn();
+          if (stop.aborted) return timeout?.aborted ? timedOutTurn() : interruptedTurn();
           if (step.delayMs) {
             const finished = await abortableDelay(step.delayMs, stop);
-            if (!finished) return interruptedTurn();
+            if (!finished) return timeout?.aborted ? timedOutTurn() : interruptedTurn();
           }
           const activities =
             step.activity === undefined
