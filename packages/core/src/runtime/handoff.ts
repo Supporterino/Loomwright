@@ -56,6 +56,8 @@ export async function promptForHandoff(
       problem: first.error ?? first.outcome,
     };
   }
+  if (first.handoff)
+    return { handoff: first.handoff, outcome: "succeeded", usage: first.usage, text: first.text };
   const parsed = extractHandoff(first.text);
   if (parsed.ok)
     return { handoff: parsed.handoff, outcome: "succeeded", usage: first.usage, text: first.text };
@@ -65,6 +67,8 @@ export async function promptForHandoff(
     signal,
   );
   const usage = addUsage(first.usage, repair.usage ?? ZERO_USAGE);
+  if (repair.outcome === "succeeded" && repair.handoff)
+    return { handoff: repair.handoff, outcome: "succeeded", usage, text: repair.text };
   const second = repair.outcome === "succeeded" ? extractHandoff(repair.text) : undefined;
   if (second?.ok)
     return { handoff: second.handoff, outcome: "succeeded", usage, text: repair.text };

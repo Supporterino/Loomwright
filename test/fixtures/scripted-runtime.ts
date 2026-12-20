@@ -209,7 +209,11 @@ export class StubRuntime implements AgentRuntime {
             openQuestions: [],
             ...step.handoff,
           };
-          const text = step.text ?? `Done.\n\`\`\`json\n${JSON.stringify(handoff)}\n\`\`\``;
+          const text =
+            step.text ??
+            (this.capabilities.structuredHandoff
+              ? "Done."
+              : `Done.\n\`\`\`json\n${JSON.stringify(handoff)}\n\`\`\``);
           const outcome = step.outcome ?? "succeeded";
           const failureKind =
             outcome === "succeeded" ? undefined : classifyFailure(step.error, outcome);

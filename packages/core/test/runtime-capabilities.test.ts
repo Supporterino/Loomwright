@@ -287,4 +287,16 @@ describe("runtime capability validation", () => {
     expect(valid.calls).toHaveLength(1);
     expect(accepted.usage).toEqual(USAGE_PER_TURN);
   });
+
+  test("scenario: structured runtime returns a handoff directly", async () => {
+    const runtime = new StubRuntime(() => ({ handoff: { task: "1.3" } }), {
+      capabilities: { structuredHandoff: true },
+    });
+    const turn = await promptForHandoff(await runtime.open(openSpec()), "Task 1.3");
+    expect(turn.outcome).toBe("succeeded");
+    expect(turn.handoff?.task).toBe("1.3");
+    expect(turn.text).not.toContain("```json");
+    expect(runtime.calls).toHaveLength(1);
+    expect(turn.usage).toEqual(USAGE_PER_TURN);
+  });
 });
