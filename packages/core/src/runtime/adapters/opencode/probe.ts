@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryConfig } from "../../../config/schema.ts";
 import { exec } from "../../../exec.ts";
-import { opencodeRequirement } from "../../../opencode-features.ts";
 import { checkTool, toolBin } from "../../../tools.ts";
 import type { Availability, CredentialListing, ModelListing } from "../../types.ts";
 import { credentialProviders, readStoredCredentials, scopeCredentials } from "./auth.ts";
 import { serverEnv } from "./env.ts";
+import { opencodeRequirement } from "./features.ts";
 
 /** Checks the installed opencode version and feature floor without starting the server. */
 export async function checkOpencodeAvailability(

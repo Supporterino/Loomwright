@@ -15,9 +15,9 @@ import {
   serializeLock,
 } from "../lock/lock.ts";
 import { executeSync, type PlannedChange, planSync, type SyncAction } from "../managed/sync.ts";
-import { opencodeRequirement } from "../opencode-features.ts";
 import { OPENSPEC_TOOLS_TEMPLATE } from "../openspec/cli.ts";
 import { type ManagedFile, renderWorkspace } from "../render/workspace.ts";
+import { runtimeRequirement } from "../runtime/registry.ts";
 import { checkTool } from "../tools.ts";
 import { OPENCODE, PONYTAIL } from "../versions.ts";
 
@@ -141,7 +141,7 @@ export async function syncWorkspace(
         }
       : {},
     // The lock records what the config requires, not what is installed (design D3).
-    opencodeRequirement(config)?.min ?? OPENCODE.min,
+    runtimeRequirement(config)?.min ?? OPENCODE.min,
     openspec.ok ? openspec.version : undefined,
   );
   writeFileSync(join(root, LOCK_FILE), serializeLock(lock));

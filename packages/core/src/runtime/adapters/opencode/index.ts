@@ -1,5 +1,5 @@
-import { opencodeRequirement } from "../../../opencode-features.ts";
 import type { RuntimeAdapterDescriptor } from "../../registry.ts";
+import { opencodeRequirement } from "./features.ts";
 import { checkOpencodeAvailability } from "./probe.ts";
 import { OpencodeRuntime } from "./runtime.ts";
 
@@ -26,6 +26,14 @@ export {
   type SessionInfo,
   usageOf,
 } from "./events.ts";
+export {
+  enabledOpencodeFeatures,
+  OPENCODE_FEATURES,
+  type OpencodeFeature,
+  type OpencodeFeatureId,
+  type OpencodeRequirement,
+  opencodeRequirement,
+} from "./features.ts";
 export { splitModel } from "./model.ts";
 export { checkOpencodeAvailability, listOpencodeCredentials, listOpencodeModels } from "./probe.ts";
 export { OpencodeRuntime, type OpencodeRuntimeOptions } from "./runtime.ts";

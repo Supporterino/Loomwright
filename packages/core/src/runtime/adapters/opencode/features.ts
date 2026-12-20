@@ -1,5 +1,5 @@
-import type { FactoryConfig } from "./config/schema.ts";
-import { compareVersions } from "./tools.ts";
+import type { FactoryConfig } from "../../../config/schema.ts";
+import { compareVersions } from "../../../tools.ts";
 
 /** opencode-dependent capabilities whose effective floor can sit above OPENCODE.min. */
 export type OpencodeFeatureId = "mcp.roles";

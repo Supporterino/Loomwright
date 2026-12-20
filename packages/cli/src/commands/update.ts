@@ -8,8 +8,8 @@ import { commitPaths } from "@loomwright/core/git/commit";
 import { currentBranch, ensureClean } from "@loomwright/core/git/repo";
 import { updateGraph } from "@loomwright/core/graph/graph";
 import { ensureNotNewer } from "@loomwright/core/lock/lock";
-import { opencodeRequirement } from "@loomwright/core/opencode-features";
 import { renderOpenspecTools } from "@loomwright/core/openspec/cli";
+import { runtimeRequirement } from "@loomwright/core/runtime/registry";
 import { checkTools } from "@loomwright/core/tools";
 import {
   backup,
@@ -131,7 +131,7 @@ Upgrades this workspace to the installed factory version, as one local commit
     }
 
     // Warning-only: an unmet floor is how the workspace records the new requirement (design D4).
-    const requirement = opencodeRequirement(plan.config);
+    const requirement = runtimeRequirement(plan.config);
     const tools = await checkTools(
       ["git", "opencode", "openspec", "graphify"],
       root,

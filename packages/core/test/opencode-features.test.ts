@@ -4,7 +4,7 @@ import {
   enabledOpencodeFeatures,
   OPENCODE_FEATURES,
   opencodeRequirement,
-} from "../src/opencode-features.ts";
+} from "../src/runtime/adapters/opencode/features.ts";
 import { compareVersions } from "../src/tools.ts";
 import { OPENCODE } from "../src/versions.ts";
 

@@ -10,7 +10,7 @@ import {
   readLock,
   serializeLock,
 } from "../src/lock/lock.ts";
-import { opencodeRequirement } from "../src/opencode-features.ts";
+import { opencodeRequirement } from "../src/runtime/adapters/opencode/features.ts";
 import { OPENCODE } from "../src/versions.ts";
 
 function entry(template: string): LockEntry {

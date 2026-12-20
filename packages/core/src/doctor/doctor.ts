@@ -22,12 +22,11 @@ import { prePushState } from "../git/hooks.ts";
 import { dirtyPaths } from "../git/repo.ts";
 import { graphRebuildReason, graphStatus } from "../graph/graph.ts";
 import { buildLock, type Lock, readLock } from "../lock/lock.ts";
-import { opencodeRequirement } from "../opencode-features.ts";
 import { unadoptedChanges } from "../openspec/changes.ts";
 import { sandboxEnabled } from "../policy/sandbox.ts";
 import { parseScript, type Script } from "../policy/shell-parse.ts";
 import { PROFILES } from "../profiles/index.ts";
-import { createRuntime } from "../runtime/registry.ts";
+import { createRuntime, runtimeRequirement } from "../runtime/registry.ts";
 import { driverAlive, readActive, readQueue } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
 import { scanRuns } from "../state/run.ts";
@@ -230,7 +229,7 @@ async function checkToolsAndLock(
   config: FactoryConfig | undefined,
 ): Promise<void> {
   c.in("tools");
-  const requirement = config === undefined ? undefined : opencodeRequirement(config);
+  const requirement = config === undefined ? undefined : runtimeRequirement(config);
   const floor =
     requirement !== undefined && compareVersions(requirement.min, OPENCODE.min) > 0
       ? requirement.min

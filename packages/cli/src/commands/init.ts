@@ -11,10 +11,10 @@ import { graphFile, updateGraph } from "@loomwright/core/graph/graph";
 import { ensureNotNewer, readLock } from "@loomwright/core/lock/lock";
 import type { SyncAction } from "@loomwright/core/managed/sync";
 import { planSync } from "@loomwright/core/managed/sync";
-import { opencodeRequirement } from "@loomwright/core/opencode-features";
 import { unadoptedChanges } from "@loomwright/core/openspec/changes";
 import { renderOpenspecTools } from "@loomwright/core/openspec/cli";
 import { renderWorkspace } from "@loomwright/core/render/workspace";
+import { runtimeRequirement } from "@loomwright/core/runtime/registry";
 import { checkTools, type ToolName } from "@loomwright/core/tools";
 import { FACTORY_VERSION } from "@loomwright/core/version";
 import { archiveLegacySetups } from "@loomwright/core/workspace/legacy";
@@ -121,7 +121,7 @@ export const initCommand: Command = {
     // An existing config may enable a feature that needs a newer opencode; a fresh install has none.
     const existingConfig = newConfig ? undefined : loadConfig(root).config;
     const requirement =
-      existingConfig === undefined ? undefined : opencodeRequirement(existingConfig);
+      existingConfig === undefined ? undefined : runtimeRequirement(existingConfig);
 
     const tools = await checkTools(
       REQUIRED_TOOLS,
