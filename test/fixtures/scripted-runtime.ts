@@ -1,12 +1,19 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Handoff } from "@loomwright/core/handoff/schema";
-import type {
-  AgentRuntime,
-  AgentSession,
-  SessionActivity,
-  SessionSpec,
-  Turn,
+import {
+  type AgentRuntime,
+  type AgentSession,
+  type Ask,
+  type Availability,
+  type Capabilities,
+  type CredentialListing,
+  type CredentialSummary,
+  classifyFailure,
+  type ModelListing,
+  type SessionActivity,
+  type SessionSpec,
+  type Turn,
 } from "@loomwright/core/runtime/types";
 
 /**
@@ -48,25 +55,112 @@ export const USAGE_PER_TURN = {
   cost: 0.01,
 } as const;
 
-export class ScriptedRuntime implements AgentRuntime {
+const DEFAULT_CAPABILITIES: Capabilities = {
+  mcp: true,
+  skills: true,
+  webSearch: true,
+  variants: true,
+  structuredHandoff: false,
+};
+
+export interface StubRuntimeOptions {
+  readonly capabilities?: Partial<Capabilities>;
+  /** Answers clarification questions; `undefined` when not provided. */
+  readonly ask?: Ask;
+  readonly models?: readonly string[];
+  readonly credentials?: readonly CredentialSummary[];
+}
+
+function abortableDelay(ms: number, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve(false);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+const interruptedTurn = (): Turn => ({
+  text: "",
+  outcome: "interrupted",
+  usage: { ...USAGE_PER_TURN },
+  failureKind: "interrupted",
+});
+
+export class StubRuntime implements AgentRuntime {
   readonly calls: ScriptCall[] = [];
   running = 0;
   maxRunning = 0;
   /** Max concurrent sessions per agent-name prefix (e.g. "implementer"). */
   readonly maxByAgent = new Map<string, number>();
   readonly #runningByAgent = new Map<string, number>();
+  readonly kind = "stub";
+  readonly capabilities: Capabilities;
+  readonly #askHook: Ask | undefined;
+  readonly #models: readonly string[];
+  readonly #credentials: readonly CredentialSummary[];
   #next = 0;
   closed = false;
+  started = false;
 
-  constructor(readonly script: Script) {}
+  constructor(
+    readonly script: Script,
+    options: StubRuntimeOptions = {},
+  ) {
+    this.capabilities = { ...DEFAULT_CAPABILITIES, ...options.capabilities };
+    this.#askHook = options.ask;
+    this.#models = options.models ?? [];
+    this.#credentials = options.credentials ?? [];
+  }
+
+  async start(): Promise<void> {
+    this.started = true;
+  }
+
+  async stop(): Promise<void> {
+    this.closed = true;
+  }
+
+  async close(): Promise<void> {
+    await this.stop();
+  }
+
+  async checkAvailability(): Promise<Availability> {
+    return { ok: true };
+  }
+
+  async listModels(): Promise<ModelListing> {
+    return { ok: true, models: this.#models };
+  }
+
+  async listCredentials(): Promise<CredentialListing> {
+    return { ok: true, credentials: this.#credentials };
+  }
+
+  async ask(question: string, initial?: string, signal?: AbortSignal): Promise<string | undefined> {
+    return this.#askHook?.(question, initial, signal);
+  }
 
   async open(spec: SessionSpec): Promise<AgentSession> {
     const sessionId = `ses_test_${++this.#next}`;
     let turn = 0;
+    let active: AbortController | undefined;
     return {
       id: sessionId,
-      prompt: async (prompt) => {
+      cancel: () => {
+        active?.abort();
+      },
+      prompt: async (prompt, signal) => {
         turn++;
+        const cancel = new AbortController();
+        active = cancel;
+        const stop = signal ? AbortSignal.any([signal, cancel.signal]) : cancel.signal;
         const call: ScriptCall = {
           sessionId,
           agent: spec.agent,
@@ -86,7 +180,11 @@ export class ScriptedRuntime implements AgentRuntime {
         );
         try {
           const step = await this.script(call);
-          if (step.delayMs) await Bun.sleep(step.delayMs);
+          if (stop.aborted) return interruptedTurn();
+          if (step.delayMs) {
+            const finished = await abortableDelay(step.delayMs, stop);
+            if (!finished) return interruptedTurn();
+          }
           const activities =
             step.activity === undefined
               ? []
@@ -112,21 +210,25 @@ export class ScriptedRuntime implements AgentRuntime {
             ...step.handoff,
           };
           const text = step.text ?? `Done.\n\`\`\`json\n${JSON.stringify(handoff)}\n\`\`\``;
+          const outcome = step.outcome ?? "succeeded";
+          const failureKind =
+            outcome === "succeeded" ? undefined : classifyFailure(step.error, outcome);
           return {
             text,
-            outcome: step.outcome ?? "succeeded",
+            outcome,
             usage: { ...USAGE_PER_TURN },
             ...(step.error ? { error: step.error } : {}),
+            ...(failureKind === undefined ? {} : { failureKind }),
+            ...(this.capabilities.structuredHandoff && step.text === undefined ? { handoff } : {}),
           };
         } finally {
+          if (active === cancel) active = undefined;
           this.running--;
           this.#runningByAgent.set(kind, (this.#runningByAgent.get(kind) ?? 1) - 1);
         }
       },
     };
   }
-
-  async close(): Promise<void> {
-    this.closed = true;
-  }
 }
+
+export { StubRuntime as ScriptedRuntime };

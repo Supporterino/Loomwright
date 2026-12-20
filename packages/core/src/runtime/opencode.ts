@@ -1,15 +1,18 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allModels, type FactoryConfig } from "../config/schema.ts";
 import { TransientError } from "../errors.ts";
+import { exec } from "../exec.ts";
 import { agentGitEnv } from "../git/hooks.ts";
 import { appendLog } from "../logs/log.ts";
+import { opencodeRequirement } from "../opencode-features.ts";
 import { sandboxEnabled } from "../policy/sandbox.ts";
 import { sessionContextFile } from "../policy/session-files.ts";
-import { toolBin } from "../tools.ts";
+import { checkTool, toolBin } from "../tools.ts";
 import {
   credentialProviders,
   readStoredCredentials,
@@ -17,13 +20,20 @@ import {
   syncCredentials,
 } from "./auth.ts";
 import { PROVIDER_ENV, scrubList } from "./credentials.ts";
-import type {
-  AgentRuntime,
-  AgentSession,
-  SessionActivity,
-  SessionSpec,
-  Turn,
-  Usage,
+import {
+  type AgentRuntime,
+  type AgentSession,
+  type Ask,
+  type Availability,
+  type Capabilities,
+  type CredentialListing,
+  classifyFailure,
+  type FailureKind,
+  type ModelListing,
+  type SessionActivity,
+  type SessionSpec,
+  type Turn,
+  type Usage,
 } from "./types.ts";
 
 /**
@@ -279,9 +289,19 @@ export interface OpencodeRuntimeOptions {
   readonly fetch?: typeof fetch;
   /** Base environment the curated server env is taken from (default: process.env). */
   readonly baseEnv?: NodeJS.ProcessEnv;
+  /** Clarification prompt; `undefined` when the caller cannot answer questions. */
+  readonly ask?: Ask;
 }
 
 export class OpencodeRuntime implements AgentRuntime {
+  readonly kind = "opencode";
+  readonly capabilities: Capabilities = {
+    mcp: true,
+    skills: true,
+    webSearch: true,
+    variants: true,
+    structuredHandoff: false,
+  };
   readonly #opts: OpencodeRuntimeOptions;
   #proc?: ChildProcess;
   #base = "";
@@ -377,6 +397,98 @@ export class OpencodeRuntime implements AgentRuntime {
   /** The server's pid while it runs (tests use it to simulate a crash). */
   get serverPid(): number | undefined {
     return this.#alive() ? this.#proc?.pid : undefined;
+  }
+
+  /** Checks the installed opencode version and feature floor without starting the server. */
+  async checkAvailability(): Promise<Availability> {
+    const status = await checkTool(
+      "opencode",
+      this.#opts.root,
+      opencodeRequirement(this.#opts.config),
+    );
+    if (status.ok) return { ok: true, version: status.version };
+    return {
+      ok: false,
+      problem: status.problem,
+      fix: status.fix,
+      ...(status.version === undefined ? {} : { version: status.version }),
+    };
+  }
+
+  async listCredentials(): Promise<CredentialListing> {
+    const exported = await readStoredCredentials(
+      this.#opts.root,
+      this.#opts.baseEnv ?? process.env,
+    );
+    if (exported === undefined) {
+      return {
+        ok: false,
+        problem: "could not read opencode's stored credentials; environment variables still work",
+      };
+    }
+    const scoped = scopeCredentials(exported, credentialProviders(this.#opts.config));
+    return {
+      ok: true,
+      credentials: scoped.map((entry) => ({
+        provider: entry.integrationID,
+        label: entry.label,
+        active: entry.active,
+      })),
+    };
+  }
+
+  /** Lists models through a throwaway database; stored credentials never leave the probe. */
+  async listModels(): Promise<ModelListing> {
+    const exported = await readStoredCredentials(
+      this.#opts.root,
+      this.#opts.baseEnv ?? process.env,
+    );
+    const stored =
+      exported === undefined
+        ? []
+        : scopeCredentials(exported, credentialProviders(this.#opts.config));
+    const tmp = mkdtempSync(join(tmpdir(), "loomwright-doctor-"));
+    let warning: string | undefined;
+    try {
+      const env = {
+        ...serverEnv(this.#opts.root, this.#opts.config, "doctor", this.#opts.baseEnv),
+        OPENCODE_DB: join(tmp, "opencode.db"),
+      };
+      if (stored.length > 0) {
+        const imported = await exec([toolBin("opencode"), "auth", "import", "--standalone"], {
+          cwd: this.#opts.root,
+          env,
+          replaceEnv: true,
+          input: JSON.stringify(stored),
+          timeoutMs: 60_000,
+        });
+        if (imported.code !== 0)
+          warning = `could not import stored credentials into the check database: ${(imported.stderr || imported.stdout).trim().split("\n")[0] ?? ""}`;
+      }
+      const res = await exec([toolBin("opencode"), "models", "--standalone"], {
+        cwd: this.#opts.root,
+        env,
+        replaceEnv: true,
+        timeoutMs: 60_000,
+      });
+      if (res.code !== 0) {
+        return {
+          ok: false,
+          problem: `could not list opencode's models: ${(res.stderr || res.stdout).trim().split("\n")[0] ?? ""}`,
+        };
+      }
+      const models = res.stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      return { ok: true, models, ...(warning === undefined ? {} : { warning }) };
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  async ask(question: string, initial?: string, signal?: AbortSignal): Promise<string | undefined> {
+    return this.#opts.ask?.(question, initial, signal);
   }
 
   /** Starts the server, or starts a new one if the previous one died (audit P5). */
@@ -635,11 +747,12 @@ export class OpencodeRuntime implements AgentRuntime {
 
   async open(spec: SessionSpec): Promise<AgentSession> {
     await this.start();
-    await this.#awaitAgent(spec.context.directory, spec.agent);
+    const directory = spec.workingDir ?? spec.context.directory;
+    await this.#awaitAgent(directory, spec.agent);
     const created = await this.#api<{ id: string }>("POST", "/api/session", {
       agent: spec.agent,
       model: splitModel(spec.model),
-      location: { directory: spec.context.directory },
+      location: { directory },
       title: spec.title,
     });
     const id = created.data?.id;
@@ -653,9 +766,20 @@ export class OpencodeRuntime implements AgentRuntime {
     const file = sessionContextFile(this.#opts.root, id);
     mkdirSync(join(this.#opts.root, ".factory", "sessions"), { recursive: true });
     writeFileSync(file, JSON.stringify({ sessionId: id, ...spec.context }, null, 2));
+    const timeoutMs = spec.timeoutMs ?? this.#opts.turnTimeoutMs ?? 60 * 60_000;
+    let active: AbortController | undefined;
     return {
       id,
-      prompt: (text, signal) => this.#prompt(id, text, signal),
+      prompt: (text, signal) => {
+        const cancel = new AbortController();
+        active = cancel;
+        return this.#prompt(id, text, signal, cancel.signal, timeoutMs).finally(() => {
+          if (active === cancel) active = undefined;
+        });
+      },
+      cancel: () => {
+        active?.abort();
+      },
     };
   }
 
@@ -717,15 +841,25 @@ export class OpencodeRuntime implements AgentRuntime {
     }
   }
 
-  async #prompt(id: string, text: string, signal?: AbortSignal): Promise<Turn> {
+  async #prompt(
+    id: string,
+    text: string,
+    signal?: AbortSignal,
+    cancelSignal?: AbortSignal,
+    timeoutMs = 60 * 60_000,
+  ): Promise<Turn> {
     const before = usageOf(await this.#session(id));
     const marker = (await this.#recent(id))[0]?.id;
     const sent = await this.#api("POST", `/api/session/${id}/prompt`, { text });
     if (sent.status >= 400)
       throw new Error(`opencode prompt failed (${sent.status}): ${JSON.stringify(sent.data)}`);
 
-    const timeout = AbortSignal.timeout(this.#opts.turnTimeoutMs ?? 60 * 60_000);
-    const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const stop = AbortSignal.any([
+      timeout,
+      ...(signal === undefined ? [] : [signal]),
+      ...(cancelSignal === undefined ? [] : [cancelSignal]),
+    ]);
     let interrupted = false;
     let messages: ServerMessage[];
     try {
@@ -770,25 +904,38 @@ export class OpencodeRuntime implements AgentRuntime {
           ? "failed"
           : "succeeded";
     const error = last?.error?.message ?? (timeout.aborted ? "turn timed out" : undefined);
+    const failureKind: FailureKind | undefined = timeout.aborted
+      ? "timeout"
+      : outcome === "succeeded"
+        ? undefined
+        : interrupted || outcome === "interrupted"
+          ? "interrupted"
+          : classifyFailure(error, outcome);
     return {
       text: textOut,
       outcome,
       usage: minus(usageOf(after), before),
       ...(error ? { error } : {}),
+      ...(failureKind === undefined ? {} : { failureKind }),
     };
   }
 
-  async close(): Promise<void> {
+  /** Stops the private server; `close()` is kept as an alias. */
+  async stop(): Promise<void> {
     this.#events.abort();
     this.#activity.clear();
     this.#toolNames.clear();
     const proc = this.#proc;
-    if (!proc || proc.exitCode !== null) return;
+    if (!proc || !this.#alive()) return;
     proc.kill("SIGTERM");
     await Promise.race([
       new Promise((r) => proc.once("exit", r)),
       new Promise((r) => setTimeout(r, 5000)),
     ]);
     if (proc.exitCode === null) proc.kill("SIGKILL");
+  }
+
+  async close(): Promise<void> {
+    await this.stop();
   }
 }

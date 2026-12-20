@@ -460,11 +460,19 @@ describe("Factory commands", () => {
     const scripted = new ScriptedRuntime(script());
     let opens = 0;
     const counted: AgentRuntime = {
+      kind: scripted.kind,
+      capabilities: scripted.capabilities,
+      start: () => scripted.start(),
+      stop: () => scripted.stop(),
+      close: () => scripted.close(),
+      checkAvailability: () => scripted.checkAvailability(),
       open: (spec) => {
         opens += 1;
         return scripted.open(spec);
       },
-      close: () => scripted.close(),
+      listModels: () => scripted.listModels(),
+      listCredentials: () => scripted.listCredentials(),
+      ask: (question, initial, signal) => scripted.ask(question, initial, signal),
     };
     const factory = await open(fx.root, { runtime: () => counted });
     await factory.status();

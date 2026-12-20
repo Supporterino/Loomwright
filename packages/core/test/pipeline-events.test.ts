@@ -892,9 +892,33 @@ describe("heartbeats in the event stream", () => {
     });
     let pipeline: Pipeline | undefined;
     const runtime: AgentRuntime = {
+      kind: "stub",
+      capabilities: {
+        mcp: true,
+        skills: true,
+        webSearch: true,
+        variants: true,
+        structuredHandoff: false,
+      },
+      async start() {},
+      async stop() {},
+      async close() {},
+      async checkAvailability() {
+        return { ok: true };
+      },
+      async listModels() {
+        return { ok: true, models: [] };
+      },
+      async listCredentials() {
+        return { ok: true, credentials: [] };
+      },
+      async ask() {
+        return undefined;
+      },
       async open(spec) {
         return {
           id: "ses_test",
+          cancel() {},
           prompt: async () => {
             spec.onActivity?.({ kind: "step-started", model: "stub/model" });
             spec.onActivity?.({ kind: "step-done", usage });
@@ -919,7 +943,6 @@ describe("heartbeats in the event stream", () => {
           },
         };
       },
-      async close() {},
     };
     pipeline = new Pipeline(root, config, {
       runtime,

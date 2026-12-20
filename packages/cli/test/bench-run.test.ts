@@ -109,11 +109,20 @@ const failFast: Script = (call) => {
 /** Delegates to `inner`, reporting `orchestratorCost` for the intake turn and 0 elsewhere. */
 function costing(inner: AgentRuntime, orchestratorCost: number): AgentRuntime {
   return {
+    kind: inner.kind,
+    capabilities: inner.capabilities,
+    start: () => inner.start(),
+    stop: () => inner.stop(),
     close: () => inner.close(),
+    checkAvailability: () => inner.checkAvailability(),
+    listModels: () => inner.listModels(),
+    listCredentials: () => inner.listCredentials(),
+    ask: (question, initial, signal) => inner.ask(question, initial, signal),
     async open(spec) {
       const session = await inner.open(spec);
       return {
         id: session.id,
+        cancel: () => session.cancel(),
         async prompt(text, signal) {
           const turn = await session.prompt(text, signal);
           const cost = spec.agent === "orchestrator" ? orchestratorCost : 0;

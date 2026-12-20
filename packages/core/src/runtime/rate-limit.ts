@@ -60,6 +60,7 @@ export function limited(
 ): AgentSession {
   return {
     id: session.id,
+    cancel: () => session.cancel(),
     async prompt(text, signal) {
       let message = text;
       let total: Turn | undefined;
