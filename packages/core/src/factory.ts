@@ -23,6 +23,7 @@ import { interruptMessage, Pipeline } from "./pipeline/context.ts";
 import { design, intake } from "./pipeline/design.ts";
 import { drive } from "./pipeline/drive.ts";
 import type { Verbosity } from "./pipeline/progress.ts";
+import { assertRuntimeCapabilities } from "./runtime/capabilities.ts";
 import { createRuntime } from "./runtime/registry.ts";
 import type { AgentRuntime } from "./runtime/types.ts";
 import { retryTask } from "./scheduler/scheduler.ts";
@@ -194,6 +195,16 @@ async function withPipeline<T>(
         turnTimeoutMs: c.runtime.turnTimeoutMinutes * 60_000,
       }));
   const runtime = makeRuntime(root, config, changeId);
+  try {
+    assertRuntimeCapabilities(runtime, config);
+  } catch (err: unknown) {
+    try {
+      await runtime.close();
+    } catch {
+      // Keep the capability refusal; a close failure must not hide why the run did not start.
+    }
+    throw err;
+  }
   const ownSignal = options.signal === undefined;
   const controller = new AbortController();
   const signal = options.signal ?? controller.signal;

@@ -16,6 +16,7 @@ import { LOCK_FILE } from "@loomwright/core/lock/lock";
 import { pruneLogs } from "@loomwright/core/logs/log";
 import { interruptMessage, Pipeline } from "@loomwright/core/pipeline/context";
 import type { Verbosity } from "@loomwright/core/pipeline/progress";
+import { assertRuntimeCapabilities } from "@loomwright/core/runtime/capabilities";
 import { createRuntime } from "@loomwright/core/runtime/registry";
 import { readActive, releaseDriver } from "@loomwright/core/state/active";
 import { readOrCorrupt } from "@loomwright/core/state/files";
@@ -57,6 +58,16 @@ export async function withPipeline<T>(
         turnTimeoutMs: c.runtime.turnTimeoutMinutes * 60_000,
       }));
   const runtime = factory(root, config, changeId);
+  try {
+    assertRuntimeCapabilities(runtime, config);
+  } catch (err: unknown) {
+    try {
+      await runtime.close();
+    } catch {
+      // Keep the capability refusal; a close failure must not hide why the run did not start.
+    }
+    throw err;
+  }
   const controller = new AbortController();
   const p = new Pipeline(root, config, {
     runtime,
