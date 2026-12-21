@@ -1313,7 +1313,7 @@ describe("docs site", () => {
     expect(tui).toContain("`R` only appears after the factory records an approval.");
     expect(tui).toContain("the dialog says the factory drafts the change under");
     expect(tui).toContain(
-      "The CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` when the wait is",
+      "When Ctrl-C or SIGTERM interrupts a wait tied to a change, the CLI prints",
     );
     const bench = read("docs/bench/README.md");
     expect(bench).toContain("`compare` marks the row `REGRESSION`");

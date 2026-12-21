@@ -258,8 +258,8 @@ The heartbeat shows `waiting for your answer` with the pending question line. Th
 `workflow.clarifyTimeoutMinutes` key bounds how long the wait continues before it records the
 question unanswered.
 
-The CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` when the wait is
-interrupted.
+When Ctrl-C or SIGTERM interrupts a wait tied to a change, the CLI prints
+`answer in loomwright tui (Q), then loomwright resume <id>`.
 
 The UI is honest about what that means. While a live driver owns the run, an answer waits for the
 driver's next safe point. After recording, the record reads exactly
