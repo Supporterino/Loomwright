@@ -72,6 +72,209 @@ function filesUnder(dir: string): string[] {
   });
 }
 
+function isIdentifierChar(char: string): boolean {
+  return /[A-Za-z0-9_$]/.test(char);
+}
+
+function skipIdentifier(source: string, start: number): number {
+  let index = start;
+  while (isIdentifierChar(source.charAt(index))) index += 1;
+  return index;
+}
+
+function skipQuoted(source: string, start: number, quote: string): number {
+  let index = start + 1;
+  while (index < source.length) {
+    const char = source.charAt(index);
+    if (char === "\\") index += 2;
+    else if (char === quote) return index + 1;
+    else index += 1;
+  }
+  return index;
+}
+
+function skipLineComment(source: string, start: number): number {
+  const end = source.indexOf("\n", start + 2);
+  return end === -1 ? source.length : end;
+}
+
+function skipBlockComment(source: string, start: number): number {
+  const end = source.indexOf("*/", start + 2);
+  return end === -1 ? source.length : end + 2;
+}
+
+function skipRegex(source: string, start: number): number {
+  let index = start + 1;
+  let inClass = false;
+  while (index < source.length) {
+    const char = source.charAt(index);
+    if (char === "\\") {
+      index += 2;
+    } else if (char === "[") {
+      inClass = true;
+      index += 1;
+    } else if (char === "]") {
+      inClass = false;
+      index += 1;
+    } else if (char === "/" && !inClass) {
+      index += 1;
+      while (/[a-z]/i.test(source.charAt(index))) index += 1;
+      return index;
+    } else {
+      index += 1;
+    }
+  }
+  return index;
+}
+
+function canStartRegex(previous: string): boolean {
+  return previous === "" || "([{,;:=!&|?+-*%<>".includes(previous);
+}
+
+function skipTemplate(source: string, start: number): number {
+  let index = start + 1;
+  while (index < source.length) {
+    const char = source.charAt(index);
+    if (char === "\\") {
+      index += 2;
+    } else if (char === "`") {
+      return index + 1;
+    } else if (char === "$" && source.charAt(index + 1) === "{") {
+      index = balancedEnd(source, index + 1);
+    } else {
+      index += 1;
+    }
+  }
+  return index;
+}
+
+/** Returns the index just past the balanced bracket that opens at start. */
+function balancedEnd(source: string, start: number): number {
+  const opener = source.charAt(start);
+  const closer = opener === "(" ? ")" : opener === "{" ? "}" : "]";
+  let depth = 0;
+  let previous = "";
+  let index = start;
+  while (index < source.length) {
+    const char = source.charAt(index);
+    if (char === "'" || char === '"') {
+      index = skipQuoted(source, index, char);
+      previous = "literal";
+      continue;
+    }
+    if (char === "`") {
+      index = skipTemplate(source, index);
+      previous = "literal";
+      continue;
+    }
+    if (char === "/") {
+      const next = source.charAt(index + 1);
+      if (next === "/") {
+        index = skipLineComment(source, index);
+        continue;
+      }
+      if (next === "*") {
+        index = skipBlockComment(source, index);
+        continue;
+      }
+      if (canStartRegex(previous)) {
+        index = skipRegex(source, index);
+        previous = "literal";
+        continue;
+      }
+    }
+    if (char === opener) depth += 1;
+    else if (char === closer) {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
+    if (!/\s/.test(char)) previous = char;
+    index += 1;
+  }
+  throw new Error(`unbalanced ${opener}`);
+}
+
+function skipTrivia(source: string, start: number): number {
+  let index = start;
+  while (index < source.length) {
+    const char = source.charAt(index);
+    if (/\s/.test(char)) {
+      index += 1;
+    } else if (char === "/" && source.charAt(index + 1) === "/") {
+      index = skipLineComment(source, index);
+    } else if (char === "/" && source.charAt(index + 1) === "*") {
+      index = skipBlockComment(source, index);
+    } else {
+      return index;
+    }
+  }
+  return index;
+}
+
+/** Extracts each balanced `expect(...)` assertion expression, including its call chain. */
+function expectExpressions(source: string): string[] {
+  const expressions: string[] = [];
+  let previous = "";
+  let index = 0;
+  while (index < source.length) {
+    const char = source.charAt(index);
+    if (char === "'" || char === '"') {
+      index = skipQuoted(source, index, char);
+      previous = "literal";
+      continue;
+    }
+    if (char === "`") {
+      index = skipTemplate(source, index);
+      previous = "literal";
+      continue;
+    }
+    if (char === "/") {
+      const next = source.charAt(index + 1);
+      if (next === "/") {
+        index = skipLineComment(source, index);
+        continue;
+      }
+      if (next === "*") {
+        index = skipBlockComment(source, index);
+        continue;
+      }
+      if (canStartRegex(previous)) {
+        index = skipRegex(source, index);
+        previous = "literal";
+        continue;
+      }
+    }
+    if (
+      source.startsWith("expect(", index) &&
+      !isIdentifierChar(source.charAt(index - 1)) &&
+      source.charAt(index - 1) !== "."
+    ) {
+      let end = balancedEnd(source, index + "expect".length);
+      while (true) {
+        let next = skipTrivia(source, end);
+        if (source.charAt(next) === ".") {
+          next += 1;
+        } else if (source.charAt(next) === "?" && source.charAt(next + 1) === ".") {
+          next += 2;
+        } else {
+          break;
+        }
+        const nameStart = next;
+        next = skipIdentifier(source, next);
+        if (next === nameStart) break;
+        end = source.charAt(next) === "(" ? balancedEnd(source, next) : next;
+      }
+      expressions.push(source.slice(index, end));
+      index = end;
+      previous = ")";
+      continue;
+    }
+    if (!/\s/.test(char)) previous = char;
+    index += 1;
+  }
+  return expressions;
+}
+
 // Only snapshots written before the rename are historical; later releases may use the new name.
 function isHistoricalSnapshot(file: string): boolean {
   const version = /^test\/fixtures\/install-(.+)\.json$/.exec(file)?.[1];
@@ -1384,14 +1587,35 @@ describe("docs site", () => {
 
     const before = git("show", `${base}:test/docs.test.ts`);
     const after = git("show", `${tip}:test/docs.test.ts`);
+    for (const expression of expectExpressions(before)) {
+      expect(after, expression).toContain(expression);
+    }
     for (const line of before.split("\n")) {
-      if (line.includes("expect(") || line.startsWith('  test("')) {
+      if (line.startsWith('  test("')) {
         expect(after, line).toContain(line);
       }
     }
     expect(git("show", `${tip}:test/rename-cleanup-docs.test.ts`)).toBe(
       git("show", `${base}:test/rename-cleanup-docs.test.ts`),
     );
+  });
+
+  // scenario: only the six reference pages and the docs test change
+  test("only the six reference pages and the docs test change: multi-line assertions are extracted", () => {
+    const source = [
+      "expect(cli).toContain(",
+      '  "a multi-line argument",',
+      ");",
+      "expect(section).not.toMatch(/`src\\//);",
+      'test("not an expect", () => {',
+      "  expect(nested()).toBe(`value`);",
+      "});",
+    ].join("\n");
+    expect(expectExpressions(source)).toEqual([
+      'expect(cli).toContain(\n  "a multi-line argument",\n)',
+      "expect(section).not.toMatch(/`src\\//)",
+      "expect(nested()).toBe(`value`)",
+    ]);
   });
 });
 
