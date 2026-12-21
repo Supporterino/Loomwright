@@ -253,7 +253,7 @@ On failure, the command reports the error, removes the file and leaves the run u
 
 An `answer` uses the inbox only while a live driver owns the run: the active lock names that run and `driverAlive` is true. With no live driver, the writing process writes the answer directly, so it is persisted immediately instead of leaving a file for a later reader.
 
-The process takes the run's state lock and re-checks liveness there. It marks the matching clarification answered (or appends the unrecorded-question fallback at step `answer`), appends exactly one `question.answered`, and rewrites both `.factory/clarifications/<id>.md` and the change's `questions.md` (the draft's copy when the run has a `draft`).
+The process takes the run's state lock and re-checks liveness there. It marks the matching clarification answered, or it appends the unrecorded-question fallback at step `answer`. It appends exactly one `question.answered`. It rewrites both `.factory/clarifications/<id>.md` and the change's `questions.md`. When the run has a `draft`, it rewrites the draft's copy.
 
 It leaves no `answer` file behind and removes a stale file for the same question, so a later driver cannot apply an outdated answer.
 
@@ -271,7 +271,11 @@ If a wait tied to a change is interrupted, the CLI prints `answer in loomwright 
 
 `pause` stays an inbox request consumed at a safe point.
 
-The driver consumes the inbox at a safe point: at the top of each pipeline step, before the next phase work starts, and again after a phase step, before the driver stops or hands over to the next step. The second drain lets a reword queued while `implementing` ran apply before that step's pause, so the run does not stop with a reword still waiting.
+The driver consumes the inbox at a safe point:
+- at the top of each pipeline step, before the next phase work starts;
+- again after a phase step, before the driver stops or hands over to the next step.
+
+The second drain applies a reword that was queued while `implementing` ran, before that step's pause. The run then does not stop with a reword still waiting.
 
 A writer creates a temp file and renames it into place, so a reader never sees a partial file. A reader only applies complete `*.json` files.
 

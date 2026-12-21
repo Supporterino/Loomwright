@@ -1,6 +1,6 @@
 # Bench
 
-The bench runs ten fixed changes (the golden tasks) through the whole factory in throwaway workspaces. It records what came out: whether the change finished, whether a hidden acceptance script passed, how many tokens and dollars it cost, and how many retries and fix rounds it needed. Run the bench before and after a change to prompts, models or the pipeline, then compare the two results.
+The bench runs ten fixed changes (the golden tasks) through the whole factory in throwaway workspaces. It records whether the change finished and whether a hidden acceptance script passed. It records the tokens and dollars the run cost. It records the retries and fix rounds the run needed. Run the bench before and after a change to prompts, models or the pipeline, then compare the two results.
 
 | What                                                            | Where                                                 |
 | --------------------------------------------------------------- | ----------------------------------------------------- |
