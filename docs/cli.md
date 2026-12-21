@@ -1,6 +1,8 @@
 # CLI reference
 
-`loomwright [-C <dir>] <command> [options]`. `-h/--help` prints help before the command or as its first token; later `-h` and `--help` are flag values or positional text, and a token after `--` is never help. `-V/--version` prints the version. The npm package is `@loomwright/cli` (`npx @loomwright/cli@<version> <command>`). The old `ai-factory` binary still works as a deprecated alias until 2.0.0; it prints one warning line on stderr (set `LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1` to hide it). See [deprecations](deprecations.md). The unscoped package `ai-factory` on npm is an unrelated project.
+`loomwright [-C <dir>] <command> [options]` is the entry point. `-h/--help` prints help before the command or as its first token. A later `-h` or `--help` is a flag value or positional text. A token after `--` is never help. `-V/--version` prints the version. The npm package is `@loomwright/cli` (`npx @loomwright/cli@<version> <command>`).
+
+The old `ai-factory` binary still works as a deprecated alias until 2.0.0. It prints one warning line on stderr. Set `LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1` to hide it. See [deprecations](deprecations.md). The unscoped package `ai-factory` on npm is an unrelated project.
 
 `init`, `update` and `detect --apply` refuse to rewrite a workspace that a newer version installed, because that would downgrade it. Run the matching version, or pass `--allow-downgrade` to go back on purpose.
 
@@ -17,11 +19,11 @@
 | 6    | Paused        | `run`/`approve`/`resume`: the change paused (report written) or was aborted |
 | 10   | Drift         | `detect --check` found differences                                          |
 
-The source of truth is `packages/core/src/exit-codes.ts`; numbers are never reused.
+The source of truth is `packages/core/src/exit-codes.ts`. Numbers are never reused.
 
 ## Environment variables
 
-Every variable has a deprecated `AI_FACTORY_*` twin that is still read until 2.0.0; the new name wins when both are set and non-empty. See [deprecations](deprecations.md).
+Every variable has a deprecated `AI_FACTORY_*` twin that is still read until 2.0.0. If both names are set and non-empty, the new name wins. See [deprecations](deprecations.md).
 
 | Variable                              | Purpose                                                                                |
 | ------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -40,37 +42,37 @@ Every variable has a deprecated `AI_FACTORY_*` twin that is still read until 2.0
 loomwright init [--plan] [--force] [--allow-downgrade] [--no-commit] [--no-graph] [--json]
 ```
 
-Installs or refreshes the factory. `--plan` prints what would be created, replaced or archived and writes nothing. It runs these steps in order:
-1. Checks git, opencode, openspec and graphify against the pinned ranges. A missing or unsupported tool exits with 4 and prints its install command. opencode's floor is raised when an existing `factory.config.jsonc` enables a feature that needs a newer version: `mcp.roles` needs 2.2.0, and the error names it.
-2. Detects the workspace, existing `opencode.json` instructions and generated contracts, and writes `factory.config.jsonc` if there is none; the config includes `runtime.kind` with default `"opencode"`.
-3. On the first install, archives replaced custom agents, commands and skills under `.factory/legacy/<timestamp>/`; OpenSpec's `opsx-*`/`openspec-*` files stay.
-4. Renders the managed files:
+Installs or refreshes the factory. `--plan` prints what the command would create, replace or archive. It writes nothing. The command runs these steps in order:
+1. Check git, opencode, openspec and graphify against the pinned ranges. If a tool is missing or unsupported, exit with 4 and print its install command. If an existing `factory.config.jsonc` enables a feature that needs a newer version, opencode's floor is raised: `mcp.roles` needs 2.2.0, and the error names it.
+2. Detect the workspace, existing `opencode.json` instructions and generated contracts. If there is no `factory.config.jsonc`, write it with `runtime.kind` set to the default `"opencode"`.
+3. On the first install, archive replaced custom agents, commands and skills under `.factory/legacy/<timestamp>/`. OpenSpec's `opsx-*`/`openspec-*` files stay.
+4. Render the managed files:
    - agents, standards and schemas;
    - the `AGENTS.md` and `.gitignore` blocks and `.graphifyignore`;
    - the OpenSpec `config.yaml`;
    - OpenSpec's opencode commands and skills, which `openspec init --tools opencode` generates in a scratch directory. Your edits to them are kept like edits to any managed file.
-5. Writes `factory.lock.json`.
-6. Installs `pre-push` hooks in the AI repo and every checked-out submodule.
-7. Commits the result.
+5. Write `factory.lock.json`.
+6. Install `pre-push` hooks in the AI repo and every checked-out submodule.
+7. Commit the result.
 
-Running it again on an unchanged workspace changes nothing.
+If you run it again on an unchanged workspace, it changes nothing.
 
 How it treats files that already exist:
-- A file you edited is kept; `loomwright update` merges it.
-- A file you deleted is not recreated.
-- A file the factory never created stops `init` before anything is written. `--force` overwrites it, or you can list it under `unmanaged`. Custom agents, commands and skills in the paths the factory takes over are archived under `.factory/legacy/<timestamp>/` on the first install instead of colliding.
-- An existing `openspec/config.yaml` (a team already using OpenSpec) is kept: the first config lists it under `unmanaged`. Add the factory's workspace context to it by hand if the architect should see it.
+- The factory keeps a file you edited. `loomwright update` merges it.
+- The factory does not recreate a file you deleted.
+- If the factory never created a file, it stops `init` before it writes anything. `--force` overwrites the file, or you list it under `unmanaged`. On the first install, the factory archives custom agents, commands and skills in the paths it takes over under `.factory/legacy/<timestamp>/` instead of colliding with them.
+- The factory keeps an existing `openspec/config.yaml` (a team already using OpenSpec): the first config lists it under `unmanaged`. Add the factory's workspace context to it by hand if the architect should see it.
 
-Tool binaries can be overridden with `LOOMWRIGHT_<TOOL>_BIN`, e.g. `LOOMWRIGHT_OPENSPEC_BIN`. The deprecated `AI_FACTORY_<TOOL>_BIN` still works; the new name wins when both are set.
+To override a tool binary, set `LOOMWRIGHT_<TOOL>_BIN`, e.g. `LOOMWRIGHT_OPENSPEC_BIN`. The deprecated `AI_FACTORY_<TOOL>_BIN` still works. If both variables are set, the new name wins.
 
 ### Moving to another machine
 
-Everything needed to run the factory is in git; the runtime state is not.
-1. Clone the workspace (with submodules: `git clone --recurse-submodules`, or `git submodule update --init --recursive` afterwards) and install the tools `git`, `opencode`, `openspec` and `graphify` plus the repos' own toolchains.
+Git contains everything needed to run the factory. It does not contain the runtime state.
+1. Clone the workspace (with submodules: `git clone --recurse-submodules`, or `git submodule update --init --recursive` afterwards). Install the tools `git`, `opencode`, `openspec` and `graphify` plus the repos' own toolchains.
 2. Run `loomwright init`. On an unchanged workspace it writes nothing and makes no commit, but it re-installs the `pre-push` hooks (they live in `.git/hooks`, which a clone does not carry) and rebuilds `graphify-out/` (gitignored).
 3. Run `loomwright doctor` to check the tools, lock version, hooks and gates.
 
-What does not travel: worktrees, run state, session context, opencode's database, caches, logs, backups and legacy archives under `.factory/`. Finish an in-flight change (`land`) or `abort` it before switching machines; there is no mid-change handoff. With `"artifacts": { "mode": "git" }`, each finished change's report, approval and usage ledger are committed under `factory-records/` and do arrive with the clone.
+The following does not travel: worktrees, run state, session context, opencode's database, caches, logs, backups and legacy archives under `.factory/`. Before you switch machines, finish an in-flight change with `land` or `abort` it; there is no mid-change handoff. With `"artifacts": { "mode": "git" }`, each finished change's report, approval and usage ledger are committed under `factory-records/` and do arrive with the clone.
 
 ## adopt
 
@@ -78,19 +80,19 @@ What does not travel: worktrees, run state, session context, opencode's database
 loomwright adopt [<change-id>... | --all] [--dry-run] [--json] [--normalize] [--preserve-progress]
 ```
 
-Takes over OpenSpec changes that existed before the factory. `init` leaves `openspec/changes/` alone, so a team that was already using OpenSpec keeps its pending changes. Without ids or `--all`, `adopt` lists them.
+Takes over OpenSpec changes that existed before the factory. `init` leaves `openspec/changes/` alone, so a team that already uses OpenSpec keeps its pending changes. If you pass no ids and no `--all`, `adopt` lists the changes.
 
-Adoption is deliberately conservative:
+Adoption is conservative by design:
 - It reads the change, runs the same validation as `approve` (OpenSpec strict, `proposal.md`, `tasks.md` DAG) and writes `.factory/runs/<id>.json`.
 - It writes no git state and starts no model. The run gets `origin: "openspec"`; `approve` creates the `change/<id>` branch lazily.
 - A valid change becomes `awaiting-approval`. An invalid or incomplete one becomes `paused` with the issues, so `status` shows it and `resume` can repair it.
-- A change whose tasks are all checked is not adopted; archive it with `openspec archive <id>`.
-- A partially implemented change is refused unless `--preserve-progress` is passed. That flag trusts the checked tasks and, at approval, creates them as `merged`; commit that work on the base branch first.
-- Custom OpenSpec schemas are refused: the factory supports the built-in `spec-driven` schema.
+- If all tasks of a change are checked, the command does not adopt it; archive it with `openspec archive <id>`.
+- If a change is partially implemented, the command refuses it unless you pass `--preserve-progress`. That flag trusts the checked tasks and, at approval, creates them as `merged`; commit that work on the base branch first.
+- The factory refuses custom OpenSpec schemas; it supports the built-in `spec-driven` schema.
 
-`--normalize` runs one architect session on a change that does not validate. The prompt tells it to preserve the existing intent, requirement text, task ids and checked state, and only add or repair the factory's indented `repo`, `deps` and `touches` metadata (and missing proposal sections). It requires a clean AI repo, the change files committed, the base branch and no active change, plus model credentials; it spends tokens.
+`--normalize` runs one architect session on a change that does not validate. The prompt tells the architect to preserve the existing intent, requirement text, task ids and checked state. It adds or repairs only the factory's indented `repo`, `deps` and `touches` metadata (and missing proposal sections). The flag requires a clean AI repo, committed change files, the base branch, no active change and model credentials. It spends tokens.
 
-`--dry-run` computes the same validation and reports the phase it would register, but writes no run state. `--json` prints the results; with `--normalize`, progress goes to stderr so stdout stays parseable.
+`--dry-run` computes the same validation and reports the phase it would register. It writes no run state. `--json` prints the results. With `--normalize`, progress goes to stderr so stdout stays parseable.
 
 Exit codes: 0 adopted/skipped, 4 refused (partial progress without the flag, custom schema, unknown id), 6 registered but paused.
 
@@ -100,19 +102,19 @@ Exit codes: 0 adopted/skipped, 4 refused (partial progress without the flag, cus
 loomwright update [--dry-run] [--tools] [--restore] [--force] [--allow-downgrade] [--json]
 ```
 
-Upgrades an installed workspace to the factory version you run, as one local commit `chore(factory): update to vX.Y.Z`. It prints the plan first, and `--dry-run` stops there.
-- Migrates `factory.config.jsonc` through each pending `schemaVersion` step, keeping comments.
-- Re-renders managed files:
-  - files you did not edit are replaced;
-  - files you edited are merged three-way with the previous template as the base;
-  - files you deleted stay deleted (`--restore` recreates them);
-  - paths in `unmanaged` are skipped;
-  - a modified or deleted vendored Ponytail file stops the update; `--restore` puts the vendored copy back.
-- Reinstalls the git hooks and warns when detection differs from the config.
-- `--tools` regenerates OpenSpec's opencode commands and skills, merges them like other managed files, and rebuilds the graph when its format changed or it was built by another Graphify release than the installed one (a plain `update` only warns). The tool version ranges in the lock always follow the factory version: they are its requirements, not a choice. The opencode floor is the higher of the base floor and the enabled features' floors (`mcp.roles` → 2.2.0). An installed opencode below it prints a warning naming the feature; `update` continues and writes the new floor.
+Upgrades an installed workspace to the factory version you run. It makes one local commit, `chore(factory): update to vX.Y.Z`. It prints the plan first; `--dry-run` stops there.
+- It migrates `factory.config.jsonc` through each pending `schemaVersion` step and keeps comments.
+- It re-renders managed files:
+  - It replaces files you did not edit.
+  - It merges files you edited three-way with the previous template as the base.
+  - A file you deleted stays deleted; `--restore` recreates it.
+  - It skips paths in `unmanaged`.
+  - A modified or deleted vendored Ponytail file stops the update; `--restore` puts the vendored copy back.
+- It reinstalls the git hooks and warns when detection differs from the config.
+- `--tools` regenerates OpenSpec's opencode commands and skills, merges them like other managed files, and rebuilds the graph when its format changed or it was built by another Graphify release than the installed one. A plain `update` only warns. The tool version ranges in the lock always follow the factory version: they are its requirements, not a choice. The opencode floor is the higher of the base floor and the enabled features' floors (`mcp.roles` → 2.2.0). If the installed opencode is below that floor, the command prints a warning naming the feature; `update` continues and writes the new floor.
 - `--dry-run --json` lists the planned paths and actions, not the rendered contents.
 
-It needs a clean AI repo. It refuses while a change is active, queued or paused with tasks; `--force` updates anyway, and those changes keep the agent and gate definitions they were approved with. It never commits onto a `change/<id>` branch, even with `--force`: switch the AI repo to your base branch first (`git switch main`); `resume` switches back, and the change keeps its definitions. Every file it may touch is backed up to `.factory/backups/<timestamp>/` first. A merge conflict leaves markers, commits nothing and exits 4: resolve and commit, or run `rollback`. Submodules (apart from hooks), `openspec/specs` and `openspec/changes` are never touched. See [CHANGELOG.md](../CHANGELOG.md) for what each version changes, and [fleet-update.sh](fleet-update.sh) for updating many workspaces.
+It needs a clean AI repo. If a change is active, queued or paused with tasks, `update` refuses. `--force` updates anyway, and those changes keep the agent and gate definitions they were approved with. `update` never commits onto a `change/<id>` branch, even with `--force`. Switch the AI repo to your base branch first (`git switch main`); `resume` switches back, and the change keeps its definitions. The command backs up every file it may touch to `.factory/backups/<timestamp>/` first. If a merge conflict occurs, it leaves markers, commits nothing and exits 4: resolve and commit, or run `rollback`. It never touches submodules (apart from hooks), `openspec/specs` and `openspec/changes`. See [CHANGELOG.md](../CHANGELOG.md) for what each version changes, and [fleet-update.sh](fleet-update.sh) for updating many workspaces.
 
 ## rollback
 
@@ -120,7 +122,7 @@ It needs a clean AI repo. It refuses while a change is active, queued or paused 
 loomwright rollback
 ```
 
-Restores the files of the latest update from its backup, including the previous lock and config, and commits `chore(factory): roll back update to vX.Y.Z`. It also undoes an update that stopped on conflicts.
+Restores the files of the latest update from its backup, including the previous lock and config. It commits `chore(factory): roll back update to vX.Y.Z`. It also undoes an update that stopped on conflicts.
 
 ## doctor
 
@@ -128,26 +130,26 @@ Restores the files of the latest update from its backup, including the previous 
 loomwright doctor [--json]
 ```
 
-A read-only health check. It looks at:
-- **Tools:** the installed git, opencode, OpenSpec and Graphify against the lock's ranges and against what this factory version supports, including the opencode floors its configured features need. An enabled feature whose floor the installed opencode misses is a failure; a lock whose opencode floor is behind the config is a warning that points at `loomwright update`. The factory version that wrote the lock is checked too. The active runtime adapter is selected by `runtime.kind` in `factory.config.jsonc` (default `"opencode"`); the credential and model checks below go through that adapter.
-- **Install:** the config, the managed files (out of date, edited by you, deleted by you) and the Ponytail content hash.
+Runs a read-only health check. It checks:
+- **Tools:** compares the installed git, opencode, OpenSpec and Graphify against the lock's ranges and against what this factory version supports, including the opencode floors its configured features need. An enabled feature whose floor the installed opencode misses is a failure; a lock whose opencode floor is behind the config is a warning that points at `loomwright update`. The check also tests the factory version that wrote the lock. The active runtime adapter is selected by `runtime.kind` in `factory.config.jsonc` (default `"opencode"`), and the credential and model checks below go through that adapter.
+- **Install:** checks the config, the managed files (out of date, edited by you, deleted by you) and the Ponytail content hash.
 - **Repos:**
-  - submodule state; for uninitialised ones it offers `git submodule update --init` when run in a terminal;
-  - clean working trees;
-  - the `pre-push` hook in the AI repo and every submodule.
-- **Gates:** the resolved command for every repo and gate type, printed as a table. It flags a missing gate and an executable that is not on `PATH` or in the repo's tool directories (`node_modules/.bin`, `.venv/bin`). For script gates (`npm run lint`), only the runner is checked. It skips the write-mode script warning when the repository/gate pair has a `gates.overrides.<repo>.<type>` entry, because an override replaces the script lookup.
-- **Caches:** the sizes of the dependency caches, worktrees, logs and backups under `.factory/`.
-- **Credentials:** the stored credentials of the configured providers (from `opencode auth login`) are reported without their values. They are imported into the throwaway database used by the model check, exactly as the runtime imports them into its private server.
-- **Models:** every configured model must be listed by `opencode models` when it runs with the same curated environment as the pipeline's server. A model whose provider credentials are neither stored nor exported fails here.
-- **Gates** also warn when a TypeScript repo's `tsconfig.json` does not turn on `strict` (the types gate checks what the project's config enforces).
-- **Tool scan:** the executable check skips shell reserved words and special builtins (`continue`, `case`, `eval`, `.` and the like), so a gate such as `for f in x; do …; continue; done` is not reported as a missing tool.
-- **Commit signing:** when `commit.gpgsign` is on and `commits.sign` is `inherit`, `doctor` makes one signed test commit in a temporary repository that copies the signing settings (`gpg.format`, `gpg.program`, `gpg.ssh.program`, `user.signingkey`). A signer that hangs or fails is a failing `commit signing` check with a fix: unlock the signer, or set `"commits": { "sign": false }`. The check is skipped when `commits.sign` is `false` or signing is off. The wait is 15 seconds (`LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS` shortens it in tests; the old `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS` is still read).
-- **Prisma TypedSQL:** a warning when an extra gate or a generated contract runs `prisma generate` without `--sql` in a repo whose schema enables `typedSql` and whose outputs cover the generated `sql/` directory. A plain generate deletes that output, so the gate would always report drift.
-- **Graph:** missing, wrong format, built by another Graphify release than the installed one, or built at another commit than `HEAD`.
-- **Changes:** an active-change lock that nothing is driving; a corrupt run file, `active.lock` or `queue.json`.
-- **Environment:** proxy variables (seen applied to local provider traffic), and that Graphify runs without auto-refresh or an LLM backend.
+  - checks submodule state. For uninitialised submodules, it offers `git submodule update --init` when you run it in a terminal;
+  - checks for clean working trees;
+  - checks the `pre-push` hook in the AI repo and every submodule.
+- **Gates:** prints the resolved command for every repo and gate type as a table. It flags a missing gate and an executable that is not on `PATH` or in the repo's tool directories (`node_modules/.bin`, `.venv/bin`). For script gates (`npm run lint`), it checks only the runner. It skips the write-mode script warning when the repository/gate pair has a `gates.overrides.<repo>.<type>` entry, because an override replaces the script lookup.
+- **Caches:** reports the sizes of the dependency caches, worktrees, logs and backups under `.factory/`.
+- **Credentials:** reports the stored credentials of the configured providers (from `opencode auth login`) without their values. It imports them into the throwaway database used by the model check, exactly as the runtime imports them into its private server.
+- **Models:** `opencode models` must list every configured model when it runs with the same curated environment as the pipeline's server. If the provider credentials of a model are neither stored nor exported, the check fails here.
+- **Gates** also warns when a TypeScript repo's `tsconfig.json` does not turn on `strict` (the types gate checks what the project's config enforces).
+- **Tool scan:** the executable check skips shell reserved words and special builtins (`continue`, `case`, `eval`, `.` and the like). A gate such as `for f in x; do …; continue; done` is therefore not reported as a missing tool.
+- **Commit signing:** when `commit.gpgsign` is on and `commits.sign` is `inherit`, `doctor` makes one signed test commit in a temporary repository that copies the signing settings (`gpg.format`, `gpg.program`, `gpg.ssh.program`, `user.signingkey`). A signer that hangs or fails produces a failing `commit signing` check with a fix: unlock the signer, or set `"commits": { "sign": false }`. The check is skipped when `commits.sign` is `false` or signing is off. The wait is 15 seconds (`LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS` shortens it in tests; the old `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS` is still read).
+- **Prisma TypedSQL:** when an extra gate or a generated contract runs `prisma generate` without `--sql` in a repo whose schema enables `typedSql` and whose outputs cover the generated `sql/` directory, the check warns. A plain generate deletes that output, so the gate would always report drift.
+- **Graph:** reports a missing graph, a wrong format, a graph built by another Graphify release than the installed one, or one built at another commit than `HEAD`.
+- **Changes:** reports an active-change lock that nothing is driving, and a corrupt run file, `active.lock` or `queue.json`.
+- **Environment:** checks proxy variables (seen applied to local provider traffic), and that Graphify runs without auto-refresh or an LLM backend.
 
-It exits 4 when any check fails. Warnings exit 0.
+The command exits 4 when any check fails. Warnings exit 0.
 
 ## completion
 
@@ -155,9 +157,9 @@ It exits 4 when any check fails. Warnings exit 0.
 loomwright completion [<bash|zsh|fish>] [--install] [--rc <file>]
 ```
 
-Prints a completion script, or with `--install` adds a marked, idempotent block to the shell's rc file. Completion covers:
+Prints a completion script. With `--install`, it adds a marked, idempotent block to the shell's rc file. Completion covers:
 - every visible command;
-- every optional flag of the selected command (on an empty word too), skipping non-repeatable flags already used and staying silent after `--`;
+- every optional flag of the selected command (also on an empty word). It skips non-repeatable flags already used and stays silent after `--`;
 - values: change ids and task ids from the workspace state, repo and agent names from the config, configured model ids, bench cases and levels, shells, and file/directory paths;
 - comma-list values (`--levels lite,f`, `--by change,agent`).
 
@@ -167,9 +169,9 @@ loomwright completion zsh --install  # add to ~/.zshrc
 loomwright completion --install      # detect from $SHELL
 ```
 
-The rc file is `~/.bashrc`, `${ZDOTDIR:-$HOME}/.zshrc` or `${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish`. `--rc` overrides it and requires `--install`. A malformed existing block stops the install instead of overwriting it; running it again is a no-op. The zsh script uses `compdef`, so load it after `compinit` (the normal zsh setup).
+The rc file is `~/.bashrc`, `${ZDOTDIR:-$HOME}/.zshrc` or `${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish`. `--rc` overrides it and requires `--install`. If an existing block is malformed, the install stops instead of overwriting it. Running it again is a no-op. The zsh script uses `compdef`, so load it after `compinit` (the normal zsh setup).
 
-Completing values never writes, never calls a model and exits 0 even if the workspace is not initialised: a missing or corrupt file simply produces no candidates.
+Completing values never writes and never calls a model. It exits 0 even if the workspace is not initialised: a missing or corrupt file simply produces no candidates.
 
 ## detect
 
@@ -177,10 +179,10 @@ Completing values never writes, never calls a model and exits 0 even if the work
 loomwright detect [--apply [--no-commit] [--allow-downgrade]] [--check] [--json]
 ```
 
-Re-detects the layout, repos, languages and contracts and prints the differences from the config:
+Re-detects the layout, repos, languages and contracts. It prints the differences from the config:
 - `+` marks an addition, `-` a removal, `~` a change.
-- Without a config, it prints what `init` would propose.
-- `--apply` writes the changes with comment-preserving edits. It then regenerates implementer agents, scopes, the OpenSpec context and hooks, and commits (`--no-commit` to skip). Agents you edited are merged three-way like on `update`, so a new language's standard reaches them; a merge conflict leaves markers, commits nothing and exits 4. A failure before the sync leaves the config unchanged.
+- If there is no config, it prints what `init` would propose.
+- `--apply` writes the changes with comment-preserving edits. It then regenerates implementer agents, scopes, the OpenSpec context and hooks, and commits (`--no-commit` to skip). It merges agents you edited three-way like on `update`, so a new language's standard reaches them. If a merge conflict occurs, it leaves markers, commits nothing and exits 4. If a failure occurs before the sync, the config stays unchanged.
 - `--check` exits with 10 when there is drift.
 - `--json` prints `{ root, hasConfig, detection, changes, applied }`.
 
@@ -191,13 +193,13 @@ loomwright gate <change-id> [--task <id>] [--repo <name>] [--full] [--json]
 ```
 
 Runs format, lint, types and tests.
-- `--task` gates a task worktree (`.factory/worktrees/<change>/<repo>/<task>`) against `change/<id>`, with file-scoped format/lint and affected tests only.
-- Without `--task` it gates every repo that has `change/<id>` checked out, against its default branch. `--full` runs whole-repo gates and the full suite.
+- `--task` gates a task worktree (`.factory/worktrees/<change>/<repo>/<task>`) against `change/<id>`. It runs file-scoped format/lint and affected tests only.
+- Without `--task`, it gates every repo that has `change/<id>` checked out against its default branch. `--full` runs whole-repo gates and the full suite.
 - `loomwright gate` never installs dependencies: it gates a checkout you control and stays read-only about dependency state. The pipeline's full-suite phase installs in its own checkouts before its gates (ADR-0053).
-- Gates resolve as `gates.overrides` → the repo's own script (`gates.scripts` names in package.json, Makefile, justfile or Taskfile) → profile defaults. An override replaces the script lookup, so the script is not read (or warned about) for that pair; `"skip"` also counts as an override entry. A gate with no command fails; set the override to `"skip"` to opt out explicitly.
-- A gate that modifies files fails as "not check-only", and the worktree is restored.
-- A change with a definitions snapshot (taken at `approve`) is gated with it, like the pipeline does, not with today's config.
-- Gate output is redacted (tokens, credentials, env secrets) before it is printed, stored or sent to an agent.
+- Gates resolve as `gates.overrides` → the repo's own script (`gates.scripts` names in package.json, Makefile, justfile or Taskfile) → profile defaults. An override replaces the script lookup, so the command does not read or warn about the script for that pair; `"skip"` also counts as an override entry. If a gate has no command, it fails; set the override to `"skip"` to opt out explicitly.
+- If a gate modifies files, it fails as "not check-only", and the worktree is restored.
+- If a change has a definitions snapshot (taken at `approve`), the gate uses that snapshot, like the pipeline does, not today's config.
+- The command redacts gate output (tokens, credentials, env secrets) before it prints, stores or sends it to an agent.
 - `--json` prints `{ change, passed, reports: [{ repo, mode, base, passed, changed, results: [{ type, status, cwd, command, source, exitCode, durationMs, output }] }] }`. `output` is compacted (no ANSI codes, failures with context, capped at `tokens.gateOutputMaxLines`).
 
 ## gates
@@ -206,9 +208,9 @@ Runs format, lint, types and tests.
 loomwright gates refresh <change-id>
 ```
 
-`gates refresh` rewrites a change's gate snapshot (`.factory/runs/<id>/snapshot/gates.json`) from the current `factory.config.jsonc` and the profiles, records a `gates.refreshed` event and prints the changed paths (`~ gates.overrides…`, or `no changes`). A change runs on the gate settings it was approved with, so fixing a gate command in the config does not reach a running change until you refresh it. `resume` prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them`` when the config's `gates` section differs from the snapshot; it only warns and changes nothing.
+`gates refresh` rewrites a change's gate snapshot (`.factory/runs/<id>/snapshot/gates.json`) from the current `factory.config.jsonc` and the profiles. It records a `gates.refreshed` event and prints the changed paths (`~ gates.overrides…`, or `no changes`). A change runs on the gate settings it was approved with, so fixing a gate command in the config does not reach a running change until you refresh it. When the config's `gates` section differs from the snapshot, `resume` prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them``. It only warns and changes nothing.
 
-It exits 4 while a live process drives the change, for a change that is not approved yet, and for a `done` change. It is the plural of `gate`, which stays the manual gate runner.
+If a live process drives the change, if the change is not approved yet, or if the change is `done`, the command exits 4. It is the plural of `gate`, which stays the manual gate runner.
 
 ## repoint
 
@@ -217,11 +219,11 @@ loomwright repoint <change-id> [--json]
 ```
 
 Run this after the submodule MRs of a change have merged upstream.
-1. Finds the provisional bump commit (`chore(submodules): bump for <id> [provisional]`).
-2. Fetches each submodule and finds the merged commit: fast-forward, merge commit, `Change-Id` trailer, or the squash commit with the same patch-id.
-3. Commits the real pointers in the AI repo as `chore(submodules): repoint <id>`.
+1. Find the provisional bump commit (`chore(submodules): bump for <id> [provisional]`).
+2. Fetch each submodule and find the merged commit: fast-forward, merge commit, `Change-Id` trailer, or the squash commit with the same patch-id.
+3. Commit the real pointers in the AI repo as `chore(submodules): repoint <id>`.
 
-Pointers whose MR has not merged stay provisional, and the command exits with 4. Run it again later. Nothing is ever pushed.
+If an MR has not merged, its pointers stay provisional and the command exits with 4. Run it again later. Nothing is ever pushed.
 
 ## diff
 
@@ -229,12 +231,12 @@ Pointers whose MR has not merged stay provisional, and the command exits with 4.
 loomwright diff <change-id> [--stat] [--repo <name>] [--json]
 ```
 
-Shows a change's committed patch against the base branch `land` would merge it into, per touched repo. It reads `change/<id>` against the merge base (a three-dot diff), so unrelated commits that landed on the base after the change branched do not show up. The command is read-only: it never fetches, merges, switches branches, writes state or pushes. It works for a change in any phase; `done` is when the CLI advertises it as the step before `land`.
+Shows a change's committed patch against the base branch `land` would merge it into, per touched repo. It reads `change/<id>` against the merge base (a three-dot diff), so unrelated commits that landed on the base after the change branched do not show up. The command is read-only: it never fetches, merges, switches branches, writes state or pushes. It works for a change in any phase. When a change is `done`, the CLI advertises this command as the step before `land`.
 - `--stat` prints one row per file with its added and deleted counts instead of the patch.
 - `--repo <name>` restricts the output to one configured repo.
 - `--json` prints the `ChangeDiff` result: the change id and, per repo, `repo`, `path`, `target`, `branch`, `status` (`diff`, `empty` or `missing`), `files` and `patch`.
 
-Exit codes: 0 ok, including a repo that has no `change/<id>` branch (it prints `no change branch`); 2 for an unknown `--repo`; 4 for an unknown change id.
+Exit codes: 0 ok, including a repo with no `change/<id>` branch (it prints `no change branch`); 2 for an unknown `--repo`; 4 for an unknown change id.
 
 ## land
 
@@ -243,20 +245,20 @@ loomwright land <change-id> [--dry-run] [--yes] [--json]
 ```
 
 Merges a finished (`done`) change back into its base branches and removes what it no longer needs. It never pushes.
-1. Each touched submodule's `change/<id>` is merged into its tracked branch (`.gitmodules`), `defaultBranch`, or `main`.
-2. If a submodule produced a merge commit, the AI repo's `change/<id>` gets a `chore(submodules): point to landed <id>` commit before it is merged.
-3. The AI repo's `change/<id>` is merged into its default branch (or `main`).
-4. The change branch and leftover `change/<id>--<task>` branches are deleted in every touched repo. Worktrees, drafts, context packs, paused reports, approvals and run state are removed.
+1. Merge each touched submodule's `change/<id>` into its tracked branch (`.gitmodules`), `defaultBranch`, or `main`.
+2. If a submodule produced a merge commit, add a `chore(submodules): point to landed <id>` commit to the AI repo's `change/<id>` before it is merged.
+3. Merge the AI repo's `change/<id>` into its default branch (or `main`).
+4. Delete the change branch and leftover `change/<id>--<task>` branches in every touched repo, and remove worktrees, drafts, context packs, paused reports, approvals and run state.
 
-Kept as the record: `.factory/reports/<id>.md`, `.factory/usage/<id>.json` and `.factory/logs/<id>/`. With `"artifacts": { "mode": "git" }`, the report, approval and usage ledger are also committed under `factory-records/` before cleanup; `--dry-run` lists that as `would record`. With the default `"local"`, a successful land ends with a hint pointing at `artifacts sync <id>` so the records are not silently left behind.
+The command keeps these files as the record: `.factory/reports/<id>.md`, `.factory/usage/<id>.json` and `.factory/logs/<id>/`. With `"artifacts": { "mode": "git" }`, it also commits the report, approval and usage ledger under `factory-records/` before cleanup; `--dry-run` lists that as `would record`. With the default `"local"`, a successful land ends with a hint pointing at `artifacts sync <id>` so the records are not silently left behind.
 
-This is the local-only path. If the submodule MRs already merged upstream, use `repoint` instead; `land` merges the local change branches into the local base branches.
+This is the local-only path. If the submodule MRs already merged upstream, use `repoint` instead. `land` merges the local change branches into the local base branches.
 
-The command requires a `done` change, clean repo checkouts and clean change worktrees. A merge conflict aborts that repo's merge and leaves all change branches in place. A branch that cannot be deleted (for example because it is checked out) is reported and the run/approval are kept so `land` can be retried; it then exits with 4. In the submodule layout a conflict after earlier submodules merged leaves those submodules landed on their local base branches.
+The command requires a `done` change, clean repo checkouts and clean change worktrees. If a merge conflict occurs, it aborts that repo's merge and leaves all change branches in place. If a branch cannot be deleted (for example because it is checked out), the command reports it and keeps the run/approval so `land` can be retried; it then exits with 4. In the submodule layout, a conflict after earlier submodules merged leaves those submodules landed on their local base branches.
 
 `--dry-run` prints the planned merges and cleanup paths without changing anything. `--json` prints the same outcome as JSON.
 
-**Pointer bumps.** In a submodule workspace the AI repo is dirty after you commit inside `repos/<repo>`: its submodule pointer moved. That normally blocks `land`. When the AI repo is dirty only in submodule pointers, and each one equals the head of that submodule's `change/<id>`, `land` offers to commit them on the AI repo's `change/<id>` as `chore(submodules): point to change/<id> heads`. It asks `commit the pointer bumps of <paths> as "<subject>"?`. `--yes` commits without asking; without a terminal and without `--yes` it refuses and names `--yes`. A submodule that is itself dirty makes `land` skip the offer, and a pointer that does not equal the head of that submodule's `change/<id>` stops `land` with an exit 4 that names the repo. Any other dirty path stops `land` as before. A commit that times out on a locked signer stops `land` with the signing message and exit 4; it is safe to retry once the signer works (see `commits.sign`).
+**Pointer bumps.** In a submodule workspace, the AI repo is dirty after you commit inside `repos/<repo>`: its submodule pointer moved. That normally blocks `land`. If the AI repo is dirty only in submodule pointers and each pointer equals the head of that submodule's `change/<id>`, `land` offers to commit them on the AI repo's `change/<id>` as `chore(submodules): point to change/<id> heads`. It asks `commit the pointer bumps of <paths> as "<subject>"?`. `--yes` commits without asking. Without a terminal and without `--yes`, it refuses and names `--yes`. If a submodule is itself dirty, `land` skips the offer. If a pointer does not equal the head of that submodule's `change/<id>`, `land` stops with an exit 4 that names the repo. Any other dirty path stops `land` as before. If a commit times out on a locked signer, `land` stops with the signing message and exit 4. It is safe to retry once the signer works (see `commits.sign`).
 
 ## status
 
@@ -264,24 +266,22 @@ The command requires a `done` change, clean repo checkouts and clean change work
 loomwright status [<change-id>] [--json] [--watch [--interval <seconds>]] [--task <id>]
 ```
 
-Shows the active change and its driver, the queue, and each change's details, including token usage (by agent and task, retry overhead, wasted re-reads) and how far the graph lags behind the merges:
+Shows the active change and its driver, the queue, and each change's details. The details include token usage (by agent and task, retry overhead, wasted re-reads) and how far the graph lags behind the merges:
 - the phase
 - the branches
 - the task DAG with states, attempts and the last gate output
 - the full-suite result per repo, the contract gate results and the provisional pointer commit
 - the worktrees
 - corrupt run files, `active.lock` or `queue.json`, with how to recover (other changes still show)
-- while a clarification is `pending`, an awaiting-answer line naming the step, the question count
-  and `loomwright tui (Q)`: `awaiting answer: <step> — <n> question(s) (loomwright tui (Q))`
+- when a clarification is `pending`, an awaiting-answer line that names the step and the question count and shows `loomwright tui (Q)`: `awaiting answer: <step> — <n> question(s) (loomwright tui (Q))`
 
-`status --json` carries the pending clarification in the run document. Once every clarification
-is `answered`, `skipped` or `unanswered`, `status` prints no awaiting-answer line for the run.
+`status --json` carries the pending clarification in the run document. When every clarification is `answered`, `skipped` or `unanswered`, `status` prints no awaiting-answer line for the run.
 
-`--watch` reprints the same view after each event, and at least once per `--interval` seconds (default 2) so an idle run still gets a fresh timestamp, until Ctrl-C. It clears the screen on a terminal and prints a separator between frames when piped, so a second terminal can watch a long run. When the change has no `.factory/events/<id>.jsonl` (an older run or one that never bound), it falls back to reprinting at `--interval`. `--interval` is the heartbeat period and the fallback poll period; it does not delay a frame that an event triggers. `--watch` and `--json` exclude each other. The stream it follows is documented in [docs/events.md](events.md).
+`--watch` reprints the same view after each event and at least once per `--interval` seconds (default 2), until Ctrl-C. The interval ensures an idle run still gets a fresh timestamp. On a terminal it clears the screen. When piped, it prints a separator between frames, so a second terminal can watch a long run. If the change has no `.factory/events/<id>.jsonl` (an older run or one that never bound), it falls back to reprinting at `--interval`. `--interval` is the heartbeat period and the fallback poll period; it does not delay a frame that an event triggers. `--watch` and `--json` exclude each other. [docs/events.md](events.md) documents the stream it follows.
 
-`--task <id>` (needs a change id; not with `--json` or `--watch`) prints one task's full detail instead of the table: status, failures (`2 of 4`), the whole last error and last gate output, handoff risks and open questions, touches, deps, worktree, branch, the base commit the last attempt started on, the operator answers from `retry --answer`, and the last five history entries. The table truncates the last error; this does not. An unknown task is a usage error (exit 2).
+`--task <id>` (needs a change id; not with `--json` or `--watch`) prints one task's full detail instead of the table: status, failures (`2 of 4`), the whole last error and last gate output, handoff risks and open questions, touches, deps, worktree, branch, the base commit the last attempt started on, the operator answers from `retry --answer`, and the last five history entries. The table truncates the last error; this view does not. If the task is unknown, the command reports a usage error (exit 2).
 
-Without an id, `status` also prints one workspace-wide usage line and `--json` includes `workspaceUsage` (the same totals as `loomwright usage`).
+If you pass no id, `status` also prints one workspace-wide usage line, and `--json` includes `workspaceUsage` (the same totals as `loomwright usage`).
 
 ## events
 
@@ -289,11 +289,11 @@ Without an id, `status` also prints one workspace-wide usage line and `--json` i
 loomwright events <change-id> [--follow] [--from <n>] [--task <id>] [--json]
 ```
 
-Prints a change's stored event stream from `.factory/events/<id>.jsonl` as JSONL, one stored line per line and unchanged. The default output is already the canonical JSONL, so `--json` is only the explicit spelling of the same bytes: it adds no wrapper, field, sort or reformatting. Corrupt lines are reported on stderr and the rest of the stream still prints. The format is documented in [docs/events.md](events.md).
+Prints a change's stored event stream from `.factory/events/<id>.jsonl` as JSONL, one stored line per line and unchanged. The default output is already the canonical JSONL, so `--json` is only the explicit spelling of the same bytes: it adds no wrapper, field, sort or reformatting. If a line is corrupt, the command reports it on stderr and still prints the rest of the stream. [docs/events.md](events.md) documents the format.
 - `--follow` keeps printing new events until Ctrl-C.
 - `--from <n>` starts at sequence number `n` (inclusive, default 1).
-- `--task <id>` prints only the events that name that task: its `task`, a `tasks` list that contains it, or a gate event whose `step` is the task. Lines stay byte-for-byte as stored; run-wide events (phase changes, artifact syncs) are not task events and are left out.
-- The output is flushed before the process exits, so `loomwright events <id> | grep …` sees every line on macOS pipes (ADR 0057).
+- `--task <id>` prints only the events that name that task: its `task`, a `tasks` list that contains it, or a gate event whose `step` is the task. Lines stay byte-for-byte as stored. Run-wide events (phase changes, artifact syncs) are not task events and are left out.
+- The command flushes the output before the process exits, so `loomwright events <id> | grep …` sees every line on macOS pipes (ADR 0057).
 - Exit codes: 0 ok, 2 for a non-integer or non-positive `--from`, 4 for an unknown change (no run state and no event log). An empty stream prints nothing and exits 0. A landed change keeps its event log, so its stream stays replayable after `land`.
 - While a question is `pending`, its `question.raised` line prints with `status: "pending"` like any other stored line.
 
@@ -303,11 +303,12 @@ Prints a change's stored event stream from `.factory/events/<id>.jsonl` as JSONL
 loomwright tui [--replay <file>] [--once] [--ascii]
 ```
 
-Opens the terminal UI: the run list, the run view with its task graph, detail and activity tail folded from every event, intake, the approval overlay and the questions pane. It reads the run state and the event stream; the long actions (intake, approve, approve only, reword, reapprove, resume and land) are detached CLI children, while answer, abort and retry are short in-process writes, so quitting it never stops a run; an answer is persisted immediately when no driver owns the run and otherwise queued in the run's inbox for the driver. A pending clarify question shows as awaiting answer; while a live driver waits on the prompt it consumes a matching inbox answer during the wait, closing the prompt without a terminal keystroke. `-C` selects the workspace.
+Opens the terminal UI: the run list, the run view with its task graph, detail and activity tail folded from every event, intake, the approval overlay and the questions pane. It reads the run state and the event stream. The long actions (intake, approve, approve only, reword, reapprove, resume and land) are detached CLI children, while answer, abort and retry are short in-process writes, so quitting it never stops a run. An answer is persisted immediately when no driver owns the run; otherwise the command queues it in the run's inbox for the driver. A pending clarify question shows as awaiting answer. While a live driver waits on the prompt, it consumes a matching inbox answer during the wait and closes the prompt without a terminal keystroke. `-C` selects the workspace.
 
-`--replay <file>` renders a recorded JSONL event stream instead of a workspace and is read-only: no write action, no status poll, no child. `--once` renders exactly one frame, prints it without cursor control and exits; it requires `--replay` and is what CI smoke-tests. `--ascii` forces the ASCII glyph set. The command needs a terminal: without a TTY and without `--replay` it prints the `status --watch` / `events --follow` hint and exits 1. `l` lands a `done` run from the UI: a confirmation, then a detached `land <id>` child that merges locally and pushes nothing; replay disables it. Exit codes: 0 ok, 1 no TTY, 2 invalid flags or an unreadable replay file.
+`--replay <file>` renders a recorded JSONL event stream instead of a workspace and is read-only: no write action, no status poll, no child. `--once` renders exactly one frame, prints it without cursor control and exits. It requires `--replay` and is what CI smoke-tests. `--ascii` forces the ASCII glyph set. The command needs a terminal: without a TTY and without `--replay`, it prints the `status --watch` / `events --follow` hint and exits 1. `l` lands a `done` run from the UI: a confirmation, then a detached `land <id>` child that merges locally and pushes nothing. Replay disables it. Exit codes: 0 ok, 1 no TTY, 2 invalid flags or an unreadable replay file.
 
 See [docs/tui.md](tui.md) for the keys and the screens.
+
 
 ## usage
 
