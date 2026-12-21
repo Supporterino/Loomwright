@@ -20,6 +20,8 @@ Loomwright is a repo-local AI software factory. You describe a change; the facto
 
 How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md). Every command: [docs/cli.md](docs/cli.md). Design decisions: [docs/decisions/](docs/decisions/). Changes per version: [CHANGELOG.md](CHANGELOG.md).
 
+Documentation site: <https://supporterino.github.io/Loomwright/>.
+
 ## Install
 
 Requirements: macOS or Linux, Node ≥ 20 or Bun ≥ 1.3, and these tools on `PATH`:

@@ -11,6 +11,9 @@ packages/cli/templates/
 # Written by `scripts/build-plugin.ts` before the rename; never committed.
 templates/plugin/*.tmp
 
+# Zensical build output.
+site/
+
 # loomwright:start (managed)
 .factory/
 graphify-out/
