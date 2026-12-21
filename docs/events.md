@@ -94,7 +94,7 @@ A `phase.changed` away from `paused` also clears `pausedReason`, because the run
 
 `task.removed` drops the task from the replay. The run file deletes a review-fix task whose finding routes to `specFindings`. A stream without the removal would replay a phantom failed task.
 
-`task.started.base` is the change-branch commit the attempt started on. `task.retried.error` is the error that caused the retry. `task.amended` lists only the `touches` globs that the operator added to the task. `task.rebased` records a task branch moved from one base to another: `outcome` is `rebased`, or `reset` when the factory discards stale work; in that case `patch` names the file that keeps it.
+`task.started.base` is the change-branch commit the attempt started on. `task.retried.error` is the error that caused the retry. `task.amended` lists only the `touches` globs that the operator added to the task. `task.rebased` records a task branch that the factory moves from one base to another: `outcome` is `rebased`, or `reset` when the factory discards stale work; in that case `patch` names the file that keeps it.
 
 ### gate
 
@@ -107,7 +107,7 @@ A `phase.changed` away from `paused` also clears `pausedReason`, because the run
 
 `type` is `format`, `lint`, `types`, `test` or `testAffected`. `status` is `pass`, `fail`, `missing`, `skipped`, `not-check-only` or `timeout`.
 
-`gate.finished` never carries the gate output: `outputRef` points at it in `.factory/logs/`. `gate.report.durationMs` is the elapsed wall clock of the whole gate run (`results[].durationMs` is one gate's own runtime). It is absent in streams written before it existed, and the terminal falls back to the sum.
+`gate.finished` never carries the gate output: `outputRef` points at it in `.factory/logs/`. `gate.report.durationMs` is the elapsed wall clock of the whole gate run (`results[].durationMs` is one gate's own runtime). It is absent in streams that predate it, and the terminal falls back to the sum.
 
 When `stage` is not the default, it names the run (`gates`, `gates after rebase`), so the terminal replays the same line it printed. `step` names the pipeline step the gates ran for (a task id or repo name). It is absent in older streams, where the terminal falls back to the latest `agent.*` or `install.*` step.
 
@@ -189,7 +189,7 @@ The design step emits `approval.pending` when it sets the phase to `awaiting-app
 | --------------- | ----------------- |
 | `progress.line` | `{ level, text }` |
 
-`level` is `always` (shown even with `--quiet`), `normal` (hidden by `--quiet`) or `verbose` (shown only with `--verbose`). The event exists so the terminal rendering survives a move to event sinks. The same text a command printed before is now one event, and the terminal sink replays it through the existing renderer. It is also why the event stream is the single source for progress, not a second log. The `implement: N/N merged` summary is one `progress.line` at `always`.
+`level` is `always` (the CLI shows it even with `--quiet`), `normal` (the CLI hides it with `--quiet`) or `verbose` (the CLI shows it only with `--verbose`). The event exists so the terminal rendering survives a move to event sinks. The same text a command printed before is now one event, and the terminal sink replays it through the existing renderer. It is also why the event stream is the single source for progress, not a second log. The `implement: N/N merged` summary is one `progress.line` at `always`.
 
 ### heartbeat
 
@@ -316,7 +316,7 @@ Consumers ignore an unknown `type` and unknown optional fields. A reader validat
 
 `RunSnapshot` (from `packages/protocol/src/snapshot.ts`) is a projection of the stream, not a mirror of `.factory/runs/<id>.json`.
 
-Replaying every event rebuilds exactly these fields: `phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`, `questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`).
+Replaying every event rebuilds exactly these fields: `phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`, `questions`, `approval`, `pendingApproval` (which `approval.granted` clears), and `usage` (which must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`).
 
 A parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no equivalent for it. The snapshot question status includes `pending`. `reduce` upserts `question.raised` by step and question, so it updates a pending row in place and parity holds while a record is pending.
 
