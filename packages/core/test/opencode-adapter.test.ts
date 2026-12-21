@@ -2,6 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -591,6 +592,41 @@ exit 1`,
         touches: ["src/**"],
       });
       expect(existsSync(join(root, ".factory", "opencode", "opencode.db"))).toBe(false);
+    } finally {
+      await runtime.close();
+      restore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("writes the context file with the workingDir directory", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-adapter-context-workdir-"));
+    const workingDir = join(root, "wt");
+    mkdirSync(workingDir, { recursive: true });
+    const restore = fakeOpencodeBin(
+      root,
+      'if [ "$1" = "auth" ] && [ "$2" = "export" ]; then printf \'[]\\n\'; exit 0; fi\nexec sleep 60',
+    );
+    const server = fakeEngine({ turnDelayMs: 5 });
+    const runtime = new OpencodeRuntime({
+      root,
+      config: config(),
+      changeId: "add-context-workdir",
+      waitPollMs: 5000,
+      fetch: server.fetch,
+      baseEnv: { PATH: process.env.PATH, HOME: join(root, "home") },
+    });
+    try {
+      const session = await runtime.open({ ...spec(root), workingDir });
+      expect(session.id).toBe("ses_test");
+      const parsed: unknown = JSON.parse(
+        readFileSync(join(root, ".factory", "sessions", "ses_test.json"), "utf8"),
+      );
+      expect(parsed).toMatchObject({
+        sessionId: "ses_test",
+        directory: workingDir,
+        workspace: root,
+      });
     } finally {
       await runtime.close();
       restore();

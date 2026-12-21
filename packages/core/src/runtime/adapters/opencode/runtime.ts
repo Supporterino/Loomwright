@@ -483,7 +483,7 @@ export class OpencodeRuntime implements AgentRuntime {
     // The plugin refuses every tool call of a session without its context file.
     const file = sessionContextFile(this.#opts.root, id);
     mkdirSync(join(this.#opts.root, ".factory", "sessions"), { recursive: true });
-    writeFileSync(file, JSON.stringify({ sessionId: id, ...spec.context }, null, 2));
+    writeFileSync(file, JSON.stringify({ sessionId: id, ...spec.context, directory }, null, 2));
     const timeoutMs = spec.timeoutMs ?? this.#opts.turnTimeoutMs ?? 60 * 60_000;
     let active: AbortController | undefined;
     return {
