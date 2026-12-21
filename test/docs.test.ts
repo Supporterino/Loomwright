@@ -1012,6 +1012,14 @@ describe("docs site", () => {
 
     let cursor = -1;
     for (const token of [
+      '"Guide"',
+      "guide/index.md",
+      "guide/install.md",
+      "guide/workspaces.md",
+      "guide/change-flow.md",
+      "guide/refinement-and-quick-tasks.md",
+      "guide/configuration.md",
+      "guide/update.md",
       '"Reference"',
       "cli.md",
       "tui.md",
@@ -1058,6 +1066,7 @@ describe("docs site", () => {
   test("landing page links the documentation sections and repository", () => {
     const index = read("docs/index.md");
     for (const path of [
+      "guide/index.md",
       "cli.md",
       "tui.md",
       "events.md",
@@ -1209,6 +1218,192 @@ describe("docs site", () => {
 });
 
 describe("guide change flow", () => {
+  test("the entry page links every guide page", () => {
+    const page = read("docs/guide/index.md");
+    for (const file of [
+      "install.md",
+      "workspaces.md",
+      "change-flow.md",
+      "refinement-and-quick-tasks.md",
+      "configuration.md",
+      "update.md",
+    ])
+      expect(page, file).toContain(`](${file})`);
+    expect(page).toContain("new users");
+    expect(page).toContain("](../cli.md)");
+  });
+
+  test("install steps use the documented requirements", () => {
+    const page = read("docs/guide/install.md");
+    for (const term of [
+      "macOS",
+      "Linux",
+      "20",
+      "1.3",
+      "2.31",
+      "2.1.2",
+      "3.0.0",
+      "1.10.0",
+      "0.9.93",
+      "bunx @loomwright/cli init",
+      "npx @loomwright/cli init",
+      "loomwright doctor",
+      "loomwright completion",
+      "../cli.md",
+    ])
+      expect(page, term).toContain(term);
+    for (const step of [1, 2, 3, 4, 5, 6, 7]) expect(page).toMatch(new RegExp(`^${step}\\. `, "m"));
+  });
+
+  test("adopt flags and prerequisites are covered", () => {
+    const page = read("docs/guide/install.md");
+    for (const term of [
+      "loomwright adopt",
+      "--all",
+      "--dry-run",
+      "--normalize",
+      "--preserve-progress",
+    ])
+      expect(page, term).toContain(term);
+    expect(page).toContain("leaves `openspec/changes/` untouched");
+    expect(page).toContain("openspec archive <id>");
+    expect(page).toContain("spends tokens");
+    expect(page).toContain("requires a clean AI repo");
+  });
+
+  test("both layouts and factory-owned paths are documented", () => {
+    const page = read("docs/guide/workspaces.md");
+    for (const term of [
+      "single",
+      "submodules",
+      "repos/",
+      "orchestration",
+      ".opencode/",
+      ".factory/",
+      "factory-records/",
+      "openspec/specs/",
+      "factory.config.jsonc",
+      "factory.lock.json",
+      "AGENTS.md",
+    ])
+      expect(page, term).toContain(term);
+    expect(page).toContain("Agents may not edit these paths");
+  });
+
+  test("branch model and contracts are described", () => {
+    const page = read("docs/guide/workspaces.md");
+    for (const term of [
+      "change/<id>",
+      "repoint",
+      "values.schema.json",
+      "OpenAPI",
+      "JSON Schema",
+      "Helm",
+      "proto",
+      "../cli.md",
+    ])
+      expect(page, term).toContain(term);
+  });
+
+  test("every README key appears with its default", () => {
+    const page = read("docs/guide/configuration.md");
+    for (const term of [
+      "$schema",
+      "schemaVersion",
+      "layout",
+      "repos[]",
+      "models.*",
+      "instructions.*",
+      "skills.*",
+      "mcp.roles.*",
+      "agents[]",
+      "routing[]",
+      "gates.*",
+      "contracts[]",
+      "commits.*",
+      "workflow.*",
+      "release.detect",
+      "parallel.*",
+      "runtime.*",
+      "tokens.*",
+      "addons.ponytail.*",
+      "logs.*",
+      "artifacts.*",
+      "graph.exclude",
+      "security.sandbox",
+      "websearch",
+      "unmanaged[]",
+      "4",
+      '"conventional"',
+      "72",
+      "3",
+      "2",
+      "1",
+      "true",
+      "false",
+      '"report"',
+      '"opencode"',
+      '"auto"',
+      '"local"',
+      "14",
+      "60",
+      "8000",
+      "80",
+      ".opencode/schemas/factory.config.schema.json",
+    ])
+      expect(page, term).toContain(term);
+    expect(page).toContain("keeps your comments");
+    expect(page).toContain("never touches");
+  });
+
+  test("omitted keys are documented and the mismatch is noted", () => {
+    const page = read("docs/guide/configuration.md");
+    for (const term of [
+      "`workflow.rewords`, default `false`",
+      '`commits.sign`, default `"inherit"`',
+      "`crossRepoArtifacts[]`, default `[]`",
+      "`openspec.nonBlockingWarnings`, default `[]`",
+      '`gates.extra[].cwd`, default `"."`',
+      "`gates.extra[].repos`",
+      "README.md` configuration table omits these keys",
+    ])
+      expect(page, term).toContain(term);
+  });
+
+  test("update commands and machine move steps are present", () => {
+    const page = read("docs/guide/update.md");
+    for (const term of [
+      "bunx @loomwright/cli@<new> update --dry-run",
+      "bunx @loomwright/cli@<new> update",
+      "bunx @loomwright/cli@<new> rollback",
+      "git clone --recurse-submodules",
+      "loomwright init",
+      "loomwright doctor",
+      "worktrees",
+      "run state",
+      "session context",
+      "opencode's database",
+      "caches",
+      "logs",
+      "do not travel",
+      "../cli.md",
+    ])
+      expect(page, term).toContain(term);
+  });
+
+  test("Ponytail overview links the bench", () => {
+    const page = read("docs/guide/update.md");
+    for (const term of [
+      "Ponytail",
+      "v5.3.2@16352ac2",
+      "addons.ponytail",
+      "shortcutComments",
+      "loomwright bench ponytail",
+      "../bench/README.md",
+    ])
+      expect(page, term).toContain(term);
+  });
+
   test("the change flow lists each step", () => {
     const page = read("docs/guide/change-flow.md");
     expect(page).toContain("loomwright run");
@@ -1261,15 +1456,22 @@ describe("guide change flow", () => {
     expect(page).toContain("../cli.md#exit-codes");
   });
 
-  test("guide pages satisfy the style and link rules (change flow page)", () => {
-    const page = read("docs/guide/change-flow.md");
-    expect(page).toMatch(/^1\. /m);
-    expect(page).not.toMatch(/^\s*(?:\$ )?ai-factory\b/m);
-    for (const match of page.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
-      const target = match[1];
-      if (target === undefined || target.startsWith("http")) continue;
-      const file = target.split("#")[0];
-      if (file !== undefined) expect(existsSync(join(ROOT, "docs/guide", file)), target).toBe(true);
+  test("guide pages satisfy the style and link rules", () => {
+    const pages = filesUnder("docs/guide");
+    expect(pages.length).toBe(7);
+    for (const file of pages) {
+      const page = read(file);
+      // The entry page is an overview, not a procedure.
+      if (file !== "docs/guide/index.md") expect(page, file).toMatch(/^1\. /m);
+      expect(page, file).not.toMatch(/^\s*(?:\$ )?ai-factory\b/m);
+      expect(page, file).toContain("../cli.md");
+      for (const match of page.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+        const target = match[1];
+        if (target === undefined || target.startsWith("http")) continue;
+        const path = target.split("#")[0];
+        if (path !== undefined)
+          expect(existsSync(join(ROOT, "docs/guide", path)), `${file}: ${target}`).toBe(true);
+      }
     }
   });
 });
