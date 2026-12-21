@@ -1308,8 +1308,12 @@ describe("docs site", () => {
     expect(cli).toContain(
       "If the factory cannot replay the stale work, it saves that work to `.factory/runs/<id>/stale/<task>-<attempt>.patch`.",
     );
-    expect(read("docs/tui.md")).toContain(
-      "The UI persists an answer immediately when no driver owns the run.",
+    const tui = read("docs/tui.md");
+    expect(tui).toContain("The UI persists an answer immediately when no driver owns the run.");
+    expect(tui).toContain("`R` only appears after the factory records an approval.");
+    expect(tui).toContain("the dialog says the factory drafts the change under");
+    expect(tui).toContain(
+      "The CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` when the wait is",
     );
     const bench = read("docs/bench/README.md");
     expect(bench).toContain("`compare` marks the row `REGRESSION`");

@@ -163,8 +163,8 @@ the detail to the graph, then out of the run to the list.
 | `q`             | Quit                                                                                    | Run list, run view, help and the approval overlay      |
 
 The approval keys are conditional. `a`, `A` and `R` act on the overlay or its collapsed banner.
-`R` only appears after an approval is recorded. `w` appears only when the CLI accepts a reword. `M`
-appears only when the phase is not `done`. `t` appears only for a failed task. `Q` appears only
+`R` only appears after the factory records an approval. `w` appears only when the CLI accepts a
+reword. `M` appears only when the phase is not `done`. `t` appears only for a failed task. `Q` appears only
 when questions exist. `d` and `l` appear only for a `done` run. The footer lists the keys valid in
 the current state with the same labels. Both the footer and this table name the keys above.
 
@@ -185,8 +185,8 @@ starts nothing.
 
 Starting the change launches `loomwright run` as a detached child (`--no-interactive`) from the
 current workspace. The dialog shows the spawn log path (`.factory/logs/tui-spawn-*.log`) and its
-last lines. If another change is active, the dialog says the change is drafted under
-`.factory/drafts/<id>` and queued after approval. A non-zero exit shows `exited with code <n>`
+last lines. If another change is active, the dialog says the factory drafts the change under
+`.factory/drafts/<id>` and queues it after approval. A non-zero exit shows `exited with code <n>`
 with the log tail and leaves the dialog open. Correct the request and retry.
 
 ## Approving
@@ -258,8 +258,8 @@ The heartbeat shows `waiting for your answer` with the pending question line. Th
 `workflow.clarifyTimeoutMinutes` key bounds how long the wait continues before it records the
 question unanswered.
 
-If the wait is interrupted, the CLI prints
-`answer in loomwright tui (Q), then loomwright resume <id>`.
+The CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` when the wait is
+interrupted.
 
 The UI is honest about what that means. While a live driver owns the run, an answer waits for the
 driver's next safe point. After recording, the record reads exactly
