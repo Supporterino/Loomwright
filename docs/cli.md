@@ -376,7 +376,7 @@ The command requires `"artifacts": { "mode": "git" }` in `factory.config.jsonc`.
 - `close`, `land` and `quick` call it automatically. `land` records before its cleanup deletes the local approval.
 - The command compares the content first, so re-running writes nothing and makes no commit. It commits each changed record as `docs(factory): record <id>` with a `Change-Id` trailer, in its own commit, so unrelated staged work is untouched.
 - The command never copies logs, paused reports (they embed gate output), context packs, drafts, snapshots or run state.
-- `doctor` reports the record count. It warns when the mode is `git` but the directory is gitignored or missing.
+- `doctor` reports the record count. When the mode is `git` but the directory is gitignored or missing, it warns.
 
 ## retry
 
@@ -390,7 +390,7 @@ Use it after a human fix. It resets a failed task's retry budget and un-cancels 
 - The command stores both amendments in the run state (`tasks[].touches`, `tasks[].answers`) and records them as a `task.amended` event; nothing hand-edits the context pack.
 - Before `approve`, `retry` refuses (exit 4). Until then `openspec/changes/<id>/tasks.md` is the task plan, so edit that file instead. See [Which file holds the task plan](#which-file-holds-the-task-plan).
 - Every `task.retried` event carries the failure in `error` (500 characters at most). The console retry line shows it, with a `loomwright status <id> --task <n>` hint when it was cut.
-- When the next attempt of a kept task worktree starts, the worktree is rebased onto the current head of `change/<id>`. A commit you made meanwhile is then visible to it. See [Operator commits on a change branch](#operator-commits-on-a-change-branch).
+- When the next attempt of a kept task worktree starts, the factory rebases the worktree onto the current head of `change/<id>`. The next attempt then sees a commit you made meanwhile. See [Operator commits on a change branch](#operator-commits-on-a-change-branch).
 
 ## abort
 
@@ -448,7 +448,7 @@ Starts a change and runs it up to spec approval. `--request` reads the request f
 
 If the intake orchestrator or architect lists `openQuestions` in its handoff and stdin is a terminal, the CLI asks the questions. It sends the answers back to the same session and lets the agent update the request or spec. It writes the Q&A to `openspec/changes/<id>/questions.md` and `.factory/clarifications/<id>.md`.
 
-`workflow.refine` gates asking. `workflow.clarifyRounds` (default 2) caps the rounds per phase; questions beyond the cap are recorded unanswered. `--no-interactive`, or no TTY, records the questions without asking and continues. `run --interactive` was removed: use `refine` + `--request` for a pre-run interview.
+`workflow.refine` gates asking. `workflow.clarifyRounds` (default 2) caps the rounds per phase; the factory records questions beyond the cap as unanswered. `--no-interactive`, or no TTY, records the questions without asking and continues. `run --interactive` was removed: use `refine` + `--request` for a pre-run interview.
 
 While a prompt waits, the heartbeat reports `waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>` instead of counting the session as running. It repeats the capped first question line and does not count the wait toward the session's elapsed time or `agent.finished.durationMs`.
 
@@ -484,7 +484,7 @@ By default, review runs once per touched repo. `workflow.reviewRounds` (1–10) 
 loomwright reword <change-id> [--finding <n,...>] [--prompt <text>] [--dry-run]
 ```
 
-Review findings that point at `openspec/changes/<id>/` cannot be fixed by an implementer. They do not become tasks. They pause the change and appear in the pause output (and in the run state as `specFindings`).
+An implementer cannot fix review findings that point at `openspec/changes/<id>/`. They do not become tasks. They pause the change and appear in the pause output (and in the run state as `specFindings`).
 
 Reviewers are told to set `file` to that spec path when the fix is wording, even if the mismatch shows in a code file. If a reviewer misses that and the resulting `review-fix` task blocks with a reason naming `openspec`, the factory moves its finding into `specFindings`, drops the impossible task and pauses the same way instead of failing the change.
 
@@ -502,7 +502,7 @@ An exhausted loop restores the change folder byte-for-byte, keeps the findings a
 
 When the run's mode is on and its own driver is alive, `reword` only queues the request. It writes one `reword` command to `.factory/commands/<id>/`, prints the driver pid and exits 0. The driver applies the normal reword rules, including the same repair rounds, at the next phase boundary between phase steps. It does not interrupt an in-flight task, gate or agent turn. The prompt and `--finding` numbers travel with the queued command.
 
-If another change holds the active lock, or if the run has the mode off, the existing refusal applies. `reapprove` is still refused while the run is driven.
+If another change holds the active lock, or if the run has the mode off, the existing refusal applies. While the driver is alive, the factory still refuses `reapprove`.
 - `--finding <n,...>` applies only the listed findings (1-based, as shown at the pause). The others stay recorded, so the change stays paused and a second `reword` can apply them.
 - `--prompt <text>` adds an instruction for the architect.
 - `--dry-run` runs the architect, shows the diff, then restores the spec and keeps the findings.
@@ -520,7 +520,7 @@ The approved task plan (ids, repos, deps, touches) must not change unless you pa
 The command shows the diff it is accepting. Use it after you edit the spec by hand; use `reword` to let the architect apply review findings.
 
 `--dry-run` validates and shows the diff without committing or re-stamping.
-- `--resume` continues the change in the same command, in the same process and driver lock, right after re-approving (exit 6 when it pauses, like `resume`). It cannot be combined with `--dry-run`. A separate `resume` straight after `reapprove` or `retry` also works: if a runtime's shutdown fails, the exited command no longer holds the driver lock.
+- `--resume` continues the change in the same command, in the same process and driver lock, right after re-approving (exit 6 when it pauses, like `resume`). You cannot combine `--resume` with `--dry-run`. A separate `resume` straight after `reapprove` or `retry` also works: if a runtime's shutdown fails, the exited command no longer holds the driver lock.
 - `--allow-plan-change` replaces the unmerged tasks with those in the edited `tasks.md` and branches the repos the new plan adds. Merged tasks must still be in `tasks.md` with the same repo; otherwise `reapprove` refuses and lists the problems. `--dry-run` prints how many tasks the plan would add, replace and remove. Without the flag, the command refuses a changed plan.
 
 ## resume
@@ -537,7 +537,7 @@ A run paused by a failed artifact step (`artifact <name> failed: …`) or by a c
 
 When `resume` picks up a run, it normalizes to `unanswered` a stale `pending` clarification that a process left when it stopped without settling it, and it rewrites both clarification files. `resume` then asks the question again; only `answered` and `skipped` records filter a question out.
 
-After Ctrl-C during a clarify wait, answer the question in `loomwright tui (Q)` and run `resume`: the recorded answer is used and the question is not asked again.
+After Ctrl-C during a clarify wait, answer the question in `loomwright tui (Q)` and run `resume`. `resume` uses the recorded answer and does not ask the question again.
 
 ## graph
 
@@ -619,7 +619,7 @@ git -C repos/backend commit -am "fix: regenerate the lockfile"
 loomwright retry add-search --task 2.1     # or resume
 ```
 
-When the next attempt of a kept task worktree starts, it rebases onto the new head (uncommitted work travels along as a `git stash -u`). If the stale work cannot be replayed, the factory saves it to `.factory/runs/<id>/stale/<task>-<attempt>.patch`. It resets the worktree to the head and emits a `task.rebased` event that says so. The AI repo then shows the submodule pointer as modified. Do not commit it by hand: `loomwright land <id> --yes` commits the matching pointer bump on the AI repo's `change/<id>` and merges. Without `--yes` it asks; without a terminal it refuses.
+When the next attempt of a kept task worktree starts, it rebases onto the new head (uncommitted work travels along as a `git stash -u`). If the factory cannot replay the stale work, it saves that work to `.factory/runs/<id>/stale/<task>-<attempt>.patch`. It resets the worktree to the head and emits a `task.rebased` event that says so. The AI repo then shows the submodule pointer as modified. Do not commit it by hand: `loomwright land <id> --yes` commits the matching pointer bump on the AI repo's `change/<id>` and merges. Without `--yes` it asks; without a terminal it refuses.
 
 ### Cross-repo artifacts
 

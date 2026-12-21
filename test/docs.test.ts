@@ -1286,6 +1286,23 @@ describe("docs site", () => {
       "The emitter redacts every payload before it measures, caps and writes it",
     );
     expect(read("docs/cli.md")).toContain("raise opencode's floor");
+    const cli = read("docs/cli.md");
+    expect(cli).toContain(
+      "When the mode is `git` but the directory is gitignored or missing, it warns.",
+    );
+    expect(cli).toContain(
+      "the factory rebases the worktree onto the current head of `change/<id>`.",
+    );
+    expect(cli).toContain("the factory records questions beyond the cap as unanswered.");
+    expect(cli).toContain(
+      "An implementer cannot fix review findings that point at `openspec/changes/<id>/`.",
+    );
+    expect(cli).toContain("While the driver is alive, the factory still refuses `reapprove`.");
+    expect(cli).toContain("You cannot combine `--resume` with `--dry-run`.");
+    expect(cli).toContain("`resume` uses the recorded answer and does not ask the question again.");
+    expect(cli).toContain(
+      "If the factory cannot replay the stale work, it saves that work to `.factory/runs/<id>/stale/<task>-<attempt>.patch`.",
+    );
     expect(read("docs/tui.md")).toContain(
       "The UI persists an answer immediately when no driver owns the run.",
     );
