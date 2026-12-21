@@ -163,13 +163,18 @@ the current state with the same labels. Both the footer and this table name the 
 ## Starting a change
 
 1. Press `n` to open the intake dialog.
-2. Press `Tab` to switch between the two modes:
-   - **Text.** Type the request. `Ctrl-J` inserts a newline. `Enter` starts the change. A blank or
-     whitespace-only request is refused with `the request is empty` and starts nothing.
-   - **File.** Type a path; completion lists matches. The panel shows the resolved path, the byte
-     size and a preview of the first 20 lines, trimmed to what the terminal has room for with the
-     shown count named. A missing path, a directory, a non-regular file, an unreadable file and an
-     empty file are each refused with the reason and start nothing.
+2. Press `Tab` to switch between text mode and file mode.
+3. In text mode, type the request.
+4. In text mode, press `Ctrl-J` to insert a newline.
+5. In text mode, press `Enter` to start the change.
+6. In file mode, type a path.
+7. In file mode, select a completion match.
+
+In text mode, a blank or whitespace-only request is refused with `the request is empty` and starts
+nothing. In file mode, the panel shows the resolved path, the byte size and a preview of the first
+20 lines, trimmed to what the terminal has room for with the shown count named. A missing path, a
+directory, a non-regular file, an unreadable file and an empty file are each refused with the
+reason and start nothing.
 
 Starting the change launches `loomwright run` as a detached child (`--no-interactive`) from the
 current workspace. The dialog shows the spawn log path (`.factory/logs/tui-spawn-*.log`) and its
@@ -203,11 +208,12 @@ A non-zero exit shows the code and the log tail and makes the overlay actionable
 ## Landing
 
 To land a `done` run:
-1. Press `l`. The UI opens a confirmation naming the change id, stating that the change branches
-   are merged into their base branches locally, that those branches are deleted once merged, and
-   that the run's worktrees and run state are removed. It also states that nothing is pushed.
+1. Press `l` to open the confirmation. It names the change id, states that the change branches are
+   merged into their base branches locally, that those branches are deleted once merged, and that
+   the run's worktrees and run state are removed. It also states that nothing is pushed.
 2. Press `Enter` or `y` to confirm. The UI starts one detached `loomwright land <id>` child through
-   the same launcher as the other long actions. To cancel instead, press `Esc` or `n`.
+   the same launcher as the other long actions.
+3. To cancel, press `Esc` or `n`.
 
 A failed land shows the exit code and the spawn log tail and leaves the run selected with its
 branches intact. On success, the run leaves the screen and the list comes back with a notice. The
@@ -220,12 +226,14 @@ questions file (`openspec/changes/<id>/questions.md`). Each record shows the ste
 and its status. A long list scrolls.
 
 To answer a question:
-1. Select an unanswered record and press `Enter` to open the composer.
-2. Printable keys, including `j` and `k`, type text. `Ctrl-J` inserts a newline. Backspace deletes
-   a character.
-3. Press `Enter` to record the answer. `Esc` discards the draft and returns to the records without
-   closing the pane.
-4. Press `Esc` again to close the pane.
+1. Select an unanswered record.
+2. Press `Enter` to open the composer.
+3. Type text with the printable keys, including `j` and `k`.
+4. Press `Ctrl-J` to insert a newline.
+5. Press Backspace to delete a character.
+6. Press `Enter` to record the answer.
+7. To discard the draft, press `Esc`. The pane returns to the records and stays open.
+8. Press `Esc` again to close the pane.
 
 Recording keeps the pane open and advances to the next unanswered record. An empty answer is
 refused with `the answer is empty` and records nothing.
