@@ -252,7 +252,7 @@ question unanswered. If the wait is interrupted, the CLI prints
 The UI is honest about what that means. While a live driver owns the run, an answer waits for the
 driver's next safe point. After recording, the record reads exactly
 `recorded — applies at the next step` until the run emits its `question.answered` event. When no
-driver owns the run, the answer is persisted immediately. The record then reads
+driver owns the run, the UI persists the answer immediately. The record then reads
 `answered — <answer>` straight away. It still reads that way after a restart because the TUI reads
 it from refreshed run state, not from its own memory. The UI never claims the answer was applied
 before the run emits the event, and the live-driver wording promises only the next safe point. The

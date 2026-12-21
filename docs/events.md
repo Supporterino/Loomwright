@@ -109,7 +109,7 @@ A `phase.changed` away from `paused` also clears `pausedReason`, because the run
 | ----------------- | ----------------------------------------- |
 | `gates.refreshed` | `{ oldHash, newHash, changed: string[] }` |
 
-`gates.refreshed` is emitted when the resolved gate configuration changed during a run. It carries the hash before and after and the gates that differ.
+The factory emits `gates.refreshed` when the resolved gate configuration changes during a run. It carries the hash before and after and the gates that differ.
 
 ### agent
 
@@ -191,13 +191,13 @@ A per-question timeout (`workflow.clarifyTimeoutMinutes`) settles the current an
 
 The renderer builds the line (one entry per running session, gate and install, with elapsed time and tokens). The stream carries it pre-rendered, once per heartbeat interval.
 
-While a clarify prompt waits, the session is reported as
+While a clarify prompt waits, the renderer reports the session as
 
 ```
   ? waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>
 ```
 
-instead of under `running N`. The waiting session is excluded from the `running` total. When no other session, gate or install is active, the heartbeat prints only the waiting line. Other active work still prints its `running N` line in the same heartbeat text. The question's first line is whitespace-collapsed and capped so the line stays within its 220-character limit. It repeats on every heartbeat so the question stays visible after earlier output has scrolled away. Waiting time pauses the session's elapsed time and is excluded from `agent.finished.durationMs`, so only actual agent work accumulates as agent duration.
+instead of under `running N`. The heartbeat excludes the waiting session from the `running` total. When no other session, gate or install is active, the heartbeat prints only the waiting line. Other active work still prints its `running N` line in the same heartbeat text. The renderer collapses whitespace in the question's first line and caps it so the line stays within its 220-character limit. It repeats on every heartbeat so the question stays visible after earlier output has scrolled away. Waiting time pauses the session's elapsed time, and `agent.finished.durationMs` excludes it, so only actual agent work accumulates as agent duration.
 
 ## The 8 KiB cap and truncation references
 
@@ -229,11 +229,11 @@ Only the process driving the run, or the direct answer path when no driver owns 
 - `missing` lists sequence numbers expected but absent; duplicates are not gaps.
 - `skipped` lists complete lines that did not parse, failed the envelope, or named an unknown type, with their 1-based line numbers. The rest of the stream still returns.
 
-`tailEvents(root, runId, { fromSeq, signal })` is an async iterator over `{ kind: "event" }`, `{ kind: "raw", text, reason, seq? }` and `{ kind: "gap", missing }` items. A stored line that is malformed, has a bad envelope or names an unknown type is yielded as `raw` rather than dropped, so a follower prints what a replay prints. It watches `.factory/events` with `fs.watch` and also polls, so a change the watch coalesces or drops still arrives within the poll period. It emits a gap marker whenever a sequence number is absent, and completes without error when the abort signal fires.
+`tailEvents(root, runId, { fromSeq, signal })` is an async iterator over `{ kind: "event" }`, `{ kind: "raw", text, reason, seq? }` and `{ kind: "gap", missing }` items. `tailEvents` yields a stored line that is malformed, has a bad envelope or names an unknown type as `raw` rather than dropping it, so a follower prints what a replay prints. It watches `.factory/events` with `fs.watch` and also polls, so a change the watch coalesces or drops still arrives within the poll period. It emits a gap marker whenever a sequence number is absent, and completes without error when the abort signal fires.
 
 ## The command inbox
 
-Commands that have no existing on-disk path arrive as files in `.factory/commands/<runId>/`. Each file is a JSON `Command` (from `packages/protocol/src/command.ts`) and is validated before it is applied. Only `answer`, `pause` and `reword` are applied here. `approve`, `abort`, `retry` and `resume` keep their existing files and state paths, and the inbox rejects them with a pointer to the command that does own them. A `reword` applies the same rules as `loomwright reword`, so it cannot change task ids, deps or `touches`. On failure, the command reports the error, removes the file and leaves the run usable.
+Commands that have no existing on-disk path arrive as files in `.factory/commands/<runId>/`. Each file is a JSON `Command` (from `packages/protocol/src/command.ts`), and the factory validates the file before it applies the command. Only `answer`, `pause` and `reword` apply here. `approve`, `abort`, `retry` and `resume` keep their existing files and state paths, and the inbox rejects them with a pointer to the command that does own them. A `reword` applies the same rules as `loomwright reword`, so it cannot change task ids, deps or `touches`. On failure, the command reports the error, removes the file and leaves the run usable.
 
 An `answer` uses the inbox only while a live driver owns the run: the active lock names that run and `driverAlive` is true. With no live driver, the writing process writes the answer directly, so it is persisted immediately instead of leaving a file for a later reader.
 
@@ -245,7 +245,7 @@ The state change, the fallback and the file rewrite are one shared function, so 
 
 While a clarify prompt waits with a live driver, the driver polls the inbox and consumes an `answer` whose question matches a pending clarification of the waiting round. It applies the answer through the same shared answer path.
 
-Answering the current question closes the prompt. An answer for a later pending question of the round is recorded and skipped when its turn comes. The command file is removed.
+Answering the current question closes the prompt. The factory records an answer for a later pending question of the round and skips it when its turn comes. The factory removes the command file.
 
 Other commands (`pause`, `reword`), invalid files and answers naming no pending question are left for `consumeCommands` at the next safe point.
 
@@ -253,11 +253,11 @@ If a wait tied to a change is interrupted, the CLI prints `answer in loomwright 
 
 `pause` stays an inbox request consumed at a safe point.
 
-The inbox is consumed at a safe point: at the top of each pipeline step, before the next phase work starts, and again after a phase step, before the driver stops or hands over to the next step. The second drain lets a reword queued while `implementing` ran apply before that step's pause, so the run does not stop with a reword still waiting.
+The driver consumes the inbox at a safe point: at the top of each pipeline step, before the next phase work starts, and again after a phase step, before the driver stops or hands over to the next step. The second drain lets a reword queued while `implementing` ran apply before that step's pause, so the run does not stop with a reword still waiting.
 
 A writer creates a temp file and renames it into place, so a reader never sees a partial file. A reader only applies complete `*.json` files.
 
-A consumed file is removed only after its effect is persisted, so a crash before that point re-delivers the command. A file that does not parse, or names another run, is reported and left unapplied.
+The factory removes a consumed file only after it persists the effect, so a crash before that point re-delivers the command. The factory reports a file that does not parse or names another run and leaves it unapplied.
 
 The direct path re-checks liveness under the run lock, but a driver can still claim the lock between that re-check and the event append. The answer stays correct in the run file and the clarification files.
 
@@ -267,7 +267,7 @@ A stored read keeps both lines and reports no gap. A live follower (`events --fo
 
 ## The two consumers
 
-`loomwright events <runId> --json` prints the stored JSONL verbatim: one stored line per line, no wrapper, sort or reformatting. The default output is already that canonical JSONL, so `--json` is only the explicit spelling. `--follow` keeps printing. `--from <n>` starts at a sequence number. A corrupt line is reported on stderr while the rest still prints.
+`loomwright events <runId> --json` prints the stored JSONL verbatim: one stored line per line, no wrapper, sort or reformatting. The default output is already that canonical JSONL, so `--json` is only the explicit spelling. `--follow` keeps printing. `--from <n>` starts at a sequence number. The command reports a corrupt line on stderr while the rest still prints.
 
 `loomwright status <runId> --watch` reprints its frame after each event, with an idle heartbeat and a polling fallback, until Ctrl-C. Both read; neither writes the stream.
 

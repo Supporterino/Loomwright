@@ -88,13 +88,13 @@ The aggregate averages the rates over tasks and sums the other medians. When B i
 
 The thresholds come from `bench.config.jsonc` (the defaults on a published install). Exit code 0 means no regression, 1 at least one regression, 2 an unknown run. `compare` refuses a result with another `schemaVersion`.
 
-Read the warnings above the table first. `compare` warns when the pinned models, the repeat count or the suite differ between the two runs. A comparison across different models says something about the models, not about your change. A task that is in only one run is listed, not compared. Rows for a run with `"complete": false` (stopped at the cost cap) cover fewer tasks than the other run, so compare the same `--task` selection.
+Read the warnings above the table first. `compare` warns when the pinned models, the repeat count or the suite differ between the two runs. A comparison across different models says something about the models, not about your change. `compare` lists a task that is in only one run and does not compare it. Rows for a run with `"complete": false` (stopped at the cost cap) cover fewer tasks than the other run, so compare the same `--task` selection.
 
 Check `specHash` in the JSON before you read a quality difference. When it differs between A and B for a task, the two runs wrote different specs. The change may then come from the spec stage and not from the later stages.
 
 ## Recommended `--repeat 3`
 
-Model runs are noisy. One run of one task can pass or fail by chance. The default thresholds are sized for medians over three repeats. Three repeats turn a pass rate into one of 0, ⅓, ⅔ or 1 per task and make one unlucky run unable to flip a median. Use `--repeat 3` for any run you want to compare. A single run (`--repeat 1`, the default) is for smoke checks and for debugging a task. More than three repeats cost proportionally more and rarely change the picture.
+Model runs are noisy. One run of one task can pass or fail by chance. The default thresholds assume medians over three repeats. Three repeats turn a pass rate into one of 0, ⅓, ⅔ or 1 per task and make one unlucky run unable to flip a median. Use `--repeat 3` for any run you want to compare. A single run (`--repeat 1`, the default) is for smoke checks and for debugging a task. More than three repeats cost proportionally more and rarely change the picture.
 
 ## Cost cap
 
