@@ -1172,7 +1172,11 @@ describe("docs site", () => {
   });
 
   test("docs test assertions cover the site files", () => {
+    // Slice before this test so the needle list itself cannot satisfy the check.
     const source = read("test", "docs.test.ts");
+    const cut = source.indexOf('test("docs test assertions cover the site files"');
+    expect(cut).toBeGreaterThan(0);
+    const before = source.slice(0, cut);
     for (const needle of [
       "zensical.toml",
       "index.md",
@@ -1181,7 +1185,7 @@ describe("docs site", () => {
       "site/",
       "https://supporterino.github.io/Loomwright/",
     ]) {
-      expect(source, needle).toContain(needle);
+      expect(before, needle).toContain(needle);
     }
   });
 });
