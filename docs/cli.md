@@ -295,7 +295,11 @@ Shows the active change and its driver, the queue, and each change's details. Th
 
 `status --json` carries the pending clarification in the run document. When every clarification is `answered`, `skipped` or `unanswered`, `status` prints no awaiting-answer line for the run.
 
-`--watch` reprints the same view after each event and at least once per `--interval` seconds (default 2), until Ctrl-C. The interval ensures an idle run still gets a fresh timestamp. On a terminal it clears the screen. When piped, it prints a separator between frames, so a second terminal can watch a long run. If the change has no `.factory/events/<id>.jsonl` (an older run or one that never bound), it falls back to reprinting at `--interval`. `--interval` is the heartbeat period and the fallback poll period; it does not delay a frame that an event triggers. `--watch` and `--json` exclude each other. [docs/events.md](events.md) documents the stream it follows.
+`--watch` reprints the same view after each event and at least once per `--interval` seconds (default 2), until Ctrl-C. The interval ensures an idle run still gets a fresh timestamp. On a terminal it clears the screen. When piped, it prints a separator between frames, so a second terminal can watch a long run.
+
+If the change has no `.factory/events/<id>.jsonl` (an older run or one that never bound), it falls back to reprinting at `--interval`.
+
+`--interval` is the heartbeat period and the fallback poll period; it does not delay a frame that an event triggers. `--watch` and `--json` exclude each other. [docs/events.md](events.md) documents the stream it follows.
 
 `--task <id>` (needs a change id; not with `--json` or `--watch`) prints one task's full detail instead of the table: status, failures (`2 of 4`), the whole last error and last gate output, handoff risks and open questions, touches, deps, worktree, branch, the base commit the last attempt started on, the operator answers from `retry --answer`, and the last five history entries. The table truncates the last error; this view does not. If the task is unknown, the command reports a usage error (exit 2).
 
@@ -553,7 +557,11 @@ Builds or incrementally updates the one workspace graph (`graphify-out/`, gitign
 loomwright bench ponytail [--runs N] [--case ID[,ID]] [--levels lite,full,ultra] [--yes] [--json]
 ```
 
-Runs each bench case (`slugify`, a new function; `paginate-fix`, a fix in existing code) N times (default 3) with and without the Ponytail add-on, on your configured models. `--levels` compares several Ponytail levels against "without"; `--case` picks cases. It compares tokens, lines changed, first-attempt gate pass rate, retries, scenario test coverage and review findings as medians with min–max. Tokens count every run; the other metrics count only runs that finished, and the table shows how many did. Results go to `docs/bench/ponytail-<date>.md` and `.json`, saved after every run (`"complete": false` until the end).
+Runs each bench case (`slugify`, a new function; `paginate-fix`, a fix in existing code) N times (default 3) with and without the Ponytail add-on, on your configured models. `--levels` compares several Ponytail levels against "without"; `--case` picks cases.
+
+It compares tokens, lines changed, first-attempt gate pass rate, retries, scenario test coverage and review findings as medians with min–max. Tokens count every run; the other metrics count only runs that finished, and the table shows how many did.
+
+Results go to `docs/bench/ponytail-<date>.md` and `.json`, saved after every run (`"complete": false` until the end).
 
 The command makes real model calls, so it prints an estimate first and asks for confirmation. `--yes` skips the question.
 
@@ -619,7 +627,11 @@ git -C repos/backend commit -am "fix: regenerate the lockfile"
 loomwright retry add-search --task 2.1     # or resume
 ```
 
-When the next attempt of a kept task worktree starts, it rebases onto the new head (uncommitted work travels along as a `git stash -u`). If the factory cannot replay the stale work, it saves that work to `.factory/runs/<id>/stale/<task>-<attempt>.patch`. It resets the worktree to the head and emits a `task.rebased` event that says so. The AI repo then shows the submodule pointer as modified. Do not commit it by hand: `loomwright land <id> --yes` commits the matching pointer bump on the AI repo's `change/<id>` and merges. Without `--yes` it asks; without a terminal it refuses.
+When the next attempt of a kept task worktree starts, it rebases onto the new head (uncommitted work travels along as a `git stash -u`).
+
+If the factory cannot replay the stale work, it saves that work to `.factory/runs/<id>/stale/<task>-<attempt>.patch`. It resets the worktree to the head and emits a `task.rebased` event that says so.
+
+The AI repo then shows the submodule pointer as modified. Do not commit it by hand: `loomwright land <id> --yes` commits the matching pointer bump on the AI repo's `change/<id>` and merges. Without `--yes` it asks; without a terminal it refuses.
 
 ### Cross-repo artifacts
 
@@ -705,7 +717,9 @@ A `client` task whose `touches` overlap `contracts/openapi.yaml` or `src/api/**`
 { "commits": { "subjectMaxLength": 72 } }
 ```
 
-Task, quick and review-fix commits share one subject pipeline. The factory strips a known Conventional Commit prefix (`<type>:` or `<type>(<scope>):`). An explicit type wins and a configured scope wins. An area or package prefix (`<area>: <text>`) becomes the scope when no scope is configured. The factory caps the assembled subject, including type, emoji and scope, at `commits.subjectMaxLength` on a word boundary by default (a single long token is cut hard, with no ellipsis). When the subject is cut, the full title is placed in the commit body before trailers.
+Task, quick and review-fix commits share one subject pipeline. The factory strips a known Conventional Commit prefix (`<type>:` or `<type>(<scope>):`). An explicit type wins and a configured scope wins. An area or package prefix (`<area>: <text>`) becomes the scope when no scope is configured.
+
+The factory caps the assembled subject, including type, emoji and scope, at `commits.subjectMaxLength` on a word boundary by default (a single long token is cut hard, with no ellipsis). When the subject is cut, the full title is placed in the commit body before trailers.
 
 Review-fix commits with a stored finding use `fix(<path>): <first clause>`, where `<path>` is the finding's file path and `<first clause>` is the first sentence of the problem. The full finding (severity, what, problem, fix, impact, location) goes in the commit body. If the finding has no file, the commit omits the scope; a configured scope still wins. Fix follow-ups without a finding fall back to the title-based `fix` subject.
 
