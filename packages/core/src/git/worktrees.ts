@@ -38,12 +38,16 @@ export async function addTaskWorktree(
   const branch = taskBranch(id, task);
   if (existsSync(join(path, ".git"))) return { path, branch, created: false };
   mkdirSync(dirname(path), { recursive: true });
-  // A stale registration (worktree dir deleted by hand) would block `worktree add`.
-  await gitOk(["worktree", "prune"], { cwd: repoDir });
   const args = (await refExists(repoDir, `refs/heads/${branch}`))
     ? ["worktree", "add", "-q", path, branch]
     : ["worktree", "add", "-q", "-b", branch, path, changeBranch(id)];
-  await gitOk(args, { cwd: repoDir });
+  const added = await git(args, { cwd: repoDir });
+  if (added.code !== 0) {
+    // A stale registration (worktree dir deleted by hand) blocks `worktree add`; prune only
+    // after that failure, so a concurrent task's in-progress add is never pruned away.
+    await gitOk(["worktree", "prune"], { cwd: repoDir });
+    await gitOk(args, { cwd: repoDir });
+  }
   return { path, branch, created: true };
 }
 

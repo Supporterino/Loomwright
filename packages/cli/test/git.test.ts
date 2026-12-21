@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RepoConfig } from "@loomwright/core/config/schema";
 import { PreconditionError } from "@loomwright/core/errors";
@@ -364,6 +364,24 @@ describe("task worktrees and the merge queue", () => {
     expect(await gitOut(wt.path, "log", "-1", "--format=%b")).toBe(
       "full finding paragraph\n\nChange-Id: add-x",
     );
+  });
+
+  test("a hand-deleted worktree's stale registration does not block recreating it", async () => {
+    const first = await addTaskWorktree(fx.root, backend, "backend", "add-x", "1.1");
+    rmSync(first.path, { recursive: true, force: true });
+    const again = await addTaskWorktree(fx.root, backend, "backend", "add-x", "1.1");
+    expect(again.created).toBe(true);
+    expect(existsSync(join(again.path, ".git"))).toBe(true);
+    expect(await gitOut(again.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("change/add-x--1.1");
+  });
+
+  test("concurrent task worktrees are both created and usable", async () => {
+    const [a, b] = await Promise.all([
+      addTaskWorktree(fx.root, backend, "backend", "add-x", "1.1"),
+      addTaskWorktree(fx.root, backend, "backend", "add-x", "1.2"),
+    ]);
+    expect(await gitOut(a.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("change/add-x--1.1");
+    expect(await gitOut(b.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("change/add-x--1.2");
   });
 
   test("parallel tasks merge one at a time, rebased, with trailers, worktrees removed", async () => {

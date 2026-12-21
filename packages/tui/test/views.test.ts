@@ -2031,9 +2031,9 @@ describe("the interactive entry", () => {
     const run = runState();
     const factory = listFactory(statusDoc([{ run, tokens: 0, cost: 0 }]), [run]);
 
-    const opened = await driveTui(factory, async (input) => {
-      input.press("?");
-      await pause();
+    const opened = await driveTui(factory, async (input, output) => {
+      await until(() => output.text().includes(run.id), "the run list");
+      await pressUntil(input, "?", "the help panel", () => output.text().includes("Esc close"));
       input.press("q");
     });
     expect(opened.code).toBe(0);
@@ -2041,11 +2041,13 @@ describe("the interactive entry", () => {
 
     let mark = 0;
     const closed = await driveTui(factory, async (input, output) => {
-      input.press("?");
-      await pause();
-      input.press("\u001b");
+      await until(() => output.text().includes(run.id), "the run list");
+      await pressUntil(input, "?", "the help panel", () => output.text().includes("Esc close"));
       mark = output.writes.length;
-      await pause();
+      await pressUntil(input, "\u001b", "the closed help panel", () => {
+        const after = output.writes.slice(mark).join("");
+        return after.includes("new change") && !after.includes("Help");
+      });
       input.press("q");
     });
     expect(closed.code).toBe(0);
