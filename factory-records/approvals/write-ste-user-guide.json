@@ -1,0 +1,21 @@
+{
+  "changeId": "write-ste-user-guide",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "a9c6c56ef4000e656fb1db1ca23ce8f2ab33efb9",
+  "hash": "753e567e55e6abaf0d260a8b5df18f605a38528758c87a4d28400e881dab4359",
+  "approvedAt": "2026-12-21T14:24:58.839Z",
+  "history": [
+    {
+      "hash": "85ebc6f25416d7e925c81c0065b581d6af47cac7ad41526d68cb880b4a3b820b",
+      "specCommit": "e84d36b4d2070d982f7de73504c9094502c13e8b",
+      "at": "2026-12-21T13:43:57.711Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "621c40c9b04dac7ee7a956f10641057ff1b7f5d050c92b11f6f98726d8e8717a",
+      "specCommit": "a19e684d8fbf1f80b4057b6adcd01a3d665e9591",
+      "at": "2026-12-21T14:04:24.761Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
