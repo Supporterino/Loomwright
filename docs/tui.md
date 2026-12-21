@@ -175,8 +175,7 @@ the current state with the same labels. Both the footer and this table name the 
 3. In text mode, type the request.
 4. In text mode, press `Ctrl-J` to insert a newline.
 5. In text mode, press `Enter` to start the change.
-6. In file mode, type a path.
-7. In file mode, select a completion match.
+6. In file mode, type a path; completion lists matches.
 
 In text mode, the TUI refuses a blank or whitespace-only request with `the request is empty` and starts
 nothing. In file mode, the panel shows the resolved path, the byte size and a preview of the first
