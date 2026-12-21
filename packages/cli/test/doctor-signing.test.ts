@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, readdirSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DoctorReport } from "@loomwright/core/doctor/doctor";
@@ -11,8 +11,8 @@ import {
 import { cli } from "../../../test/helpers.ts";
 
 const BIN = join(import.meta.dir, "../../../test/fixtures/bin");
-const leftovers = (): string[] =>
-  readdirSync(tmpdir()).filter((n) => n.startsWith("loomwright-sign-"));
+const leftovers = (root: string): string[] =>
+  readdirSync(root).filter((n) => n.startsWith("loomwright-sign-"));
 
 describe("doctor commit signing", () => {
   let fx: Fixture;
@@ -43,12 +43,23 @@ describe("doctor commit signing", () => {
     fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
     const path = await stub("gpg-hang");
     process.env.AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS = "1000";
-    const before = leftovers();
-    const check = await signingCheck();
-    expect(check?.status).toBe("fail");
-    expect(check?.detail).toContain(path);
-    expect(check?.fix).toContain('"sign": false');
-    expect(leftovers()).toEqual(before);
+    // Other test files run in parallel and also create loomwright-sign-* dirs in tmpdir();
+    // point this check's os.tmpdir() at a private root so the leftovers assertion is isolated.
+    const savedTmpdir = process.env.TMPDIR;
+    const tmpHome = mkdtempSync(join(tmpdir(), "doctor-signing-home-"));
+    try {
+      process.env.TMPDIR = tmpHome;
+      const before = leftovers(tmpHome);
+      const check = await signingCheck();
+      expect(check?.status).toBe("fail");
+      expect(check?.detail).toContain(path);
+      expect(check?.fix).toContain('"sign": false');
+      expect(leftovers(tmpHome)).toEqual(before);
+    } finally {
+      if (savedTmpdir === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = savedTmpdir;
+      rmSync(tmpHome, { recursive: true, force: true });
+    }
   });
 
   test("signing not enabled (commit.gpgsign=false): the check is skipped", async () => {
