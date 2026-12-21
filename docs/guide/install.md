@@ -19,8 +19,9 @@ You also need credentials for the model providers you configure. Export them (`A
 2. If you use Bun, run `bunx @loomwright/cli init` in the workspace root.
 3. If you use npm, run `npx @loomwright/cli init` in the workspace root.
 4. Edit `factory.config.jsonc` for your workspace.
-5. Run `loomwright doctor` to check the setup.
-6. Run `loomwright completion --install` to install shell completion.
+5. Install the command globally: run `npm install --global @loomwright/cli`.
+6. Run `loomwright doctor` to check the setup.
+7. Run `loomwright completion --install` to install shell completion.
 
 After a global install with `npm install --global @loomwright/cli`, the command is `loomwright init`.
 
