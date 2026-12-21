@@ -132,7 +132,7 @@ messages stay unchanged.
 ## `ask`
 
 `Ask` is `(question, initial?, signal?) => Promise<string | undefined>`. `undefined` means that
-the prompt could not be answered (no TTY) or that the user stopped. The port exposes
+there is no TTY to answer the prompt or that the user stopped. The port exposes
 `AgentRuntime.ask`. Orchestration prefers its injected `deps.ask`. Otherwise it calls
 `runtime.ask`. The opencode adapter delegates to the injected prompt. `StubRuntime` answers
 through its `ask` hook. Pending records, timeouts, the waiting heartbeat, events, Ctrl-C guidance
