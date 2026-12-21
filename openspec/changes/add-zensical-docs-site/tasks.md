@@ -1,0 +1,17 @@
+## 1. loomwright
+- [ ] 1.1 Add Zensical config and docs pages
+  - repo: loomwright
+  - deps: none
+  - touches: zensical.toml, docs/index.md, docs/writing-style.md
+- [ ] 1.2 Add GitHub Pages docs workflow
+  - repo: loomwright
+  - deps: none
+  - touches: .github/workflows/docs.yml
+- [ ] 1.3 Ignore site output and link the docs site from the README
+  - repo: loomwright
+  - deps: none
+  - touches: README.md, .gitignore
+- [ ] 1.4 Add docs-site assertions to docs tests
+  - repo: loomwright
+  - deps: 1.1, 1.2, 1.3
+  - touches: test/docs.test.ts
