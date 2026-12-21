@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { headerLine } from "../scripts/e2e-header.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -1213,6 +1213,27 @@ describe("docs site", () => {
       "https://supporterino.github.io/Loomwright/",
     ]) {
       expect(before, needle).toContain(needle);
+    }
+  });
+
+  test("reference pages: relative links still resolve", () => {
+    const pages = [
+      "docs/cli.md",
+      "docs/tui.md",
+      "docs/events.md",
+      "docs/deprecations.md",
+      "docs/runtime-adapters.md",
+      "docs/bench/README.md",
+    ];
+    for (const file of pages) {
+      const page = read(file);
+      for (const match of page.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+        const target = match[1];
+        if (target === undefined || target.startsWith("http")) continue;
+        const path = target.split("#")[0];
+        if (path === undefined || path === "") continue;
+        expect(existsSync(join(ROOT, dirname(file), path)), `${file}: ${target}`).toBe(true);
+      }
     }
   });
 });
