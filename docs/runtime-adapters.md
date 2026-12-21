@@ -2,9 +2,9 @@
 
 The pipeline talks to an agent runtime only through the neutral port in
 `packages/core/src/runtime/types.ts`. The opencode adapter in
-`packages/core/src/runtime/adapters/opencode/` is the first implementation; this guide is what a
-second adapter has to provide. ADR [0063](decisions/0063-agent-runtime-port.md) records the
-decision.
+`packages/core/src/runtime/adapters/opencode/` is the first implementation. This guide
+describes what a second adapter must provide. ADR
+[0063](decisions/0063-agent-runtime-port.md) records the decision.
 
 ## Port surface
 
@@ -24,32 +24,33 @@ decision.
 | `ask(question, initial?, signal?)` | Clarification transport; see [`ask`](#ask).                                                                               |
 
 `AgentSession` has `id`, `provider`, `prompt(text, signal?)` and `cancel()`. `provider` is the
-adapter-parsed provider id for the session's model, which orchestration uses to group rate limits.
-`prompt()` sends one turn and resolves when the turn finishes; the optional `signal` aborts it.
-`cancel()` interrupts a running turn and is a no-op when the session is idle. Aborting the signal
-and calling `cancel()` share the adapter's interrupt path so both produce a `Turn` with
-`outcome: "interrupted"`.
+adapter-parsed provider id for the session's model. Orchestration groups rate limits by
+`provider`. `prompt()` sends one turn. It resolves when the turn finishes. The optional `signal`
+aborts the turn. `cancel()` interrupts a running turn. When the session is idle, `cancel()` does
+nothing. The adapter uses one interrupt path for signal aborts and `cancel()` calls. Both
+produce a `Turn` with `outcome: "interrupted"`.
 
 ### Turns
 
-`SessionSpec` carries everything a turn needs, in neutral form: `agent` (agent id), `model` (the
-unparsed config string), `context` (including the working directory), `title`, `onActivity`
-progress callback, and the optional `role`, `workingDir`, `permissions`, `skills`, `mcpGrants`
-and `timeoutMs`. Orchestration populates these fields and passes the original model string
-through untouched; the adapter parses it (see [Model-id parsing](#model-id-parsing)).
+Orchestration creates sessions with `open(spec)` and runs turns with `prompt()`. `SessionSpec`
+carries everything a turn needs, in neutral form: `agent` (agent id), `model` (the unparsed config
+string), `context` (including the working directory), `title`, `onActivity` progress callback,
+and the optional `role`, `workingDir`, `permissions`, `skills`, `mcpGrants` and `timeoutMs`.
+Orchestration populates these fields. It passes the original model string through untouched. The
+adapter parses the model string (see [Model-id parsing](#model-id-parsing)).
 
 `Turn` carries `text`, `outcome` (`"succeeded" | "failed" | "interrupted"`), `usage`, optional
 `error`, optional `failureKind` and optional structured `handoff`. `failureKind` is one of
-`rate-limit`, `timeout`, `provider`, `interrupted`, `protocol` or `unknown`; use
-`classifyFailure()` in `runtime/types.ts` when the runtime produces no structured class. The
-human-readable `error` string stays because retry and rate-limit logic reads it.
+`rate-limit`, `timeout`, `provider`, `interrupted`, `protocol` or `unknown`. When the runtime
+produces no structured class, call `classifyFailure()` in `runtime/types.ts`. The human-readable
+`error` string stays because retry and rate-limit logic reads it.
 
 ### Cancellation
 
-Cancellation goes through the same abort path as a timeout. A turn timeout is reported with the
-existing `turn timed out` error and `failureKind: "timeout"`; `outcome` stays `"interrupted"` or
-`"failed"` as the runtime reports. The opencode adapter sends `/interrupt` once per active turn
-and then reads the session messages for the final state.
+Cancellation uses the same abort path as a timeout. A turn timeout reports the existing
+`turn timed out` error and `failureKind: "timeout"`. `outcome` stays `"interrupted"` or `"failed"`
+as the runtime reports. The opencode adapter sends `/interrupt` once per active turn. It then
+reads the session messages for the final state.
 
 ## Capabilities
 
@@ -63,10 +64,10 @@ and then reads the session messages for the final state.
 | `variants`          | Any reachable model id containing `#`.                                    |
 | `structuredHandoff` | Informational only, never a hard requirement.                             |
 
-`runtime/capabilities.ts` checks configured needs before a pipeline starts and throws a
-`PreconditionError` naming the runtime kind, capability and config key, for example
-`runtime "stub" does not support capability "mcp" required by mcp.roles.implementer`. No session
-opens on refusal. The opencode adapter reports the first four `true` and
+`runtime/capabilities.ts` checks configured needs before a pipeline starts. It throws a
+`PreconditionError` that names the runtime kind, capability and config key. For example:
+`runtime "stub" does not support capability "mcp" required by mcp.roles.implementer`. On refusal,
+no session opens. The opencode adapter reports the first four `true` and
 `structuredHandoff: false`.
 
 `structuredHandoff: false` keeps the existing flow in `runtime/handoff.ts`: the handoff
@@ -78,13 +79,13 @@ instruction, JSON extraction and one repair prompt. A runtime that reports
 Adapters map runtime-specific streams to `SessionActivity` before orchestration or the TUI sees
 them. The five kinds are `step-started`, `tool`, `tool-done`, `step-done` (with `usage`) and
 `retry` (with an optional `reason`). The opencode adapter maps its SSE events in
-`adapters/opencode/events.ts` (`mapOpencodeEvent`); unknown and foreign events are ignored.
-Deliver progress through `SessionSpec.onActivity`; progress is display-only and a listener error
-must not break the turn.
+`adapters/opencode/events.ts` (`mapOpencodeEvent`). It ignores unknown and foreign events. Deliver
+progress through `SessionSpec.onActivity`. Progress is display-only, and a listener error must not
+break the turn.
 
 Orchestration maps those activities to the existing `agent.activity` / `agent.retry` run events.
-There is no protocol change and `PROTOCOL_VERSION` stays `1`. Orchestration and TUI must not
-parse runtime events or import adapter modules; `test/architecture.test.ts` enforces that
+There is no protocol change and `PROTOCOL_VERSION` stays `1`. Orchestration and the TUI must not
+parse runtime events or import adapter modules. `test/architecture.test.ts` enforces that
 boundary for `pipeline`, `scheduler`, `gates`, `state`, `usage`, `events` and `packages/tui/src`.
 
 ## Model-id parsing
@@ -92,51 +93,51 @@ boundary for `pipeline`, `scheduler`, `gates`, `state`, `usage`, `events` and `p
 Config model ids use `provider/model` with an optional `#variant` suffix, for example
 `anthropic/claude-sonnet-5-5#fast`. The adapter owns parsing (`splitModel` in
 `adapters/opencode/model.ts`), because another runtime may use a different format. The pipeline
-passes the original model string through the port and never splits it; it groups rate limits by
+passes the original model string through the port and never splits it. It groups rate limits by
 `AgentSession.provider`, which the adapter sets from its own parse. A runtime without variant
-support reports `variants: false` and the capability check refuses a `#variant` model.
+support reports `variants: false`. The capability check then refuses a `#variant` model.
 
 ## Permission, MCP and skill mapping
 
 The neutral request carries allow/deny `PermissionGrant` rules, the role, `skills` ids and
 `mcpGrants` patterns. The adapter maps them onto its own session/agent configuration:
 - Permission prompts must never block a headless turn. The opencode adapter rejects every
-  `permission.asked` event through `/reply`, logs `permission-rejected`, and interrupts the
-  session if the reply fails (`rejectOpencodePermission`).
-- Skills and MCP grants map to the runtime's agent or tool configuration; the opencode adapter
+  `permission.asked` event through `/reply`. It logs `permission-rejected`. If the reply fails, it
+  interrupts the session (`rejectOpencodePermission`).
+- Skills and MCP grants map to the runtime's agent or tool configuration. The opencode adapter
   relies on the rendered `.opencode/agents` definitions and plugin rules for the actual mapping.
-- A runtime that cannot express a configured feature reports the matching capability `false`;
-  orchestration refuses before a session opens (see [Capabilities](#capabilities)).
+- If a runtime cannot express a configured feature, it reports the matching capability `false`.
+  Orchestration refuses before a session opens (see [Capabilities](#capabilities)).
 
 ## Model and credential listings (doctor and availability hooks)
 
-`listModels()` and `listCredentials()` feed `doctor` and the availability checks. Return value
-types, not thrown errors: a listing either has `ok: true` with its data or `ok: false` with a
+`listModels()` and `listCredentials()` feed `doctor` and the availability checks. They return
+value types, not thrown errors. A listing has `ok: true` with its data or `ok: false` with a
 `problem` string.
 - `checkAvailability()` must never start the private server or mutate user state. The opencode
   adapter checks the installed version, the base range (`2.1.2`–`< 3.0.0`, tested `2.2.0`) and
-  the feature floors (`mcp.roles` → `2.2.0`, npm `@opencode/cli@2.2.0`), keeping the existing
+  the feature floors (`mcp.roles` → `2.2.0`, npm `@opencode/cli@2.2.0`). It keeps the existing
   problem and fix strings.
-- `listCredentials()` reads the user's store with `opencode auth export` in a curated environment
-  and returns only `{ provider, label, active }` summaries. Secret values never cross the port.
-- `listModels()` lists models with `opencode models --standalone` in a throwaway database, after
-  importing the scoped stored credentials with `opencode auth import --standalone`. The temporary
-  database is always removed and the user's database is never written.
+- `listCredentials()` reads the user's store with `opencode auth export` in a curated environment.
+  It returns only `{ provider, label, active }` summaries. Secret values never cross the port.
+- `listModels()` imports the scoped stored credentials with `opencode auth import --standalone`.
+  It then lists models with `opencode models --standalone` in a throwaway database. The adapter
+  always removes the temporary database. It never writes the user's database.
 
 Feature floors live in the adapter descriptor (`adapters/opencode/features.ts`
-`OPENCODE_FEATURES`, `opencodeRequirement`). `workspace/sync.ts`, CLI `init`/`update` and
-`doctor` ask the active adapter through the registry; the lock key `tools.opencode` and the
-existing messages stay unchanged.
+`OPENCODE_FEATURES`, `opencodeRequirement`). `workspace/sync.ts`, CLI `init`/`update` and `doctor`
+ask the active adapter through the registry. The lock key `tools.opencode` and the existing
+messages stay unchanged.
 
 ## `ask`
 
-`Ask` is `(question, initial?, signal?) => Promise<string | undefined>`; `undefined` means the
-prompt could not be answered (no TTY) or the user stopped. The port exposes `AgentRuntime.ask`.
-Orchestration prefers its injected `deps.ask` and otherwise calls `runtime.ask`; the opencode
-adapter delegates to the injected prompt, and `StubRuntime` answers through its `ask` hook.
-Pending records, timeouts, the waiting heartbeat, events, Ctrl-C guidance and `questions.md`
-stay in orchestration (`pipeline/clarify.ts`, `pipeline/design.ts`); the adapter never owns that
-state.
+`Ask` is `(question, initial?, signal?) => Promise<string | undefined>`. `undefined` means that
+the prompt could not be answered (no TTY) or that the user stopped. The port exposes
+`AgentRuntime.ask`. Orchestration prefers its injected `deps.ask`. Otherwise it calls
+`runtime.ask`. The opencode adapter delegates to the injected prompt. `StubRuntime` answers
+through its `ask` hook. Pending records, timeouts, the waiting heartbeat, events, Ctrl-C guidance
+and `questions.md` stay in orchestration (`pipeline/clarify.ts`, `pipeline/design.ts`). The
+adapter never owns that state.
 
 ## Registry registration
 
@@ -152,22 +153,23 @@ export interface RuntimeAdapterDescriptor {
 }
 ```
 
-For registry registration, add the descriptor to the registry's adapter map, keyed by its
-`kind`. `createRuntime`, `checkRuntimeAvailability` and `runtimeRequirement` look it up by
-`config.runtime.kind`. Both composition roots (`packages/core/src/factory.ts` and
+For registry registration, add the descriptor to the registry's adapter map. Key the entry by its
+`kind`. `createRuntime`, `checkRuntimeAvailability` and `runtimeRequirement` look up the
+descriptor by `config.runtime.kind`. Both composition roots (`packages/core/src/factory.ts` and
 `packages/cli/src/commands/pipeline-commands.ts`), workspace sync and `doctor` use the registry
-rather than importing an adapter. Only the adapter tree and the registry/composition seam may
-import adapter modules; the dependency-boundary test in `test/architecture.test.ts` enforces it.
+instead of importing an adapter. Only the adapter tree and the registry/composition seam may
+import adapter modules. The dependency-boundary test in `test/architecture.test.ts` enforces this
+rule.
 
-`runtime.kind` is the config key selecting the adapter. Its schema is `z.enum(["opencode"])` with
-default `"opencode"`; a future adapter adds its kind to the enum and the registry, without a
+`runtime.kind` is the config key that selects the adapter. Its schema is `z.enum(["opencode"])`
+with default `"opencode"`. A future adapter adds its kind to the enum and the registry without a
 schema-version bump.
 
 ## Stub testing (`StubRuntime`)
 
-Use `StubRuntime` from `test/fixtures/scripted-runtime.ts` in tests (`ScriptedRuntime` remains an
-alias so existing imports keep working). For stub testing, no opencode and no model are needed;
-the stub implements the full port:
+Use `StubRuntime` from `test/fixtures/scripted-runtime.ts` in tests. `ScriptedRuntime` remains an
+alias so existing imports keep working. For stub testing, you need no opencode and no model. The
+stub implements the full port:
 - a script callback returns edits, a partial handoff, raw text, outcome/error, a delay and
   optional `SessionActivity` values;
 - `USAGE_PER_TURN` is the per-turn usage; `calls`, `running` and `maxByAgent` expose concurrency;
@@ -181,7 +183,7 @@ the stub implements the full port:
 ## OpenCode-specific behaviour for now
 
 Rendering and the plugin remain opencode-specific. A second adapter does not need to render
-`.opencode/` and these stay unchanged until a later change generalises them:
+`.opencode/`. These items stay unchanged until a later change generalises them:
 - `.opencode/agents`, `.opencode/opencode.jsonc`, `.opencode/skills` and `.opencode/schemas`
   rendering, and the standards templates;
 - the guard plugin bundle (`templates/plugin/factory-plugin.txt`, rendered to
@@ -189,35 +191,39 @@ Rendering and the plugin remain opencode-specific. A second adapter does not nee
 - the rendered MCP/skills configuration and opencode session context files.
 
 The opencode adapter owns everything runtime-specific under
-`packages/core/src/runtime/adapters/opencode/`: lifecycle and private DB, credential export and
-sync, permission rejection, model-id parsing, SSE mapping, availability and listing hooks, and
-feature floors.
+`packages/core/src/runtime/adapters/opencode/`. This includes lifecycle and private DB, credential
+export and sync, permission rejection, model-id parsing, SSE mapping, availability and listing
+hooks, and feature floors.
 
 ## Second-adapter checklist
 
-A second adapter must provide the following; use this second-adapter checklist when adding one:
-1. **Lifecycle:** `start()` (start its server/process as needed), `stop()`/`close()` and
-   idempotency; `checkAvailability()` without starting anything.
-2. **Turns:** `open(spec)` creating a session and `prompt(text, signal?)` running a turn and
-   returning a `Turn` with text, outcome, per-turn usage and `failureKind`.
-3. **Cancellation/interrupt:** aborting the prompt signal or calling `cancel()` interrupts the
-   in-flight turn; cancelling an idle session is a no-op; timeouts classify as `timeout`.
-4. **Events:** map the runtime's stream/SSE to `SessionActivity` (`step-started`, `tool`,
-   `tool-done`, `step-done`, `retry`) and pass it through `onActivity`; do not touch the
-   protocol.
-5. **Permission/MCP/skill mapping:** apply allow/deny permission rules without blocking headless
-   turns, map skills and MCP grants or report the capability `false`.
-6. **Model-id parsing:** parse `provider/model#variant` (or its own format) inside the adapter,
-   expose the parsed provider as `AgentSession.provider`, and refuse variants with
-   `variants: false`.
-7. **Listings/doctor hooks:** implement `listModels()` and `listCredentials()` returning summaries
-   with no secrets, and `checkAvailability()` with problem/fix messages.
-8. **`ask` transport:** expose `ask` or delegate to the injected prompt; leave waiting state in
-   orchestration.
-9. **Capability flags:** report `mcp`, `skills`, `webSearch`, `variants`, `structuredHandoff`.
-10. **Registry registration:** export a `RuntimeAdapterDescriptor`, add it to the registry map and
-    add the kind to the `runtime.kind` enum in `packages/core/src/config/schema.ts`.
-11. **Version/floor metadata:** return any extra `ToolRequirement` from `requirement(config)` and
-    keep any lock key behaviour explicit.
-12. **Tests:** add unit tests with `StubRuntime` (scripted edits/handoffs, capability overrides,
-    `ask`, cancellation) and keep the dependency-boundary test green.
+A second adapter must provide the following. Use this second-adapter checklist when you add one:
+1. **Lifecycle:** Implement `start()` to start the runtime server or process as needed.
+2. **Lifecycle:** Implement `stop()` and `close()` to stop the runtime and release its resources.
+3. **Lifecycle:** Make `start()`, `stop()` and `close()` idempotent.
+4. **Availability:** Implement `checkAvailability()` without starting anything.
+5. **Turns:** Implement `open(spec)` to create a session.
+6. **Turns:** Implement `prompt(text, signal?)` to run one turn. Return a `Turn` with text, outcome, per-turn usage and `failureKind`.
+7. **Cancellation:** Interrupt the in-flight turn when the prompt signal aborts or the caller calls `cancel()`.
+8. **Cancellation:** Make `cancel()` a no-op when the session is idle.
+9. **Cancellation:** Classify a timeout as `timeout`.
+10. **Events:** Map the runtime's stream/SSE to `SessionActivity` (`step-started`, `tool`, `tool-done`, `step-done`, `retry`).
+11. **Events:** Pass mapped activity through `onActivity`.
+12. **Events:** Do not change the protocol.
+13. **Permission/MCP/skill mapping:** Apply allow/deny permission rules without blocking headless turns.
+14. **Permission/MCP/skill mapping:** Map skills and MCP grants, or report the capability `false`.
+15. **Model-id parsing:** Parse `provider/model#variant` (or the runtime's own format) inside the adapter.
+16. **Model-id parsing:** Expose the parsed provider as `AgentSession.provider`.
+17. **Model-id parsing:** Refuse variants when you report `variants: false`.
+18. **Listings/doctor hooks:** Implement `listModels()` and `listCredentials()` returning summaries with no secrets.
+19. **Listings/doctor hooks:** Implement `checkAvailability()` with problem/fix messages.
+20. **`ask` transport:** Expose `ask` or delegate to the injected prompt.
+21. **`ask` transport:** Leave waiting state in orchestration.
+22. **Capability flags:** Report `mcp`, `skills`, `webSearch`, `variants`, `structuredHandoff`.
+23. **Registry registration:** Export a `RuntimeAdapterDescriptor`.
+24. **Registry registration:** Add the descriptor to the registry map.
+25. **Registry registration:** Add the kind to the `runtime.kind` enum in `packages/core/src/config/schema.ts`.
+26. **Version/floor metadata:** Return any extra `ToolRequirement` from `requirement(config)`.
+27. **Version/floor metadata:** Keep any lock key behaviour explicit.
+28. **Tests:** Add unit tests with `StubRuntime` (scripted edits/handoffs, capability overrides, `ask`, cancellation).
+29. **Tests:** Keep the dependency-boundary test green.
