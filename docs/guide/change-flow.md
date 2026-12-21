@@ -4,10 +4,10 @@ Loomwright runs a change from a request to a local merge. In Loomwright, spec ap
 
 ## Steps
 
-1. **Run.** Start the change with `loomwright run "<request>"`. The orchestrator names the change, maps the affected repos and writes the spec to `openspec/changes/<id>/`. `run` stops before approval.
-2. **Approve.** Read the spec. Edit it if it is not correct. Run `loomwright approve <id>`. Approval commits the spec and records its hash. Spec approval is the only human gate.
-3. **Implementation.** Start the implementation. Tasks run in parallel worktrees. Each task gets its affected-test gate. A task that fails three times pauses the change with a report.
-4. **Review, contracts and full suite.** Run the review with contracts and the full suite. Each touched repo gets one reviewer and one tester pass. Findings and failures become fix tasks. Then Loomwright runs the contract gate and the contract review, and every touched repo runs its full suite. If a finding concerns the spec, the change pauses until you run `loomwright reword <id>` or `loomwright reapprove <id>`.
+1. **Run.** Start the change with `loomwright run "<request>"`. The orchestrator names the change and picks the likely repos. Explorers map each repo, and the architect writes the spec to `openspec/changes/<id>/`. `run` stops before approval.
+2. **Approve.** Read the spec. Edit it if it is not correct. Run `loomwright approve <id>`. Approval commits the spec and records its hash. Spec approval is the only human gate. After approval, Loomwright continues automatically through implementation, review, contracts and the full suite. Pass `--no-continue` to record the approval only.
+3. **Implementation.** Loomwright starts the implementation after `approve`. Tasks run in parallel worktrees. Each task gets its affected-test gate. A task that fails three times pauses the change with a report.
+4. **Review, contracts and full suite.** Loomwright runs the review after implementation. Each touched repo gets one reviewer and one tester pass. Findings and failures become fix tasks. Then Loomwright runs the contract gate and the contract review, and every touched repo runs its full suite. If a finding concerns the spec, the change pauses until you run `loomwright reword <id>` or `loomwright reapprove <id>`.
 5. **Close.** At close, Loomwright mirrors the checkboxes, bumps the pointers, archives the spec and writes the report to `.factory/reports/<id>.md`. It makes local commits only.
 
 If the review is clean, run `loomwright land <id>`. `loomwright land <id>` merges locally into the base branches and cleans up.

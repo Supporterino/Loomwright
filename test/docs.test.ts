@@ -1216,6 +1216,10 @@ describe("guide change flow", () => {
     for (const term of ["Implement", "Review", "contracts", "full suite", "Close"])
       expect(page, term).toContain(term);
     expect(page).toContain("only human gate");
+    expect(page).toContain("Explorers map each repo");
+    expect(page).toContain("architect writes the spec");
+    expect(page).toContain("continues automatically");
+    expect(page).not.toContain("Start the implementation");
     expect(page).toContain("commits stay local");
     expect(page).toContain("nothing is pushed");
     expect(page).toContain("loomwright land <id>");
