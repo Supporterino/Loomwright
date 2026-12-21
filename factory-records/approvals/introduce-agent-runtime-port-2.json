@@ -1,0 +1,15 @@
+{
+  "changeId": "introduce-agent-runtime-port-2",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "3f7106df0ed3e1b37d357594a4a4d1df48160181",
+  "hash": "f0fd8d63743f05a6dfd15f06ee9a05bd7b276162b619d540f4cca93896619b2c",
+  "approvedAt": "2026-12-21T09:33:41.926Z",
+  "history": [
+    {
+      "hash": "398384df17d48f7ac8c87dac83c109c99af0f996c132ecdaabebc58f186d6059",
+      "specCommit": "1107082309b8065a16da247650c684eb60238d02",
+      "at": "2026-12-20T17:41:06.828Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
