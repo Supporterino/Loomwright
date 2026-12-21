@@ -1140,6 +1140,11 @@ describe("docs site", () => {
     expect(workflow).not.toMatch(/\bcache\s*:/);
   });
 
+  test("docs workflow serialises Pages deploys", () => {
+    const workflow = read(".github/workflows/docs.yml");
+    expect(workflow).toMatch(/^concurrency:\n\s+group: pages\n\s+cancel-in-progress: false$/m);
+  });
+
   test("site is ignored outside the managed block", () => {
     const lines = read(".gitignore").split("\n");
     const siteLine = lines.findIndex((line) => line.trim() === "site/");
