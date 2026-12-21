@@ -2031,25 +2031,37 @@ describe("the interactive entry", () => {
     const run = runState();
     const factory = listFactory(statusDoc([{ run, tokens: 0, cost: 0 }]), [run]);
 
-    const opened = await driveTui(factory, async (input, output) => {
-      await until(() => output.text().includes(run.id), "the run list");
-      await pressUntil(input, "?", "the help panel", () => output.text().includes("Esc close"));
-      input.press("q");
-    });
+    const opened = await driveTui(
+      factory,
+      async (input, output) => {
+        await until(() => output.text().includes(run.id), "the run list");
+        await pressUntil(input, "?", "the help panel", () => output.text().includes("Esc close"));
+        input.press("q");
+      },
+      undefined,
+      // Ink writes only the last frame when CI is set; this test reads the live screen.
+      true,
+    );
     expect(opened.code).toBe(0);
     expect(opened.writes.join("")).toContain("Esc close");
 
     let mark = 0;
-    const closed = await driveTui(factory, async (input, output) => {
-      await until(() => output.text().includes(run.id), "the run list");
-      await pressUntil(input, "?", "the help panel", () => output.text().includes("Esc close"));
-      mark = output.writes.length;
-      await pressUntil(input, "\u001b", "the closed help panel", () => {
-        const after = output.writes.slice(mark).join("");
-        return after.includes("new change") && !after.includes("Help");
-      });
-      input.press("q");
-    });
+    const closed = await driveTui(
+      factory,
+      async (input, output) => {
+        await until(() => output.text().includes(run.id), "the run list");
+        await pressUntil(input, "?", "the help panel", () => output.text().includes("Esc close"));
+        mark = output.writes.length;
+        await pressUntil(input, "\u001b", "the closed help panel", () => {
+          const after = output.writes.slice(mark).join("");
+          return after.includes("new change") && !after.includes("Help");
+        });
+        input.press("q");
+      },
+      undefined,
+      // Ink writes only the last frame when CI is set; this test reads the live screen.
+      true,
+    );
     expect(closed.code).toBe(0);
     const afterEscape = closed.writes.slice(mark).join("");
     expect(afterEscape).not.toContain("Help");
