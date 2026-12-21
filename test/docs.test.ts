@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { headerLine } from "../scripts/e2e-header.ts";
 
@@ -973,5 +973,201 @@ describe("terminal UI documentation", () => {
     const tui = read("docs/tui.md").toLowerCase();
     for (const followUp of ["web ui", "daemon", "remote nodes", "mouse", "themes", "pause"])
       expect(tui).toContain(followUp);
+  });
+});
+
+describe("docs site", () => {
+  function navText(toml: string): string {
+    const start = toml.indexOf("nav = [");
+    const end = toml.indexOf("[project.theme]");
+    if (start < 0 || end < start) throw new Error("zensical.toml has no nav before the theme");
+    return toml.slice(start, end);
+  }
+
+  function navPaths(toml: string): string[] {
+    return navText(toml).match(/[A-Za-z0-9_./-]+\.md/g) ?? [];
+  }
+
+  test("site identity and directories are configured", () => {
+    const toml = read("zensical.toml");
+    expect(toml).toContain('site_name = "Loomwright"');
+    expect(toml).toContain('site_url = "https://supporterino.github.io/Loomwright/"');
+    expect(toml).toContain('docs_dir = "docs"');
+    expect(toml).toContain('site_dir = "site"');
+  });
+
+  test("navigation theme features are enabled", () => {
+    const toml = read("zensical.toml");
+    const theme = toml.slice(toml.indexOf("[project.theme]"));
+    expect(theme).toContain("features");
+    expect(theme).toContain('"navigation.sections"');
+    expect(theme).toContain('"navigation.path"');
+    expect(theme).toContain('"navigation.top"');
+  });
+
+  test("navigation sections list the docs pages", () => {
+    const toml = read("zensical.toml");
+    const nav = navText(toml);
+    expect(navPaths(toml)[0]).toBe("index.md");
+
+    let cursor = -1;
+    for (const token of [
+      '"Reference"',
+      "cli.md",
+      "tui.md",
+      "events.md",
+      "deprecations.md",
+      "runtime-adapters.md",
+      '"Development"',
+      "writing-style.md",
+      "releasing-checklist.md",
+      "bench/README.md",
+      '"Decisions"',
+      "decisions/README.md",
+    ]) {
+      const index = nav.indexOf(token, cursor + 1);
+      expect(index, token).toBeGreaterThan(cursor);
+      cursor = index;
+    }
+  });
+
+  test("every nav path exists", () => {
+    const paths = navPaths(read("zensical.toml"));
+    expect(paths.length).toBeGreaterThan(0);
+    for (const path of paths) {
+      expect(existsSync(join(ROOT, "docs", path)), path).toBe(true);
+    }
+  });
+
+  test("internal notes are left out of the nav", () => {
+    const nav = navText(read("zensical.toml"));
+    for (const internal of ["plan.md", "research/", "audit/", "e2e/"]) {
+      expect(nav, internal).not.toContain(internal);
+    }
+  });
+
+  test("landing page links the documentation sections and repository", () => {
+    const index = read("docs/index.md");
+    for (const path of [
+      "cli.md",
+      "tui.md",
+      "events.md",
+      "deprecations.md",
+      "runtime-adapters.md",
+      "writing-style.md",
+      "releasing-checklist.md",
+      "bench/README.md",
+      "decisions/README.md",
+    ]) {
+      expect(index, path).toContain(`](${path})`);
+    }
+    expect(index).toContain("https://github.com/Supporterino/Loomwright");
+  });
+
+  test("STE rules are documented", () => {
+    const style = read("docs/writing-style.md").toLowerCase();
+    for (const term of [
+      "active voice",
+      "imperative",
+      "one action",
+      "short sentences",
+      "present tense",
+      "condition",
+      "stable terms",
+    ]) {
+      expect(style, term).toContain(term);
+    }
+  });
+
+  test("user-visible changes update the docs", () => {
+    const style = read("docs/writing-style.md").toLowerCase();
+    expect(style).toContain("user-visible change");
+    expect(style).toContain("updates the matching docs page");
+  });
+
+  test("decision records are exempt", () => {
+    const style = read("docs/writing-style.md");
+    for (const term of ["`Context`", "`Decision`", "`Consequences`"])
+      expect(style, term).toContain(term);
+    expect(style.toLowerCase()).toContain("decision records are not rewritten");
+  });
+
+  test("docs workflow triggers on main pushes and manual runs", () => {
+    const workflow = read(".github/workflows/docs.yml");
+    expect(workflow).toMatch(/^\s*push:/m);
+    expect(workflow).toMatch(/branches:\s*\[main\]/);
+    expect(workflow).toMatch(/^\s*workflow_dispatch:/m);
+  });
+
+  test("docs workflow has Pages permissions", () => {
+    const workflow = read(".github/workflows/docs.yml");
+    expect(workflow).toContain("contents: read");
+    expect(workflow).toContain("pages: write");
+    expect(workflow).toContain("id-token: write");
+  });
+
+  test("deploy job builds and publishes the site", () => {
+    const workflow = read(".github/workflows/docs.yml");
+    expect(workflow).toMatch(/^\s*deploy:/m);
+    expect(workflow).toContain("environment:");
+    expect(workflow).toContain("github-pages");
+
+    const tokens = [
+      "actions/configure-pages",
+      "actions/checkout",
+      "actions/setup-python",
+      "pip install zensical",
+      "zensical build --clean",
+      "actions/upload-pages-artifact",
+      "actions/deploy-pages",
+    ];
+    let cursor = -1;
+    for (const token of tokens) {
+      const index = workflow.indexOf(token, cursor + 1);
+      expect(index, token).toBeGreaterThan(cursor);
+      cursor = index;
+    }
+    const upload = workflow.indexOf("actions/upload-pages-artifact");
+    const deploy = workflow.indexOf("actions/deploy-pages");
+    const path = workflow.indexOf("path: site");
+    expect(path).toBeGreaterThan(upload);
+    expect(path).toBeLessThan(deploy);
+  });
+
+  test("the docs workflow does not cache", () => {
+    const workflow = read(".github/workflows/docs.yml");
+    expect(workflow).not.toContain("actions/cache");
+    expect(workflow).not.toMatch(/\bcache\s*:/);
+  });
+
+  test("site is ignored outside the managed block", () => {
+    const lines = read(".gitignore").split("\n");
+    const siteLine = lines.findIndex((line) => line.trim() === "site/");
+    const managed = lines.findIndex((line) => line.trim() === "# loomwright:start (managed)");
+    expect(siteLine).toBeGreaterThanOrEqual(0);
+    expect(managed).toBeGreaterThanOrEqual(0);
+    expect(siteLine).toBeLessThan(managed);
+  });
+
+  test("README links the documentation site", () => {
+    const lines = read("README.md").split("\n");
+    const linkLine = lines.find((line) =>
+      line.includes("https://supporterino.github.io/Loomwright/"),
+    );
+    expect(linkLine).toBeDefined();
+  });
+
+  test("docs test assertions cover the site files", () => {
+    const source = read("test", "docs.test.ts");
+    for (const needle of [
+      "zensical.toml",
+      "index.md",
+      "writing-style.md",
+      "docs.yml",
+      "site/",
+      "https://supporterino.github.io/Loomwright/",
+    ]) {
+      expect(source, needle).toContain(needle);
+    }
   });
 });
