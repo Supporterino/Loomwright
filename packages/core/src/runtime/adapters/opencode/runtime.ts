@@ -292,9 +292,10 @@ export class OpencodeRuntime implements AgentRuntime {
       if (stop.aborted) throw new Error("opencode runtime stopped during startup");
     };
     checkStopped();
+    // Always reset: an early stop()/close() aborts #events before #proc exists.
+    this.#events.abort();
+    this.#events = new AbortController();
     if (this.#proc !== undefined) {
-      this.#events.abort();
-      this.#events = new AbortController();
       this.#loaded.clear();
       this.#toolNames.clear();
     }

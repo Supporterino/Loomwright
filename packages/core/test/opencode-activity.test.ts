@@ -13,11 +13,8 @@ describe("OpencodeRuntime activity", () => {
   let root: string;
   let runtime: OpencodeRuntime;
 
-  beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "factory-opencode-events-"));
-    mkdirSync(join(root, ".factory"), { recursive: true });
-    process.env.AI_FACTORY_OPENCODE_BIN = stub;
-    runtime = new OpencodeRuntime({
+  const makeRuntime = (): OpencodeRuntime =>
+    new OpencodeRuntime({
       root,
       config: FactoryConfig.parse({
         schemaVersion: 3,
@@ -36,6 +33,12 @@ describe("OpencodeRuntime activity", () => {
       waitPollMs: 100,
       baseEnv: { PATH: process.env.PATH, HOME: join(root, "home") },
     });
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "factory-opencode-events-"));
+    mkdirSync(join(root, ".factory"), { recursive: true });
+    process.env.AI_FACTORY_OPENCODE_BIN = stub;
+    runtime = makeRuntime();
   });
 
   afterAll(async () => {
@@ -85,5 +88,39 @@ describe("OpencodeRuntime activity", () => {
     expect(activities[3]).toMatchObject({ kind: "tool-done", tool: "bash", status: "ok" });
     // A foreign session and malformed/unknown events never reach this callback.
     expect(activities.some((a) => JSON.stringify(a).includes("rm -rf"))).toBe(false);
+  }, 30_000);
+
+  test("streams activity after close() before the first start()", async () => {
+    const fresh = makeRuntime();
+    try {
+      await fresh.close();
+      const activities: SessionActivity[] = [];
+      const session = await fresh.open({
+        agent: "implementer-app",
+        model: "stub/model",
+        title: "activity after early close",
+        context: {
+          changeId: "add-x",
+          role: "implementer",
+          directory: root,
+          workspace: root,
+          repo: "app",
+          task: "1.1",
+          touches: ["src/**"],
+        },
+        onActivity: (activity) => activities.push(activity),
+      });
+      const turn = await session.prompt("Task 1.1");
+      expect(turn.outcome).toBe("succeeded");
+      await Bun.sleep(200);
+      expect(activities.map((a) => a.kind)).toEqual([
+        "step-started",
+        "tool",
+        "step-done",
+        "tool-done",
+      ]);
+    } finally {
+      await fresh.close();
+    }
   }, 30_000);
 });
