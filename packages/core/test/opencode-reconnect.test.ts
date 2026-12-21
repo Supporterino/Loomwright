@@ -136,9 +136,16 @@ describe("OpencodeRuntime reconnect", () => {
       match: (_method, url) => url.includes("/wait") || url.endsWith("/interrupt"),
     });
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 50);
+    // Abort once the refused /wait request is in backoff: a timer armed before the request
+    // can fire first under load and race the rejection handler.
+    const abortWhenWaiting = setInterval(() => {
+      if (!http.seen.some((line) => line.includes("/wait"))) return;
+      clearInterval(abortWhenWaiting);
+      setTimeout(() => controller.abort(), 10);
+    }, 1);
     const started = Date.now();
     const err = await session.prompt("Task 1.1", controller.signal).catch((e: unknown) => e);
+    clearInterval(abortWhenWaiting);
     expect(Date.now() - started).toBeLessThan(1000);
     expect(err).not.toBeInstanceOf(TransientError);
     expect((err as Error).name).toBe("AbortError");
