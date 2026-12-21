@@ -197,7 +197,7 @@ hooks, and feature floors.
 
 ## Second-adapter checklist
 
-A second adapter must provide the following. Use this second-adapter checklist when you add one:
+A second adapter must provide the following. When you add a second adapter, use this second-adapter checklist:
 1. **Lifecycle:** Implement `start()` to start the runtime server or process as needed.
 2. **Lifecycle:** Implement `stop()` to stop the runtime.
 3. **Lifecycle:** Release the runtime's resources in `stop()`.
@@ -207,8 +207,8 @@ A second adapter must provide the following. Use this second-adapter checklist w
 7. **Turns:** Implement `open(spec)` to create a session.
 8. **Turns:** Implement `prompt(text, signal?)` to run one turn.
 9. **Turns:** Return a `Turn` with text, outcome, per-turn usage and `failureKind`.
-10. **Cancellation:** Interrupt the in-flight turn when the prompt signal aborts or the caller calls `cancel()`.
-11. **Cancellation:** Make `cancel()` a no-op when the session is idle.
+10. **Cancellation:** When the prompt signal aborts or the caller calls `cancel()`, interrupt the in-flight turn.
+11. **Cancellation:** When the session is idle, make `cancel()` a no-op.
 12. **Cancellation:** Classify a timeout as `timeout`.
 13. **Events:** Map the runtime's stream/SSE to `SessionActivity` (`step-started`, `tool`, `tool-done`, `step-done`, `retry`).
 14. **Events:** Pass mapped activity through `onActivity`.
@@ -217,7 +217,7 @@ A second adapter must provide the following. Use this second-adapter checklist w
 17. **Permission/MCP/skill mapping:** Map skills and MCP grants, or report the capability `false`.
 18. **Model-id parsing:** Parse `provider/model#variant` (or the runtime's own format) inside the adapter.
 19. **Model-id parsing:** Expose the parsed provider as `AgentSession.provider`.
-20. **Model-id parsing:** Refuse variants when you report `variants: false`.
+20. **Model-id parsing:** When you report `variants: false`, refuse variants.
 21. **Listings/doctor hooks:** Implement `listModels()` to return model summaries.
 22. **Listings/doctor hooks:** Implement `listCredentials()` to return credential summaries with no secrets.
 23. **Listings/doctor hooks:** Implement `checkAvailability()` with problem/fix messages.
