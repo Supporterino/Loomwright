@@ -1,0 +1,38 @@
+## 1. loomwright
+
+- [x] 1.1 Define the full `AgentRuntime`/`AgentSession` port in `packages/core/src/runtime/types.ts` (capabilities, availability, model/credential listings, ask, cancel, failure classification, extended turn request) and bring `OpencodeRuntime` into conformance in place, preserving all existing behaviour; convert `test/fixtures/scripted-runtime.ts` to `StubRuntime` implementing the port with `ScriptedRuntime` kept as an alias; update the two literal `AgentRuntime` test doubles; add port/stub unit tests.
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/runtime/types.ts, packages/core/src/runtime/opencode.ts, packages/core/src/runtime/auth.ts, packages/core/src/doctor/doctor.ts, test/fixtures/scripted-runtime.ts, packages/core/test/pipeline-events.test.ts, packages/core/test/factory-commands-answers.test.ts, packages/core/test/runtime-port.test.ts
+- [x] 1.2 Add `runtime.kind` to the config schema (`z.enum(["opencode"]).default("opencode")`) and rendered initial config; keep `CONFIG_SCHEMA_VERSION` at 4 and add no migration; update the rendered-config expectation in `context-v3.test.ts` and add config tests for the default, unknown-kind rejection and old-configs load unchanged.
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/config/schema.ts, packages/core/src/config/render.ts, packages/core/test/context-v3.test.ts, packages/core/test/runtime-config.test.ts
+- [x] 1.3 Extract all opencode-specific code into `packages/core/src/runtime/adapters/opencode/` (server lifecycle, private DB, auth export/import and credential sync, permission rejection, session context file, model-id parsing, SSE-to-`SessionActivity` mapping, ask, model/credential listings), add neutral `runtime/registry.ts` selecting the adapter by `config.runtime.kind`, route both composition roots (`factory.ts`, CLI `pipeline-commands.ts`) and doctor model/credential checks through it, and update moved imports in adapter/doctor/e2e tests; keep environment names, `.factory/opencode` path and existing outputs unchanged.
+  - repo: loomwright
+  - deps: 1.1, 1.2
+  - touches: packages/core/src/runtime/adapters/opencode/**, packages/core/src/runtime/registry.ts, packages/core/src/runtime/opencode.ts, packages/core/src/runtime/auth.ts, packages/core/src/doctor/doctor.ts, packages/core/src/factory.ts, packages/cli/src/commands/pipeline-commands.ts, packages/core/test/opencode-runtime.test.ts, packages/core/test/opencode-reconnect.test.ts, packages/core/test/opencode-activity.test.ts, packages/core/test/auth-sync.test.ts, packages/core/test/opencode-adapter.test.ts, packages/cli/test/opencode-runtime.e2e.test.ts, packages/cli/test/doctor.test.ts
+- [x] 1.4 Move opencode feature floors/version requirements into the adapter descriptor and registry, updating workspace sync, CLI `init`/`update` and doctor tool checks to query the active adapter while preserving lock keys, ranges (`2.1.2`/`2.2.0`) and messages (`mcp.roles`, `@opencode/cli@2.2.0`); update `opencode-features` tests and moved imports.
+  - repo: loomwright
+  - deps: 1.3
+  - touches: packages/core/src/opencode-features.ts, packages/core/src/runtime/adapters/opencode/**, packages/core/src/runtime/registry.ts, packages/core/src/workspace/sync.ts, packages/core/src/doctor/doctor.ts, packages/cli/src/commands/init.ts, packages/cli/src/commands/update.ts, packages/core/test/opencode-features.test.ts, packages/cli/test/init.test.ts, packages/cli/test/update.test.ts, packages/cli/test/doctor.test.ts
+- [x] 1.5 Add the neutral capability validation (`runtime/capabilities.ts`) before a pipeline starts in both composition roots: refuse configured MCP/skills/websearch/variant needs the runtime does not report with an error naming kind, capability and config key; keep `structuredHandoff: false` on the existing handoff extraction/repair path; add tests with `StubRuntime` capability overrides and verify opencode configs unchanged.
+  - repo: loomwright
+  - deps: 1.1, 1.3
+  - touches: packages/core/src/runtime/capabilities.ts, packages/core/src/factory.ts, packages/cli/src/commands/pipeline-commands.ts, packages/core/test/runtime-capabilities.test.ts
+- [x] 1.6 Route clarification through the port: move/export the neutral `Ask` type, let `createRuntime`/adapter accept the injected ask and implement `ask`, let orchestration use `deps.ask` when present and otherwise `runtime.ask` (`pipeline/design.ts`), and keep pending records, timeouts, waiting heartbeat, events, Ctrl-C and `questions.md` unchanged; add runtime-ask tests and keep clarify tests green.
+  - repo: loomwright
+  - deps: 1.3
+  - touches: packages/core/src/runtime/types.ts, packages/core/src/runtime/registry.ts, packages/core/src/runtime/adapters/opencode/**, packages/core/src/factory.ts, packages/cli/src/commands/pipeline-commands.ts, packages/core/src/pipeline/design.ts, packages/core/src/pipeline/clarify.ts, packages/core/test/runtime-clarify.test.ts
+- [x] 1.7 Add the dependency-boundary check to `test/architecture.test.ts`: fail when orchestration directories (`pipeline`, `scheduler`, `gates`, `state`, `usage`, `events`) or `packages/tui/src` import opencode adapter/specific modules, allow only the adapter, neutral registry/composition seam and tests, and prove synthetic violation/allow cases plus the real tree.
+  - repo: loomwright
+  - deps: 1.3
+  - touches: test/architecture.test.ts
+- [x] 1.8 Write `docs/runtime-adapters.md` (port methods, capabilities, normalised events, model-id parsing, doctor/availability hooks, registry registration, StubRuntime usage, opencode-specific rendering/plugin notes, second-adapter checklist); add ADR `docs/decisions/0063-agent-runtime-port.md` and its row in `docs/decisions/README.md`; document `runtime.kind` in `README.md` and `docs/cli.md`; add docs assertions in `test/docs.test.ts`; add the patch changeset for `@loomwright/cli` under `.changeset/`.
+  - repo: loomwright
+  - deps: 1.3, 1.4, 1.5, 1.6
+  - touches: docs/runtime-adapters.md, docs/decisions/0063-agent-runtime-port.md, docs/decisions/README.md, README.md, docs/cli.md, test/docs.test.ts, .changeset/introduce-agent-runtime-port.md
+- [x] 1.9 Refresh `test/timings.json` with `bun run test:timings` after the new test files, run the full gate `bun run check`, run `bun run build:plugin` only if plugin/policy files changed, and record every modified test with its reason for the final report.
+  - repo: loomwright
+  - deps: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8
+  - touches: test/timings.json
