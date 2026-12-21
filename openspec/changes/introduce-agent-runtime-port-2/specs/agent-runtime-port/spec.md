@@ -185,7 +185,7 @@ All opencode behaviour SHALL live under `packages/core/src/runtime/adapters/open
 
 ### Requirement: Version floors and availability checks run through the active adapter
 
-OpenCode version bounds and feature floors SHALL stay behaviourally identical, with `OPENCODE`, `OPENCODE_FEATURES` and `opencodeRequirement` semantics owned by the opencode adapter descriptor and exposed through the neutral registry. `init`, `update`, workspace sync, lock writing and `doctor` SHALL consult the active adapter; lock keys, `2.1.2`/`2.2.0` rules, `@opencode/cli@2.2.0` messages and exit codes MUST stay unchanged.
+OpenCode version floors SHALL stay behaviourally identical. Base `OPENCODE` bounds stay neutral external-tool metadata consulted through the registry; the opencode adapter owns `OPENCODE_FEATURES`, `opencodeRequirement` and `checkAvailability` behind the registry. `init`, `update`, workspace sync, lock writing and `doctor` SHALL consult the active adapter; lock keys, `2.1.2`/`2.2.0` rules, `@opencode/cli@2.2.0` messages and exit codes MUST stay unchanged.
 
 #### Scenario: feature requirement results are unchanged
 
