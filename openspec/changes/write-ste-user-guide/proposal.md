@@ -41,6 +41,7 @@ to a landed change in ASD-STE100 style while the reference pages keep their flag
   `docs/guide/configuration.md`, `docs/guide/update.md`, `docs/index.md` and
   `zensical.toml`.
 - APIs/contracts: none (no workspace contracts configured; no config schema or CLI changes).
-- Data: none. No source, test or package changes; no changeset.
+- Data: none. Approved scope changes no source, test or package files and needs no
+  changeset; the task `touches` list only docs and `zensical.toml`.
 - Reference sources read, not edited: `README.md`, `docs/cli.md`, `docs/writing-style.md`,
   `packages/core/src/config/schema.ts` and `docs/bench/README.md`.

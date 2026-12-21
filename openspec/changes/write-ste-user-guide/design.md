@@ -31,10 +31,11 @@ owns those nav and landing-page requirements.
 4. **The nav task runs after the page tasks.** `test/docs.test.ts` "every nav path exists"
    fails if `zensical.toml` lists guide files that do not exist yet, so the nav and landing
    page task depends on every page task.
-5. **No test, source or package changes.** The request limits edits to docs and
-   `zensical.toml`; `test/docs.test.ts` is not extended. Existing assertions still cover
-   every nav path and the landing links, and the guide content is checked by the acceptance
-   commands. No changeset: no package, template or lockfile changes.
+5. **Approved scope is docs and `zensical.toml` only.** The request and the task list
+   change no tests, source, packages or lockfiles, and `test/docs.test.ts` is not extended
+   by any approved task. Existing assertions still cover every nav path and the landing
+   links, and a reviewer checks the guide content against the scenarios and runs
+   `zensical build --clean`. No changeset: no package, template or lockfile changes.
 
 ## Contract changes
 
@@ -42,10 +43,16 @@ None configured. No workspace contracts, APIs, events or config schema change.
 
 ## Risks
 
-- **No new test for guide presence in the nav.** Scope excludes test edits. `bun run test`
-  checks that every nav path exists and that existing landing links remain; it does not
-  assert that every `docs/guide/*.md` file is in `nav` or that guide content matches the
-  spec. A reviewer verifies the guide files and runs `zensical build --clean`.
+- **No new test for guide presence in the nav.** The approved tasks edit no test files.
+  `bun run test` checks that every nav path exists and that existing landing links remain;
+  it does not assert that every `docs/guide/*.md` file is in `nav` or that guide content
+  matches the spec. A reviewer verifies the guide files and runs `zensical build --clean`.
+- **Test edits found in the implementation diff.** The review reports that the branch also
+  changes `test/docs.test.ts` and `packages/core/test/opencode-reconnect.test.ts`. Both
+  files are outside the approved task `touches`, and the approved task list has no test
+  task. Recording them as scope, or adding a test task, needs re-approval: a reword cannot
+  change `tasks.md` or the task DAG. The reconnect test change is unrelated to the guide
+  and needs separate review.
 - **README/config mismatch.** Keys missing from the README table are documented from the
   schema and `docs/cli.md` and noted in the configuration page; if the README changes later,
   the guide may drift until a docs update.
