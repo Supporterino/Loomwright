@@ -193,7 +193,7 @@ instead of under `running N`. The waiting session is excluded from the `running`
 
 ## The 8 KiB cap and truncation references
 
-A payload is serialised and measured before it is written. One over 8 KiB (8192 bytes) is not stored inline. The full, already-redacted value is appended to `.factory/logs/<runId>/`, and the event carries
+The emitter serialises and measures a payload before it writes it. It does not store one over 8 KiB (8192 bytes) inline. It appends the full, already-redacted value to `.factory/logs/<runId>/`, and the event carries
 
 ```json
 {
@@ -206,7 +206,7 @@ A payload is serialised and measured before it is written. One over 8 KiB (8192 
 
 ## Redaction
 
-Every payload is redacted before it is measured, capped and written, with the log rules (`redact` and `secretEnvValues` in `packages/core/src/logs/redact.ts`). No token, credential, environment value or full tool, gate or agent output enters the event log. `gate.finished` carries an `outputRef` reference, never the output itself. The cap stores the redacted value, so following a `ref` does not expose what redaction removed.
+The emitter redacts every payload before it measures, caps and writes it, with the log rules (`redact` and `secretEnvValues` in `packages/core/src/logs/redact.ts`). No token, credential, environment value or full tool, gate or agent output enters the event log. `gate.finished` carries an `outputRef` reference, never the output itself. The cap stores the redacted value, so following a `ref` does not expose what redaction removed.
 
 ## The single writer
 

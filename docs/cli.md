@@ -43,7 +43,7 @@ loomwright init [--plan] [--force] [--allow-downgrade] [--no-commit] [--no-graph
 ```
 
 Installs or refreshes the factory. `--plan` prints what the command would create, replace or archive. It writes nothing. The command runs these steps in order:
-1. Check git, opencode, openspec and graphify against the pinned ranges. If a tool is missing or unsupported, exit with 4 and print its install command. If an existing `factory.config.jsonc` enables a feature that needs a newer version, opencode's floor is raised: `mcp.roles` needs 2.2.0, and the error names it.
+1. Check git, opencode, openspec and graphify against the pinned ranges. If a tool is missing or unsupported, exit with 4 and print its install command. If an existing `factory.config.jsonc` enables a feature that needs a newer version, raise opencode's floor: `mcp.roles` needs 2.2.0, and the error names it.
 2. Detect the workspace, existing `opencode.json` instructions and generated contracts. If there is no `factory.config.jsonc`, write it with `runtime.kind` set to the default `"opencode"`.
 3. On the first install, archive replaced custom agents, commands and skills under `.factory/legacy/<timestamp>/`. OpenSpec's `opsx-*`/`openspec-*` files stay.
 4. Render the managed files:

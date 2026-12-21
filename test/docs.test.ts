@@ -1216,6 +1216,20 @@ describe("docs site", () => {
     }
   });
 
+  // scenario: reference pages use the STE rules
+  test("reference pages use the STE rules: known passive sentences are active", () => {
+    const events = read("docs/events.md");
+    expect(events).toContain("The emitter serialises and measures a payload before it writes it.");
+    expect(events).toContain(
+      "The emitter redacts every payload before it measures, caps and writes it",
+    );
+    expect(read("docs/cli.md")).toContain("raise opencode's floor");
+    expect(read("docs/tui.md")).toContain(
+      "The UI persists an answer immediately when no driver owns the run.",
+    );
+    expect(read("docs/bench/README.md")).toContain("`compare` marks the row `REGRESSION`");
+  });
+
   test("reference pages: relative links still resolve", () => {
     const pages = [
       "docs/cli.md",

@@ -76,7 +76,7 @@ Per task, each metric is the median over its repeats. The yes/no metrics become 
 | Tokens, Cost, Wall time | Median per run; the aggregate sums the task medians               |
 | Forbidden touches       | Changed paths that match `forbidden.json`                         |
 
-The aggregate averages the rates over tasks and sums the other medians. When B is worse than A by more than its threshold, the row is marked `REGRESSION`:
+The aggregate averages the rates over tasks and sums the other medians. When B is worse than A by more than its threshold, `compare` marks the row `REGRESSION`:
 
 | Metric                                | Default threshold        |
 | ------------------------------------- | ------------------------ |

@@ -10,7 +10,7 @@ land. Start reword from the run view, not from the approval overlay. Its prompt 
 argv element.
 
 The UI makes the short writes in-process. Answer, abort, retry and the rewords toggle return after
-recording into the run's state. An answer is persisted immediately when no driver owns the run.
+recording into the run's state. The UI persists an answer immediately when no driver owns the run.
 Otherwise the answer goes into the run's command inbox and applies at the driver's next safe point.
 While a live driver waits on a clarify prompt, it polls the inbox and consumes a matching `answer`
 during the wait. This closes the prompt without a terminal keystroke. Other commands still apply
