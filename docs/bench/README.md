@@ -36,14 +36,14 @@ The command makes real model calls. Before `bench run` prints the estimate, it c
    | `fixture`              | `single-ts` (one repo, `app`) or `ai-submodules` (a workspace with submodule repos)           |
    | `request`              | The change request the factory receives                                                       |
    | `difficulty`           | `easy`, `medium` or `hard`                                                                    |
-   | `repos`                | Repos the change is expected to touch; each must be a repo of the fixture                     |
+   | `repos`                | Repos the change must touch; each must be a repo of the fixture                               |
    | `expectedTasks`        | How many spec tasks you expect; drives the cost estimate                                      |
    | `timeoutSeconds`       | Wall-clock limit for the factory run                                                          |
    | `expect`               | `done` (default) or `paused` (the right outcome is to stop, e.g. for a contradictory request) |
    | `requires`             | Tools that must be on `PATH` (default none)                                                   |
    | `acceptTimeoutSeconds` | Limit for the acceptance script (default 300)                                                 |
 
-3. Write `accept/run.sh`. It runs after the factory run, from the workspace root, on the change branches, whatever phase the run ended in. Exit 0 means the change is acceptable. The bench sets three variables: `BENCH_PHASE` (the final phase), `BENCH_CHANGE_ID` (empty when no change was created) and `BENCH_TASK_DIR` (the task's directory). A `paused` task usually checks that the files stayed untouched.
+3. Write `accept/run.sh`. It runs after the factory run, from the workspace root, on the change branches, whatever phase the run ended in. Exit 0 means the change is acceptable. The bench sets three variables: `BENCH_PHASE` (the final phase), `BENCH_CHANGE_ID` (empty when the factory creates no change) and `BENCH_TASK_DIR` (the task's directory). A `paused` task usually checks that the files stayed untouched.
 4. Put the files the script needs, such as a hidden test, under `accept/files/`. The bench copies them into the workspace after the factory run, at the same relative path with `.txt` stripped. If a target already exists, the acceptance fails with a collision.
 5. Pick a name the factory would not choose (`*.bench-accept.test.ts`).
 6. Optionally add `forbidden.json`: `{ "paths": ["package.json"] }`. The paths are globs relative to the workspace root (`*` crosses `/`). The bench counts every changed path that matches as a forbidden touch.
@@ -104,8 +104,8 @@ Use `--repeat 3` for any run you want to compare. A single run (`--repeat 1`, th
 ## Cost cap
 
 Before it runs anything, `bench run` prints an estimate. The estimate is a planning figure, not a measurement:
-- tokens per run = `baseTokens + expectedTasks × tokensPerTask`, summed over the tasks and multiplied by `--repeat`;
-- the tokens are split over the roles by `roleShare`;
+- tokens per run = `baseTokens + expectedTasks × tokensPerTask`; the bench sums the tokens per run over the tasks and multiplies them by `--repeat`;
+- the bench splits the tokens over the roles by `roleShare`;
 - the bench prices each role's model from `prices` (USD per million tokens); `outputRatio` of the tokens bill at the output price, the rest at the input price.
 
 For example, 360000 input tokens and 40000 output tokens on a model priced 3 and 15 give (360000 × 3 + 40000 × 15) / 1e6 = 1.68 USD.
@@ -114,7 +114,7 @@ For example, 360000 input tokens and 40000 output tokens on a model priced 3 and
 - when the estimate is above the cap, or when a pinned model has no price, the run refuses to start (exit 4), because the estimate would be incomplete;
 - during the run, once the money spent so far reaches the cap, no further run starts. The bench saves the result with `"complete": false` and `"stoppedReason": "cost-cap"`, and the command exits 1. The bench never kills a run that is already going, so the final spend can pass the cap by up to one run.
 
-Spent money is the cost that the ledger reports, or the cost that the bench computes from prices applied to the token counts (`costSource` is `reported`, `priced` or `unpriced`). Prices ignore cache discounts: cache reads and writes bill as input and reasoning tokens as output. The priced figure therefore leans high. Update `prices` when providers change theirs.
+Spent money is the cost that the ledger reports, or the cost that the bench computes from prices that the bench applies to the token counts (`costSource` is `reported`, `priced` or `unpriced`). Prices ignore cache discounts: cache reads and writes bill as input and reasoning tokens as output. The priced figure therefore leans high. Update `prices` when providers change theirs.
 
 You start the manual workflow `.github/workflows/bench.yml` from the Actions tab (`workflow_dispatch`). It requires a `cost_cap` input and passes it as `--max-cost`. CI never runs the bench.
 

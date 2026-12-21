@@ -1311,7 +1311,11 @@ describe("docs site", () => {
     expect(read("docs/tui.md")).toContain(
       "The UI persists an answer immediately when no driver owns the run.",
     );
-    expect(read("docs/bench/README.md")).toContain("`compare` marks the row `REGRESSION`");
+    const bench = read("docs/bench/README.md");
+    expect(bench).toContain("`compare` marks the row `REGRESSION`");
+    expect(bench).toContain("the bench splits the tokens over the roles by `roleShare`");
+    expect(bench).toContain("Repos the change must touch");
+    expect(bench).toContain("empty when the factory creates no change");
   });
 
   // scenario: relative links still resolve
