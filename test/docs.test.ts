@@ -1318,7 +1318,9 @@ describe("docs site", () => {
     const bench = read("docs/bench/README.md");
     expect(bench).toContain("`compare` marks the row `REGRESSION`");
     expect(bench).toContain("the bench splits the tokens over the roles by `roleShare`");
-    expect(bench).toContain("Repos the change must touch");
+    expect(bench).toContain(
+      "Repos the change is expected to touch; each must be a repo of the fixture",
+    );
     expect(bench).toContain("empty when the factory creates no change");
   });
 

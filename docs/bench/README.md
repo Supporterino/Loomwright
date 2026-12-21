@@ -36,7 +36,7 @@ The command makes real model calls. Before `bench run` prints the estimate, it c
    | `fixture`              | `single-ts` (one repo, `app`) or `ai-submodules` (a workspace with submodule repos)           |
    | `request`              | The change request the factory receives                                                       |
    | `difficulty`           | `easy`, `medium` or `hard`                                                                    |
-   | `repos`                | Repos the change must touch; each must be a repo of the fixture                               |
+   | `repos`                | Repos the change is expected to touch; each must be a repo of the fixture                     |
    | `expectedTasks`        | How many spec tasks you expect; drives the cost estimate                                      |
    | `timeoutSeconds`       | Wall-clock limit for the factory run                                                          |
    | `expect`               | `done` (default) or `paused` (the right outcome is to stop, e.g. for a contradictory request) |
