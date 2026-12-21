@@ -177,9 +177,9 @@ the current state with the same labels. Both the footer and this table name the 
 5. In text mode, press `Enter` to start the change.
 6. In file mode, type a path; completion lists matches.
 
-In text mode, the TUI refuses a blank or whitespace-only request with `the request is empty` and starts
+In text mode, the UI refuses a blank or whitespace-only request with `the request is empty` and starts
 nothing. In file mode, the panel shows the resolved path, the byte size and a preview of the first
-20 lines, trimmed to what the terminal has room for with the shown count named. The TUI refuses each
+20 lines, trimmed to what the terminal has room for with the shown count named. The UI refuses each
 missing path, directory, non-regular file, unreadable file and empty file with the reason and
 starts nothing.
 
@@ -242,7 +242,7 @@ To answer a question:
 7. To discard the draft, press `Esc`. The pane returns to the records and stays open.
 8. Press `Esc` again to close the pane.
 
-Recording keeps the pane open and advances to the next unanswered record. The TUI refuses an
+Recording keeps the pane open and advances to the next unanswered record. The UI refuses an
 empty answer with `the answer is empty` and records nothing.
 
 A `pending` record from a waiting clarify prompt renders as awaiting answer with an `Enter` answer
@@ -265,10 +265,10 @@ The UI is honest about what that means. While a live driver owns the run, an ans
 driver's next safe point. After recording, the record reads exactly
 `recorded — applies at the next step` until the run emits its `question.answered` event. When no
 driver owns the run, the UI persists the answer immediately. The record then reads
-`answered — <answer>` straight away. It still reads that way after a restart because the TUI reads
+`answered — <answer>` straight away. It still reads that way after a restart because the UI reads
 it from refreshed run state, not from its own memory. The UI never claims the answer was applied
 before the run emits the event, and the live-driver wording promises only the next safe point. The
-TUI does not ask the run on its stdin, so it records the answers that you type here.
+UI does not ask the run on its stdin, so it records the answers that you type here.
 
 Answering at `awaiting-approval` or `paused` changes only the Q&A. It causes no phase change, no
 approval, no task and no redesign. An approved spec stays approved until `reword` or `reapprove`.
@@ -291,7 +291,7 @@ or an unreadable `--replay` file.
 Every state carries a glyph and a label and never relies on colour alone. Titles are bold and
 metadata is muted. Gate names, statuses and durations sit in aligned columns. The task facts form
 a two-column block. Lilac (`#8E9BEA`) marks focus and running. Coral (`#E0714F`) appears only at
-the approval gate. Nothing paints a background. The TUI writes no colour outside the token module.
+the approval gate. Nothing paints a background. The UI writes no colour outside the token module.
 Glyph, label and weight tell failed, blocked and passed apart. The selected row still reads
 without colour because its focus marker and bold carry it.
 
@@ -303,7 +303,7 @@ only. The UI adds no mouse handling.
 
 `--replay` renders a recorded stream through the same tree and view-model as a live run, without a
 workspace. It is read-only. Intake, approve, reword, reapprove, resume, abort, retry, answer, diff
-and land are disabled. No status poll starts and no child spawns. Pressing a write key says the TUI
+and land are disabled. No status poll starts and no child spawns. Pressing a write key says the UI
 replays the stream and treats it as read-only. The activity log opens and scrolls in replay too.
 `L`, `Tab`, `f`, `j`/`k` and `g`/`G` move through the recorded lines, and nothing launches or
 writes. `--once` renders that one frame into stdout with no cursor-control sequences and exits 0,
