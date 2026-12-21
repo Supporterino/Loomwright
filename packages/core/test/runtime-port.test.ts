@@ -681,8 +681,10 @@ describe("AgentRuntime port", () => {
   });
 
   test("scenario: a timeout is classified - a late timeout after the turn finished keeps it succeeded", async () => {
+    // Generous margins so a busy parallel suite cannot let the timeout win the race against
+    // the finished turn; the timeout still fires while the delayed final session read runs.
     await withFakeOpencode(
-      { turnDelayMs: 5, turnTimeoutMs: 30, waitPollMs: 5000, finalSessionGetDelayMs: 100 },
+      { turnDelayMs: 5, turnTimeoutMs: 500, waitPollMs: 5000, finalSessionGetDelayMs: 900 },
       async (runtime) => {
         const session = await runtime.open(openSpec());
         const turn = await session.prompt("Task 1.1");

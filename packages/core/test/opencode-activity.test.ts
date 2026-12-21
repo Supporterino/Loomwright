@@ -13,6 +13,12 @@ describe("OpencodeRuntime activity", () => {
   let root: string;
   let runtime: OpencodeRuntime;
 
+  /** Waits for the event stream reader to catch up; fixed sleeps flake under a busy suite. */
+  const waitForActivities = async (count: () => number): Promise<void> => {
+    const deadline = Date.now() + 3000;
+    while (count() < 4 && Date.now() < deadline) await Bun.sleep(10);
+  };
+
   const makeRuntime = (): OpencodeRuntime =>
     new OpencodeRuntime({
       root,
@@ -67,8 +73,8 @@ describe("OpencodeRuntime activity", () => {
     });
     const turn = await session.prompt("Task 1.1");
     expect(turn.outcome).toBe("succeeded");
-    // The events are written while the turn runs; give the stream reader a moment.
-    await Bun.sleep(200);
+    // The events are written while the turn runs; wait for the stream reader to catch up.
+    await waitForActivities(() => activities.length);
     expect(activities.map((a) => a.kind)).toEqual([
       "step-started",
       "tool",
@@ -112,7 +118,7 @@ describe("OpencodeRuntime activity", () => {
       });
       const turn = await session.prompt("Task 1.1");
       expect(turn.outcome).toBe("succeeded");
-      await Bun.sleep(200);
+      await waitForActivities(() => activities.length);
       expect(activities.map((a) => a.kind)).toEqual([
         "step-started",
         "tool",
