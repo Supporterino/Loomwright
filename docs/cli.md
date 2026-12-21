@@ -43,17 +43,20 @@ loomwright init [--plan] [--force] [--allow-downgrade] [--no-commit] [--no-graph
 ```
 
 Installs or refreshes the factory. `--plan` prints what the command would create, replace or archive. It writes nothing. The command runs these steps in order:
-1. Check git, opencode, openspec and graphify against the pinned ranges. If a tool is missing or unsupported, exit with 4 and print its install command. If an existing `factory.config.jsonc` enables a feature that needs a newer version, raise opencode's floor: `mcp.roles` needs 2.2.0, and the error names it.
-2. Detect the workspace, existing `opencode.json` instructions and generated contracts. If there is no `factory.config.jsonc`, write it with `runtime.kind` set to the default `"opencode"`.
-3. On the first install, archive replaced custom agents, commands and skills under `.factory/legacy/<timestamp>/`. OpenSpec's `opsx-*`/`openspec-*` files stay.
-4. Render the managed files:
+1. Check git, opencode, openspec and graphify against the pinned ranges.
+   - If a tool is missing or unsupported, print its install command and exit with 4.
+   - If an existing `factory.config.jsonc` enables a feature that needs a newer version, raise opencode's floor: `mcp.roles` needs 2.2.0, and the error names it.
+2. Detect the workspace, existing `opencode.json` instructions and generated contracts.
+3. If there is no `factory.config.jsonc`, write it with `runtime.kind` set to the default `"opencode"`.
+4. On the first install, archive replaced custom agents, commands and skills under `.factory/legacy/<timestamp>/`. OpenSpec's `opsx-*`/`openspec-*` files stay.
+5. Render the managed files:
    - agents, standards and schemas;
    - the `AGENTS.md` and `.gitignore` blocks and `.graphifyignore`;
    - the OpenSpec `config.yaml`;
    - OpenSpec's opencode commands and skills, which `openspec init --tools opencode` generates in a scratch directory. Your edits to them are kept like edits to any managed file.
-5. Write `factory.lock.json`.
-6. Install `pre-push` hooks in the AI repo and every checked-out submodule.
-7. Commit the result.
+6. Write `factory.lock.json`.
+7. Install `pre-push` hooks in the AI repo and every checked-out submodule.
+8. Commit the result.
 
 If you run it again on an unchanged workspace, it changes nothing.
 
@@ -411,7 +414,8 @@ Starts a change and runs it up to spec approval. `--request` reads the request f
 2. Create `change/<id>` in the AI repo before design.
 3. Run explorers per likely repo in parallel.
 4. Let the architect write `openspec/changes/<id>/`.
-5. Validate the change with the CLI; the architect repairs it if needed.
+5. Validate the change with the CLI.
+6. If the validation fails, let the architect repair the change.
 
 `--rewords` accepts rewords while this change runs. The setting is `workflow.rewords` in `factory.config.jsonc` (default off).
 
