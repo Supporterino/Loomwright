@@ -13,6 +13,7 @@ templates/plugin/*.tmp
 
 # Zensical build output.
 site/
+.cache/
 
 # loomwright:start (managed)
 .factory/
