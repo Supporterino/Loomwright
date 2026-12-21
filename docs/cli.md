@@ -115,7 +115,7 @@ Upgrades an installed workspace to the factory version you run. It makes one loc
   - It skips paths in `unmanaged`.
   - A modified or deleted vendored Ponytail file stops the update; `--restore` puts the vendored copy back.
 - It reinstalls the git hooks and warns when detection differs from the config.
-- `--tools` regenerates OpenSpec's opencode commands and skills, merges them like other managed files, and rebuilds the graph when its format changed or it was built by another Graphify release than the installed one. A plain `update` only warns.
+- `--tools` regenerates OpenSpec's opencode commands and skills, merges them like other managed files, and rebuilds the graph when its format changed or a Graphify release other than the installed one built the graph. A plain `update` only warns.
   - The tool version ranges in the lock always follow the factory version: they are its requirements, not a choice. The opencode floor is the higher of the base floor and the enabled features' floors (`mcp.roles` → 2.2.0).
   - If the installed opencode is below that floor, the command prints a warning naming the feature; `update` continues and writes the new floor.
 - `--dry-run --json` lists the planned paths and actions, not the rendered contents.
@@ -406,7 +406,7 @@ Stops the change safely. The driver finishes in-flight merges and interrupts age
 loomwright discard <change-id> [--force]
 ```
 
-Removes a change that is not going to land. It removes the `openspec/changes/<id>/` folder, the local `change/<id>` and `change/<id>--<task>` branches in every repo, the worktrees, drafts, context packs, run state and the queue and active entries. It is the clean way out of a change that was started wrong; `abort` keeps everything.
+Removes a change that is not going to land. It removes the `openspec/changes/<id>/` folder, the local `change/<id>` and `change/<id>--<task>` branches in every repo, the worktrees, drafts, context packs, run state and the queue and active entries. It is the clean way out of a change someone started wrong; `abort` keeps everything.
 
 Before it removes anything, the command copies the run state, events, context packs, approval and change folder to `.factory/discarded/<id>-<timestamp>/`. It then prints that path.
 - An approved change needs `--force`; an unapproved one does not.
@@ -492,9 +492,9 @@ The factory tells reviewers to set `file` to that spec path when the fix is word
 
 After each architect turn, the factory validates the change with the same check the commit uses: OpenSpec strict plus the proposal and `tasks.md` checks. If issues remain, the factory sends them back to the same session as a follow-up prompt, up to `gates.maxRetries` rounds (default 3, maximum 10; `0` disables the rounds).
 
-It feeds every issue back verbatim. An `omits scenario(s)` issue carries extra guidance: the requirement and scenario(s) still exist and must be kept, and deleting or renaming them is not a fix.
+It feeds every issue back verbatim. An `omits scenario(s)` issue carries extra guidance: the requirement and scenario(s) still exist and the architect must keep them, and deleting or renaming them is not a fix.
 
-Intermediate edits stay on disk; the factory commits or re-stamps nothing until the change validates. On success, the factory commits the result on `change/<id>` as `docs(spec): reword <id>` and re-stamps the approval with the new commit and hash (same approver; the replaced hash is kept in `history`).
+Intermediate edits stay on disk; the factory commits or re-stamps nothing until the change validates. On success, the factory commits the result on `change/<id>` as `docs(spec): reword <id>` and re-stamps the approval with the new commit and hash (same approver; the factory keeps the replaced hash in `history`).
 
 An exhausted loop restores the change folder byte-for-byte, keeps the findings and fails with `does not validate` and the remaining issues. The scope audit, the task-DAG check and the final validation still run after the rounds. A failed, blocked or structural attempt restores the change folder and keeps the findings.
 
@@ -533,7 +533,7 @@ Continues a paused, aborted, interrupted or queued change from its last consiste
 
 Before it drives, `resume` compares the config's `gates` section with the change's gate snapshot. On a difference, it prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them``. It never changes the snapshot itself.
 
-A run paused by a failed artifact step (`artifact <name> failed: …`) or by a commit timeout retries that step first. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means the change has not been landed yet.
+A run that paused on a failed artifact step (`artifact <name> failed: …`) or on a commit timeout retries that step first. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means the change has not been landed yet.
 
 When `resume` picks up a run, it normalizes to `unanswered` a stale `pending` clarification that a process left when it stopped without settling it, and it rewrites both clarification files. `resume` then asks the question again; only `answered` and `skipped` records filter a question out.
 
@@ -589,7 +589,7 @@ How to add a task, the payload `.txt` convention, how to read `compare` and what
 
 ## Multi-repo operator guide
 
-This guide covers the workflow around a change in a submodule workspace and the config keys that make several repos work together. ADR 0057 records why each piece is built this way.
+This guide covers the workflow around a change in a submodule workspace and the config keys that make several repos work together. ADR 0057 records why the factory builds each piece this way.
 
 ### Which file holds the task plan
 
