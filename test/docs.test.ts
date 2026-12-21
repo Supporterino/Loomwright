@@ -129,6 +129,7 @@ describe("documentation", () => {
     expect(readme).toContain("deprecated alias");
   });
 
+  // scenario: CLI facts and anchors are preserved
   test("the CLI reference names the new package", () => {
     const cli = read("docs/cli.md");
     expect(cli.split("\n\n")[1]).toContain("`loomwright [-C <dir>] <command> [options]`");
@@ -304,6 +305,7 @@ describe("documentation", () => {
     );
   });
 
+  // scenario: bench commands, tables and links are preserved
   test("ADR-0060 records the bench eval harness, is indexed and the bench docs exist", () => {
     const adr = read("docs/decisions/0060-bench-eval-harness.md");
     expect(adr.startsWith("# 0060 — ")).toBe(true);
@@ -347,6 +349,7 @@ describe("documentation", () => {
     expect(cli).toContain("fix(<path>):");
   });
 
+  // scenario: event stream facts and anchors are preserved
   test("The docs describe the waiting state", () => {
     const events = read("docs/events.md");
     const cli = read("docs/cli.md");
@@ -424,6 +427,7 @@ describe("documentation", () => {
     );
   });
 
+  // scenario: CLI facts and anchors are preserved
   test("Every new flag and key is documented in the CLI reference", () => {
     const cli = read("docs/cli.md");
     for (const s of [
@@ -443,6 +447,7 @@ describe("documentation", () => {
       expect(cli).toContain(s);
   });
 
+  // scenario: CLI facts and anchors are preserved
   test("Plan-source section names tasks.md before approval and retry --add-touch after", () => {
     const cli = read("docs/cli.md");
     const section = cli.split("### Which file holds the task plan")[1]?.split("\n### ")[0] ?? "";
@@ -450,6 +455,7 @@ describe("documentation", () => {
     expect(section).toMatch(/retry <id> --task <n> --add-touch/);
   });
 
+  // scenario: CLI facts and anchors are preserved
   test("Answer and operator-commit guidance is in the CLI reference", () => {
     const cli = read("docs/cli.md");
     expect(cli).toContain("retry <id> --task <n> --answer");
@@ -459,6 +465,7 @@ describe("documentation", () => {
     expect(section).toContain("change/<id>");
   });
 
+  // scenario: CLI facts and anchors are preserved
   test("Examples present: the full-suite e2e gate and the --request-file note", () => {
     const cli = read("docs/cli.md");
     // The extra e2e gate example carries both the phase and the repo limit.
@@ -481,6 +488,7 @@ describe("documentation", () => {
     expect(read("docs/decisions/README.md")).toContain("| [0049](0049-package-runner-aliases.md)");
   });
 
+  // scenario: event stream facts and anchors are preserved
   test("docs/events.md covers the contract", () => {
     const events = read("docs/events.md");
     for (const topic of [
@@ -513,6 +521,27 @@ describe("documentation", () => {
     expect(events).toContain("the one exception: that missing-run case keeps the inbox write");
     expect(events).toContain("leaves the file");
     expect(read("docs/cli.md")).toContain("docs/events.md");
+  });
+
+  // scenario: deprecation rows and sections are preserved
+  test("deprecation rows and sections are preserved", () => {
+    const doc = read("docs/deprecations.md");
+    for (const term of [
+      "ai-factory is deprecated and will be removed in 2.0.0; use loomwright instead",
+      "LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1",
+      "## Internal names kept for now",
+      "## Remaining `ai-factory` references",
+      "### Intentional",
+      "### Fixed",
+    ])
+      expect(doc, term).toContain(term);
+    const rows = doc.split("\n").filter((row) => row.startsWith("|"));
+    expect(rows[0]).toContain("Surface");
+    expect(rows[0]).toContain("Replacement");
+    for (const row of rows.filter((line) => !line.includes("---") && !line.includes("Surface"))) {
+      expect(row, row).toContain("`1.6.1`");
+      expect(row, row).toContain("`2.0.0`");
+    }
   });
 
   test("the architecture and README mention the event stream", () => {
@@ -594,6 +623,7 @@ describe("documentation", () => {
     expect(gateBullet).toContain("replaces the script lookup");
   });
 
+  // scenario: runtime adapter terms and anchors are preserved
   test("the guide covers a second adapter", () => {
     const guide = read("docs/runtime-adapters.md");
     for (const term of [
@@ -656,6 +686,7 @@ describe("documentation", () => {
     expect(text.toLowerCase()).toContain("refactor");
   });
 
+  // scenario: runtime adapter terms and anchors are preserved
   test("rendering stays opencode-specific for now", () => {
     const adr = read("docs/decisions/0063-agent-runtime-port.md");
     const guide = read("docs/runtime-adapters.md");
@@ -830,6 +861,7 @@ describe("compatibility surface", () => {
 });
 
 describe("terminal UI documentation", () => {
+  // scenario: TUI keys and anchors are preserved
   test("the docs cover the UI", () => {
     const tui = read("docs/tui.md");
     for (const heading of [
@@ -908,6 +940,7 @@ describe("terminal UI documentation", () => {
     expect(index).toContain("| [0048](0048-tui-scroll-log-and-reword.md)");
   });
 
+  // scenario: TUI keys and anchors are preserved
   test("the keys are documented", () => {
     const tui = read("docs/tui.md");
     const hints: ReadonlyArray<readonly [key: string, label: string]> = [
@@ -959,6 +992,7 @@ describe("terminal UI documentation", () => {
     expect(tui).toContain("never claims the answer was applied");
   });
 
+  // scenario: TUI keys and anchors are preserved
   test("the docs describe the task-scoped log and the done diff", () => {
     const tui = read("docs/tui.md");
     expect(tui).toContain("A task's scope is its own step lines only");
@@ -969,6 +1003,7 @@ describe("terminal UI documentation", () => {
     expect(tui).toContain("answer, diff\nand land are disabled");
   });
 
+  // scenario: TUI keys and anchors are preserved
   test("the report lists the follow-ups", () => {
     const tui = read("docs/tui.md").toLowerCase();
     for (const followUp of ["web ui", "daemon", "remote nodes", "mouse", "themes", "pause"])
@@ -1230,25 +1265,83 @@ describe("docs site", () => {
     expect(read("docs/bench/README.md")).toContain("`compare` marks the row `REGRESSION`");
   });
 
+  // scenario: relative links still resolve
   test("reference pages: relative links still resolve", () => {
-    const pages = [
-      "docs/cli.md",
-      "docs/tui.md",
-      "docs/events.md",
-      "docs/deprecations.md",
-      "docs/runtime-adapters.md",
-      "docs/bench/README.md",
-    ];
-    for (const file of pages) {
+    const expectedTargets: Readonly<Record<string, readonly string[]>> = {
+      "docs/cli.md": [
+        "../CHANGELOG.md",
+        "#operator-commits-on-a-change-branch",
+        "#requests-with-backticks-or-quotes",
+        "#which-file-holds-the-task-plan",
+        "deprecations.md",
+        "events.md",
+        "fleet-update.sh",
+        "tui.md",
+      ],
+      "docs/tui.md": ["#approving", "cli.md#land"],
+      "docs/events.md": ["#the-sequence-rule", "cli.md", "decisions/0046-typed-event-stream.md"],
+      "docs/deprecations.md": ["decisions/0059-legacy-name-deprecation.md"],
+      "docs/runtime-adapters.md": [
+        "#ask",
+        "#capabilities",
+        "#model-id-parsing",
+        "decisions/0063-agent-runtime-port.md",
+      ],
+      "docs/bench/README.md": [],
+    };
+    for (const [file, expected] of Object.entries(expectedTargets)) {
       const page = read(file);
-      for (const match of page.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
-        const target = match[1];
-        if (target === undefined || target.startsWith("http")) continue;
+      const targets = [...page.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)]
+        .map((match) => match[1])
+        .filter((target): target is string => target !== undefined && !target.startsWith("http"));
+      expect([...new Set(targets)].sort(), `${file} targets`).toEqual([...expected].sort());
+      for (const target of targets) {
         const path = target.split("#")[0];
         if (path === undefined || path === "") continue;
         expect(existsSync(join(ROOT, dirname(file), path)), `${file}: ${target}`).toBe(true);
       }
     }
+  });
+
+  // scenario: only the six reference pages and the docs test change
+  test("only the six reference pages and the docs test change", () => {
+    const commits = git(
+      "log",
+      "--extended-regexp",
+      "--format=%H",
+      "--grep=^Change-Id: rewrite-reference-pages-ste100$",
+    )
+      .split("\n")
+      .filter(Boolean);
+    const tip = commits[0];
+    const first = commits[commits.length - 1];
+    if (tip === undefined || first === undefined) throw new Error("the change is not in history");
+    const base = git("rev-parse", `${first}^`);
+    const changed = git("diff", "--name-only", base, tip)
+      .split("\n")
+      .filter(Boolean)
+      .filter((file) => !file.startsWith("openspec/") && !file.startsWith("factory-records/"))
+      .sort();
+    expect(changed).toEqual([
+      "docs/bench/README.md",
+      "docs/cli.md",
+      "docs/deprecations.md",
+      "docs/events.md",
+      "docs/runtime-adapters.md",
+      "docs/tui.md",
+      "test/docs.test.ts",
+    ]);
+
+    const before = git("show", `${base}:test/docs.test.ts`);
+    const after = git("show", `${tip}:test/docs.test.ts`);
+    for (const line of before.split("\n")) {
+      if (line.includes("expect(") || line.startsWith('  test("')) {
+        expect(after, line).toContain(line);
+      }
+    }
+    expect(git("show", `${tip}:test/rename-cleanup-docs.test.ts`)).toBe(
+      git("show", `${base}:test/rename-cleanup-docs.test.ts`),
+    );
   });
 });
 
