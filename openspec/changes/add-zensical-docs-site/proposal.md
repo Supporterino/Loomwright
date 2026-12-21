@@ -10,15 +10,15 @@ writing rules that later rewrites follow.
 ## What Changes
 
 - Add `zensical.toml` at the repository root with the site identity, `docs/` and `site/`
-  directories, an explicit `nav`, and the `navigation.sections`, `navigation.path` and
-  `navigation.top` theme features.
+  directories, `exclude_docs` for the internal notes, an explicit `nav`, and the
+  `navigation.sections`, `navigation.path` and `navigation.top` theme features.
 - Add `docs/index.md`, a short ASD-STE100-style landing page with links to the documentation
   sections and the repository.
 - Add `docs/writing-style.md` with the adapted ASD-STE100 rules, the rule that a user-visible
   change updates the matching docs page, and the ADR exemption.
 - Add `.github/workflows/docs.yml` from the Zensical GitHub Pages recipe: deploy on push to
   `main` and on `workflow_dispatch`, with the Pages permissions, `github-pages` environment and
-  build/upload/deploy steps, without caching.
+  build/upload/deploy steps, without caching. The spec allows a pinned Zensical install.
 - Ignore the generated `site/` directory in `.gitignore` outside the `loomwright:start (managed)`
   block, and add one line in `README.md` linking the docs site.
 - Extend `test/docs.test.ts` with assertions for the config keys, every `nav` path, both new

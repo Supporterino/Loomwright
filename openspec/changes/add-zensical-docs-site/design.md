@@ -17,12 +17,15 @@ Its GitHub Pages recipe uses `actions/configure-pages`, `actions/upload-pages-ar
 ### Root config with an explicit nav
 
 Put `zensical.toml` at the root with `site_name`, `site_url`, `docs_dir = "docs"`,
-`site_dir = "site"`, an explicit `nav`, and `[project.theme]` features `navigation.sections`,
-`navigation.path` and `navigation.top`. The site URL follows from the repository URL in
-`package.json` (`Supporterino/Loomwright`).
+`site_dir = "site"`, `exclude_docs` for `/plan.md`, `/research/`, `/audit/` and `/e2e/`, an
+explicit `nav`, and `[project.theme]` features `navigation.sections`, `navigation.path` and
+`navigation.top`. The site URL follows from the repository URL in `package.json`
+(`Supporterino/Loomwright`).
 
 - Rejected: auto-generated navigation. It would expose internal notes and give no stable section
   order or titles.
+- Rejected: leaving internal notes out of the `nav` only. `exclude_docs` keeps them out of the
+  built site as well, so they are not published under `site/`.
 - Rejected: `not_in_nav` patterns with automatic navigation. The required sections and page order
   are explicit in the request.
 - Rejected: moving files or adding `docs/index.md` as part of a restructure. Existing docs paths
@@ -46,7 +49,9 @@ Add `.github/workflows/docs.yml` from the Zensical recipe: trigger on push to `m
 `workflow_dispatch`; top-level permissions `contents: read`, `pages: write`, `id-token: write`;
 one `deploy` job with the `github-pages` environment; steps in recipe order; no cache. Follow
 repo workflow conventions where they do not conflict (`runs-on: ubuntu-24.04`, `timeout-minutes`,
-`persist-credentials: false`, pinned action majors from the recipe).
+`persist-credentials: false`, pinned action majors from the recipe). The spec allows the install
+step to pin Zensical as `pip install zensical==<version>`, so the workflow can pin the package
+and the Python version.
 
 - Rejected: adding Zensical to `package.json` scripts or Bun devDependencies. Zensical is Python
   and runs only in the docs workflow.
@@ -74,9 +79,13 @@ None. No API schema, event or Helm contract changes. No package manifest changes
 
 ## Risks
 
-- Zensical builds every file under `docs_dir` by default, including files not listed in the
-  explicit `nav`. Internal notes are left out of the navigation as required, but they may still
-  be emitted into `site/` unless a future change adds `exclude_docs`.
+- Internal notes stay out of the navigation and out of the built site through the `nav` and
+  `exclude_docs` entries, and the docs tests assert both. A new internal notes path must be
+  added to `exclude_docs` and to the nav check.
+- The current workflow installs Zensical unpinned (`pip install zensical`) and uses
+  `python-version: 3.x`. The spec allows a pinned `pip install zensical==<version>`; pinning the
+  package and the Python version in `.github/workflows/docs.yml` remains a follow-up outside
+  this change.
 - A human must set the repository's GitHub Pages source to GitHub Actions in repository settings
   before the first deploy succeeds.
 - `zensical build --clean` could not be run in this workspace because Zensical is not installed

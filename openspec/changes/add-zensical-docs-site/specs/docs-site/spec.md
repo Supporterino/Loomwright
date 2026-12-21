@@ -35,7 +35,9 @@ the Decisions section (`decisions/README.md`).
 ### Requirement: Navigation entries are valid public pages
 
 Every Markdown path in the `nav` SHALL resolve to an existing file under `docs/`. The `nav`
-MUST NOT include `plan.md`, `research/`, `audit/` or `e2e/` paths.
+MUST NOT include `plan.md`, `research/`, `audit/` or `e2e/` paths. `zensical.toml` SHALL set
+`exclude_docs` with `/plan.md`, `/research/`, `/audit/` and `/e2e/` so those internal notes
+are excluded from the built site.
 
 #### Scenario: every nav path exists
 
@@ -46,6 +48,11 @@ MUST NOT include `plan.md`, `research/`, `audit/` or `e2e/` paths.
 
 - **WHEN** the `nav` is read
 - **THEN** it contains no `plan.md`, `research/`, `audit/` or `e2e/` path
+
+#### Scenario: internal notes are excluded from the built site
+
+- **WHEN** `zensical.toml` is read
+- **THEN** `exclude_docs` lists `/plan.md`, `/research/`, `/audit/` and `/e2e/`
 
 ### Requirement: Landing page
 
@@ -102,15 +109,16 @@ It SHALL grant `contents: read`, `pages: write` and `id-token: write` permission
 ### Requirement: Docs workflow builds and deploys the site
 
 `.github/workflows/docs.yml` SHALL define a `deploy` job with the `github-pages` environment.
-The job MUST run `actions/configure-pages`, `actions/checkout`, `actions/setup-python`,
-`pip install zensical`, `zensical build --clean`, `actions/upload-pages-artifact` with
-`path: site` and `actions/deploy-pages` in that order, without caching.
+The job MUST run `actions/configure-pages`, `actions/checkout`, `actions/setup-python`, a
+Zensical install (`pip install zensical` or a pinned `pip install zensical==<version>`),
+`zensical build --clean`, `actions/upload-pages-artifact` with `path: site` and
+`actions/deploy-pages` in that order, without caching.
 
 #### Scenario: deploy job builds and publishes the site
 
 - **WHEN** `.github/workflows/docs.yml` is read
 - **THEN** it defines job `deploy` with environment `github-pages`
-- **AND** its steps run `actions/configure-pages`, `actions/checkout`, `actions/setup-python`, `pip install zensical`, `zensical build --clean`, `actions/upload-pages-artifact` with `path: site` and `actions/deploy-pages` in that order
+- **AND** its steps run `actions/configure-pages`, `actions/checkout`, `actions/setup-python`, a Zensical install (`pip install zensical` or a pinned `pip install zensical==<version>`), `zensical build --clean`, `actions/upload-pages-artifact` with `path: site` and `actions/deploy-pages` in that order
 
 #### Scenario: the docs workflow does not cache
 
@@ -141,11 +149,11 @@ commands or reference rows.
 ### Requirement: Docs tests cover the site assets
 
 `test/docs.test.ts` SHALL assert the `zensical.toml` keys, that every `nav` path exists under
-`docs/`, that `docs/index.md` and `docs/writing-style.md` exist, that
-`.github/workflows/docs.yml` builds `site`, that `.gitignore` ignores `site/` and that
-`README.md` links the docs site.
+`docs/`, that `exclude_docs` lists the internal notes, that `docs/index.md` and
+`docs/writing-style.md` exist, that `.github/workflows/docs.yml` builds `site`, that
+`.gitignore` ignores `site/` and that `README.md` links the docs site.
 
 #### Scenario: docs test assertions cover the site files
 
 - **WHEN** `test/docs.test.ts` is read
-- **THEN** it contains assertions for `zensical.toml`, `docs/index.md`, `docs/writing-style.md`, `.github/workflows/docs.yml`, `site/` and the docs-site URL
+- **THEN** it contains assertions for `zensical.toml`, `exclude_docs`, `docs/index.md`, `docs/writing-style.md`, `.github/workflows/docs.yml`, `site/` and the docs-site URL
