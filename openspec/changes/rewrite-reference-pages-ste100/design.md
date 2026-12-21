@@ -24,11 +24,12 @@ targets must stay unchanged, and the scope is the six docs pages plus the docs t
    independent files, so their tasks can run in parallel. `docs/cli.md` is large and heavily
    pinned, so two tasks on the same file run one after the other. Rejected: one task for all
    pages (too large) and parallel tasks on `docs/cli.md` (overlapping globs).
-4. **Add relative-link assertions to `test/docs.test.ts`.** The existing docs tests cover the
-   pinned anchors but do not check every relative link in the six reference pages. One test task
-   adds that check and leaves every existing assertion unchanged. The user approved this test
-   edit as part of the scope. Rejected: a new test file, because `test/docs.test.ts` already owns
-   docs assertions and has a recorded timing entry.
+4. **Add relative-link assertions and scenario tests to `test/docs.test.ts`.** The existing docs
+   tests cover the pinned anchors but do not check every relative link in the six reference pages
+   and do not name the new scenarios. One test task adds that check and the scenario tests or
+   tags, and leaves every existing assertion unchanged. The user approved this test edit as part
+   of the scope. Rejected: a new test file, because `test/docs.test.ts` already owns docs
+   assertions and has a recorded timing entry.
 5. **STE style example and terms.** Follow `docs/guide/change-flow.md` and
    `docs/guide/install.md`: numbered steps `1. **Step.** ...`, short active present-tense
    sentences, condition before action, and stable terms such as the command, the workspace, the
@@ -49,9 +50,10 @@ None configured. No API schema, event, Helm values or config key changes.
 - **STE compliance is manual.** Tests do not lint active voice, sentence length or present
   tense. Review checks the six pages against `docs/writing-style.md`; a paragraph that keeps the
   old long passive style is a review finding.
-- **Test-file scope is confirmed.** The user allowed task 1.8 to add relative-link assertions to
-  `test/docs.test.ts`. Keep the edit to those assertions only; do not change existing assertions,
-  product source, package manifests or changesets.
+- **Test-file scope is confirmed.** The user allowed task 1.8 to add relative-link assertions
+  and the scenario tests or tags for the reference-page requirements to `test/docs.test.ts`. Keep
+  the edit to those additions only; do not change existing assertions, product source, package
+  manifests or changesets.
 - **Link and build validation.** Link targets must stay unchanged; `zensical build --clean`
   catches broken paths. If Zensical is not installed locally, the docs workflow provides the
   build check.

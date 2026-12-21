@@ -17,8 +17,8 @@ or behaviour.
 - Preserve every exact phrase, heading, table row prefix and section that `test/docs.test.ts`
   and `test/rename-cleanup-docs.test.ts` assert.
 - Keep the relative links between the six reference pages and the guide pages working.
-- Add relative-link assertions for the six reference pages to `test/docs.test.ts` without
-  weakening existing assertions.
+- Add relative-link assertions for the six reference pages and the scenario tests or tags for
+  the reference-page requirements to `test/docs.test.ts` without weakening existing assertions.
 - Do not edit `README.md`, `ARCHITECTURE.md`, `docs/plan.md`, `docs/guide/`,
   `docs/decisions/`, `docs/research/`, `docs/audit/`, `docs/e2e/`, product source files or
   package manifests, and add no changeset.
@@ -39,7 +39,8 @@ or behaviour.
 - Repo: `loomwright` only.
 - Docs: `docs/cli.md`, `docs/tui.md`, `docs/events.md`, `docs/deprecations.md`,
   `docs/runtime-adapters.md` and `docs/bench/README.md`.
-- Tests: `test/docs.test.ts` gains relative-link assertions for the six pages; every existing
+- Tests: `test/docs.test.ts` gains relative-link assertions and scenario tests or tags for the
+  six pages; every existing
   assertion in `test/docs.test.ts` and `test/rename-cleanup-docs.test.ts` stays unchanged and
   green.
 - APIs/contracts: none; no config schema, CLI, event or Helm change.

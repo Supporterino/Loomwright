@@ -110,13 +110,14 @@ between `docs/cli.md`, `docs/tui.md`, `docs/events.md`, `docs/deprecations.md`,
 
 - **WHEN** the six reference pages are read
 - **THEN** every relative Markdown link target is unchanged from the pre-rewrite page
-- **AND** each target resolves to an existing file under `docs/`
+- **AND** each target resolves to an existing file in the workspace
 - **AND** `zensical build --clean` succeeds
 
 ### Requirement: Scope is limited to the reference pages and their link test
 
-The change SHALL edit only the six reference pages and add relative-link assertions to
-`test/docs.test.ts`; this test edit is in scope. It SHALL NOT weaken existing assertions or edit
+The change SHALL edit only the six reference pages and add relative-link assertions plus the
+scenario tests or tags for the other requirements to `test/docs.test.ts`; this test edit is in
+scope. It SHALL NOT weaken existing assertions or edit
 `README.md`, `ARCHITECTURE.md`, `docs/plan.md`, `docs/guide/`, `docs/decisions/`,
 `docs/research/`, `docs/audit/`, `docs/e2e/`, product source files, package manifests or
 changesets.
