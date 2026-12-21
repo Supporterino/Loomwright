@@ -230,8 +230,9 @@ loomwright repoint <change-id> [--json]
 
 Run this after the submodule MRs of a change have merged upstream.
 1. Find the provisional bump commit (`chore(submodules): bump for <id> [provisional]`).
-2. Fetch each submodule and find the merged commit: fast-forward, merge commit, `Change-Id` trailer, or the squash commit with the same patch-id.
-3. Commit the real pointers in the AI repo as `chore(submodules): repoint <id>`.
+2. Fetch each submodule.
+3. Find the merged commit: fast-forward, merge commit, `Change-Id` trailer, or the squash commit with the same patch-id.
+4. Commit the real pointers in the AI repo as `chore(submodules): repoint <id>`.
 
 If an MR has not merged, its pointers stay provisional and the command exits with 4. Run it again later. Nothing is ever pushed.
 

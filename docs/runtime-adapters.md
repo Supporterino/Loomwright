@@ -199,32 +199,35 @@ hooks, and feature floors.
 
 A second adapter must provide the following. Use this second-adapter checklist when you add one:
 1. **Lifecycle:** Implement `start()` to start the runtime server or process as needed.
-2. **Lifecycle:** Implement `stop()` and `close()` to stop the runtime and release its resources.
-3. **Lifecycle:** Make `start()`, `stop()` and `close()` idempotent.
-4. **Availability:** Implement `checkAvailability()` without starting anything.
-5. **Turns:** Implement `open(spec)` to create a session.
-6. **Turns:** Implement `prompt(text, signal?)` to run one turn.
-7. **Turns:** Return a `Turn` with text, outcome, per-turn usage and `failureKind`.
-8. **Cancellation:** Interrupt the in-flight turn when the prompt signal aborts or the caller calls `cancel()`.
-9. **Cancellation:** Make `cancel()` a no-op when the session is idle.
-10. **Cancellation:** Classify a timeout as `timeout`.
-11. **Events:** Map the runtime's stream/SSE to `SessionActivity` (`step-started`, `tool`, `tool-done`, `step-done`, `retry`).
-12. **Events:** Pass mapped activity through `onActivity`.
-13. **Events:** Do not change the protocol.
-14. **Permission/MCP/skill mapping:** Apply allow/deny permission rules without blocking headless turns.
-15. **Permission/MCP/skill mapping:** Map skills and MCP grants, or report the capability `false`.
-16. **Model-id parsing:** Parse `provider/model#variant` (or the runtime's own format) inside the adapter.
-17. **Model-id parsing:** Expose the parsed provider as `AgentSession.provider`.
-18. **Model-id parsing:** Refuse variants when you report `variants: false`.
-19. **Listings/doctor hooks:** Implement `listModels()` and `listCredentials()` returning summaries with no secrets.
-20. **Listings/doctor hooks:** Implement `checkAvailability()` with problem/fix messages.
-21. **`ask` transport:** Expose `ask` or delegate to the injected prompt.
-22. **`ask` transport:** Leave waiting state in orchestration.
-23. **Capability flags:** Report `mcp`, `skills`, `webSearch`, `variants`, `structuredHandoff`.
-24. **Registry registration:** Export a `RuntimeAdapterDescriptor`.
-25. **Registry registration:** Add the descriptor to the registry map.
-26. **Registry registration:** Add the kind to the `runtime.kind` enum in `packages/core/src/config/schema.ts`.
-27. **Version/floor metadata:** Return any extra `ToolRequirement` from `requirement(config)`.
-28. **Version/floor metadata:** Keep any lock key behaviour explicit.
-29. **Tests:** Add unit tests with `StubRuntime` (scripted edits/handoffs, capability overrides, `ask`, cancellation).
-30. **Tests:** Keep the dependency-boundary test green.
+2. **Lifecycle:** Implement `stop()` to stop the runtime.
+3. **Lifecycle:** Release the runtime's resources in `stop()`.
+4. **Lifecycle:** Implement `close()` as an alias of `stop()`.
+5. **Lifecycle:** Make `start()`, `stop()` and `close()` idempotent.
+6. **Availability:** Implement `checkAvailability()` without starting anything.
+7. **Turns:** Implement `open(spec)` to create a session.
+8. **Turns:** Implement `prompt(text, signal?)` to run one turn.
+9. **Turns:** Return a `Turn` with text, outcome, per-turn usage and `failureKind`.
+10. **Cancellation:** Interrupt the in-flight turn when the prompt signal aborts or the caller calls `cancel()`.
+11. **Cancellation:** Make `cancel()` a no-op when the session is idle.
+12. **Cancellation:** Classify a timeout as `timeout`.
+13. **Events:** Map the runtime's stream/SSE to `SessionActivity` (`step-started`, `tool`, `tool-done`, `step-done`, `retry`).
+14. **Events:** Pass mapped activity through `onActivity`.
+15. **Events:** Do not change the protocol.
+16. **Permission/MCP/skill mapping:** Apply allow/deny permission rules without blocking headless turns.
+17. **Permission/MCP/skill mapping:** Map skills and MCP grants, or report the capability `false`.
+18. **Model-id parsing:** Parse `provider/model#variant` (or the runtime's own format) inside the adapter.
+19. **Model-id parsing:** Expose the parsed provider as `AgentSession.provider`.
+20. **Model-id parsing:** Refuse variants when you report `variants: false`.
+21. **Listings/doctor hooks:** Implement `listModels()` to return model summaries.
+22. **Listings/doctor hooks:** Implement `listCredentials()` to return credential summaries with no secrets.
+23. **Listings/doctor hooks:** Implement `checkAvailability()` with problem/fix messages.
+24. **`ask` transport:** Expose `ask` or delegate to the injected prompt.
+25. **`ask` transport:** Leave waiting state in orchestration.
+26. **Capability flags:** Report `mcp`, `skills`, `webSearch`, `variants`, `structuredHandoff`.
+27. **Registry registration:** Export a `RuntimeAdapterDescriptor`.
+28. **Registry registration:** Add the descriptor to the registry map.
+29. **Registry registration:** Add the kind to the `runtime.kind` enum in `packages/core/src/config/schema.ts`.
+30. **Version/floor metadata:** Return any extra `ToolRequirement` from `requirement(config)`.
+31. **Version/floor metadata:** Keep any lock key behaviour explicit.
+32. **Tests:** Add unit tests with `StubRuntime` (scripted edits/handoffs, capability overrides, `ask`, cancellation).
+33. **Tests:** Keep the dependency-boundary test green.
