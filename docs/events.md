@@ -197,7 +197,9 @@ While a clarify prompt waits, the renderer reports the session as
   ? waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>
 ```
 
-instead of under `running N`. The heartbeat excludes the waiting session from the `running` total. When no other session, gate or install is active, the heartbeat prints only the waiting line. Other active work still prints its `running N` line in the same heartbeat text. The renderer collapses whitespace in the question's first line and caps it so the line stays within its 220-character limit. It repeats on every heartbeat so the question stays visible after earlier output has scrolled away. Waiting time pauses the session's elapsed time, and `agent.finished.durationMs` excludes it, so only actual agent work accumulates as agent duration.
+instead of under `running N`. The heartbeat excludes the waiting session from the `running` total. When no other session, gate or install is active, the heartbeat prints only the waiting line. Other active work still prints its `running N` line in the same heartbeat text.
+
+The renderer collapses whitespace in the question's first line and caps it so the line stays within its 220-character limit. It repeats on every heartbeat so the question stays visible after earlier output has scrolled away. Waiting time pauses the session's elapsed time, and `agent.finished.durationMs` excludes it, so only actual agent work accumulates as agent duration.
 
 ## The 8 KiB cap and truncation references
 
@@ -229,7 +231,9 @@ Only the process driving the run, or the direct answer path when no driver owns 
 - `missing` lists sequence numbers expected but absent; duplicates are not gaps.
 - `skipped` lists complete lines that did not parse, failed the envelope, or named an unknown type, with their 1-based line numbers. The rest of the stream still returns.
 
-`tailEvents(root, runId, { fromSeq, signal })` is an async iterator over `{ kind: "event" }`, `{ kind: "raw", text, reason, seq? }` and `{ kind: "gap", missing }` items. `tailEvents` yields a stored line that is malformed, has a bad envelope or names an unknown type as `raw` rather than dropping it, so a follower prints what a replay prints. It watches `.factory/events` with `fs.watch` and also polls, so a change the watch coalesces or drops still arrives within the poll period. It emits a gap marker whenever a sequence number is absent, and completes without error when the abort signal fires.
+`tailEvents(root, runId, { fromSeq, signal })` is an async iterator over `{ kind: "event" }`, `{ kind: "raw", text, reason, seq? }` and `{ kind: "gap", missing }` items. `tailEvents` yields a stored line that is malformed, has a bad envelope or names an unknown type as `raw` rather than dropping it, so a follower prints what a replay prints.
+
+It watches `.factory/events` with `fs.watch` and also polls, so a change the watch coalesces or drops still arrives within the poll period. It emits a gap marker whenever a sequence number is absent, and completes without error when the abort signal fires.
 
 ## The command inbox
 
@@ -292,6 +296,8 @@ Consumers ignore an unknown `type` and unknown optional fields. A reader validat
 
 ## Parity and the projection boundary
 
-`RunSnapshot` (from `packages/protocol/src/snapshot.ts`) is a projection of the stream, not a mirror of `.factory/runs/<id>.json`. Replaying every event rebuilds exactly these fields: `phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`, `questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`). A parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no equivalent for it. The snapshot question status includes `pending`. `reduce` upserts `question.raised` by step and question so a pending row is updated in place and parity holds while a record is pending.
+`RunSnapshot` (from `packages/protocol/src/snapshot.ts`) is a projection of the stream, not a mirror of `.factory/runs/<id>.json`. Replaying every event rebuilds exactly these fields: `phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`, `questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`).
+
+A parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no equivalent for it. The snapshot question status includes `pending`. `reduce` upserts `question.raised` by step and question so a pending row is updated in place and parity holds while a record is pending.
 
 Handoffs, context-pack paths and review bookkeeping are not replayable. The run file also keeps `draft`, `serialOwner`, `graphSeq`, `reviewed`, `reReview`, `specFindings`, pointer and archive data, `reportPath`, `artifacts`, `toolVersions` and the task fields `answers`, `base` and `gapRounds`, and none of it is in the snapshot. A consumer that needs one of those reads the run file; it cannot rebuild it from events.

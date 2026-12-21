@@ -114,7 +114,9 @@ Upgrades an installed workspace to the factory version you run. It makes one loc
 - `--tools` regenerates OpenSpec's opencode commands and skills, merges them like other managed files, and rebuilds the graph when its format changed or it was built by another Graphify release than the installed one. A plain `update` only warns. The tool version ranges in the lock always follow the factory version: they are its requirements, not a choice. The opencode floor is the higher of the base floor and the enabled features' floors (`mcp.roles` → 2.2.0). If the installed opencode is below that floor, the command prints a warning naming the feature; `update` continues and writes the new floor.
 - `--dry-run --json` lists the planned paths and actions, not the rendered contents.
 
-It needs a clean AI repo. If a change is active, queued or paused with tasks, `update` refuses. `--force` updates anyway, and those changes keep the agent and gate definitions they were approved with. `update` never commits onto a `change/<id>` branch, even with `--force`. Switch the AI repo to your base branch first (`git switch main`); `resume` switches back, and the change keeps its definitions. The command backs up every file it may touch to `.factory/backups/<timestamp>/` first. If a merge conflict occurs, it leaves markers, commits nothing and exits 4: resolve and commit, or run `rollback`. It never touches submodules (apart from hooks), `openspec/specs` and `openspec/changes`. See [CHANGELOG.md](../CHANGELOG.md) for what each version changes, and [fleet-update.sh](fleet-update.sh) for updating many workspaces.
+It needs a clean AI repo. If a change is active, queued or paused with tasks, `update` refuses. `--force` updates anyway, and those changes keep the agent and gate definitions they were approved with. `update` never commits onto a `change/<id>` branch, even with `--force`. Switch the AI repo to your base branch first (`git switch main`); `resume` switches back, and the change keeps its definitions.
+
+The command backs up every file it may touch to `.factory/backups/<timestamp>/` first. If a merge conflict occurs, it leaves markers, commits nothing and exits 4: resolve and commit, or run `rollback`. It never touches submodules (apart from hooks), `openspec/specs` and `openspec/changes`. See [CHANGELOG.md](../CHANGELOG.md) for what each version changes, and [fleet-update.sh](fleet-update.sh) for updating many workspaces.
 
 ## rollback
 
@@ -413,9 +415,13 @@ Starts a change and runs it up to spec approval. `--request` reads the request f
 
 `--rewords` accepts rewords while this change runs. The setting is `workflow.rewords` in `factory.config.jsonc` (default off).
 
-If the intake orchestrator or architect lists `openQuestions` in its handoff and stdin is a terminal, the CLI asks the questions. It sends the answers back to the same session and lets the agent update the request or spec. It writes the Q&A to `openspec/changes/<id>/questions.md` and `.factory/clarifications/<id>.md`. `workflow.refine` gates asking. `workflow.clarifyRounds` (default 2) caps the rounds per phase; questions beyond the cap are recorded unanswered. `--no-interactive`, or no TTY, records the questions without asking and continues. `run --interactive` was removed: use `refine` + `--request` for a pre-run interview.
+If the intake orchestrator or architect lists `openQuestions` in its handoff and stdin is a terminal, the CLI asks the questions. It sends the answers back to the same session and lets the agent update the request or spec. It writes the Q&A to `openspec/changes/<id>/questions.md` and `.factory/clarifications/<id>.md`.
 
-While a prompt waits, the heartbeat reports `waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>` instead of counting the session as running. It repeats the capped first question line and does not count the wait toward the session's elapsed time or `agent.finished.durationMs`. Before a design/adopt prompt waits (when a run exists), the run state records every question as `pending` and announces it with a `question.raised` event with status `pending`. `status` prints an awaiting-answer line naming the step, question count and `loomwright tui (Q)`. `events` prints the pending line.
+`workflow.refine` gates asking. `workflow.clarifyRounds` (default 2) caps the rounds per phase; questions beyond the cap are recorded unanswered. `--no-interactive`, or no TTY, records the questions without asking and continues. `run --interactive` was removed: use `refine` + `--request` for a pre-run interview.
+
+While a prompt waits, the heartbeat reports `waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>` instead of counting the session as running. It repeats the capped first question line and does not count the wait toward the session's elapsed time or `agent.finished.durationMs`.
+
+Before a design/adopt prompt waits (when a run exists), the run state records every question as `pending` and announces it with a `question.raised` event with status `pending`. `status` prints an awaiting-answer line naming the step, question count and `loomwright tui (Q)`. `events` prints the pending line.
 
 `workflow.clarifyTimeoutMinutes` (integer 0–1440, default 0 = disabled) bounds the wait per question. On timeout, the prompt closes. The current and remaining questions are recorded `unanswered` (earlier answers are kept). The CLI prints a hint naming `loomwright tui (Q)` and continues as `--no-interactive` does, with no clarify follow-up turn when nothing in the round was answered or skipped.
 
@@ -449,7 +455,9 @@ Reviewers are told to set `file` to that spec path when the fix is wording, even
 
 `reword` runs one architect session over the change folder to apply the findings. The architect may change only wording and clarity: the task list (ids, deps, touches and count) must stay as approved, and the architect may not write outside the change folder.
 
-After each architect turn, the factory validates the change with the same check the commit uses: OpenSpec strict plus the proposal and `tasks.md` checks. If issues remain, the factory sends them back to the same session as a follow-up prompt, up to `gates.maxRetries` rounds (default 3, maximum 10; `0` disables the rounds). It feeds every issue back verbatim. An `omits scenario(s)` issue carries extra guidance: the requirement and scenario(s) still exist and must be kept, and deleting or renaming them is not a fix.
+After each architect turn, the factory validates the change with the same check the commit uses: OpenSpec strict plus the proposal and `tasks.md` checks. If issues remain, the factory sends them back to the same session as a follow-up prompt, up to `gates.maxRetries` rounds (default 3, maximum 10; `0` disables the rounds).
+
+It feeds every issue back verbatim. An `omits scenario(s)` issue carries extra guidance: the requirement and scenario(s) still exist and must be kept, and deleting or renaming them is not a fix.
 
 Intermediate edits stay on disk; the factory commits or re-stamps nothing until the change validates. On success, the factory commits the result on `change/<id>` as `docs(spec): reword <id>` and re-stamps the approval with the new commit and hash (same approver; the replaced hash is kept in `history`).
 
@@ -492,7 +500,9 @@ Before it drives, `resume` compares the config's `gates` section with the change
 
 A run paused by a failed artifact step (`artifact <name> failed: …`) or by a commit timeout retries that step first. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means the change has not been landed yet.
 
-When `resume` picks up a run, it normalizes a stale `pending` clarification left by a process that stopped without settling it to `unanswered` (both clarification files rewritten). The question is then asked again; only `answered` and `skipped` records filter a question out. After Ctrl-C during a clarify wait, answer the question in `loomwright tui (Q)` and run `resume`: the recorded answer is used and the question is not asked again.
+When `resume` picks up a run, it normalizes a stale `pending` clarification left by a process that stopped without settling it to `unanswered` (both clarification files rewritten). The question is then asked again; only `answered` and `skipped` records filter a question out.
+
+After Ctrl-C during a clarify wait, answer the question in `loomwright tui (Q)` and run `resume`: the recorded answer is used and the question is not asked again.
 
 ## graph
 

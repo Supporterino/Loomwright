@@ -94,7 +94,9 @@ Check `specHash` in the JSON before you read a quality difference. When it diffe
 
 ## Recommended `--repeat 3`
 
-Model runs are noisy. One run of one task can pass or fail by chance. The default thresholds assume medians over three repeats. Three repeats turn a pass rate into one of 0, ⅓, ⅔ or 1 per task and make one unlucky run unable to flip a median. Use `--repeat 3` for any run you want to compare. A single run (`--repeat 1`, the default) is for smoke checks and for debugging a task. More than three repeats cost proportionally more and rarely change the picture.
+Model runs are noisy. One run of one task can pass or fail by chance. The default thresholds assume medians over three repeats. Three repeats turn a pass rate into one of 0, ⅓, ⅔ or 1 per task and make one unlucky run unable to flip a median.
+
+Use `--repeat 3` for any run you want to compare. A single run (`--repeat 1`, the default) is for smoke checks and for debugging a task. More than three repeats cost proportionally more and rarely change the picture.
 
 ## Cost cap
 

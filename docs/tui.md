@@ -13,10 +13,11 @@ The UI makes the short writes in-process. Answer, abort, retry and the rewords t
 recording into the run's state. The UI persists an answer immediately when no driver owns the run.
 Otherwise the answer goes into the run's command inbox and applies at the driver's next safe point.
 While a live driver waits on a clarify prompt, it polls the inbox and consumes a matching `answer`
-during the wait. This closes the prompt without a terminal keystroke. Other commands still apply
-at the next safe point. Abort and retry never wait for a pipeline phase. Quitting the UI, closing
-the terminal or crashing it leaves the run exactly as it would be without the UI. Reopening finds
-it again.
+during the wait. This closes the prompt without a terminal keystroke.
+
+Other commands still apply at the next safe point. Abort and retry never wait for a pipeline phase.
+Quitting the UI, closing the terminal or crashing it leaves the run exactly as it would be without
+the UI. Reopening finds it again.
 
 ## Opening it
 
