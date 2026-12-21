@@ -27,7 +27,7 @@ The command makes real model calls. Before `bench run` prints the estimate, it c
 ## Adding a task
 
 1. Create `packages/core/test/bench/tasks/<id>/`. The directory name is the id (lowercase letters, digits, dashes).
-2. Write `task.json`. Unknown keys are rejected.
+2. Write `task.json`. The bench rejects unknown keys.
 
    | Field                  | Meaning                                                                                       |
    | ---------------------- | --------------------------------------------------------------------------------------------- |
@@ -53,7 +53,7 @@ The command makes real model calls. Before `bench run` prints the estimate, it c
 ## The payload `.txt` convention
 
 Every file under `accept/files/` ends in `.txt`. Without the suffix, `bun test` in this repository would find a payload such as `page.bench-accept.test.ts`. `tsc` would type-check it, and Biome would lint and format it. It would fail because it targets a fixture workspace, not this repo. With the `.txt` suffix, all three ignore it and no gate configuration changes.
-- The source file is `accept/files/src/page.bench-accept.test.ts.txt`; the workspace gets `src/page.bench-accept.test.ts`. Only the last `.txt` is stripped.
+- The source file is `accept/files/src/page.bench-accept.test.ts.txt`; the workspace gets `src/page.bench-accept.test.ts`. The bench strips only the last `.txt`.
 - When a task loads, a file under `accept/files/` without `.txt` is a config error.
 - No file in the catalogue may be a `.ts`, `.tsx`, `.js` or `.jsx` file, or have a test-style name (`.test.`, `.spec.`, `_test.`, `_spec.`), unless it ends in `.txt`. The catalogue test enforces it.
 
@@ -103,7 +103,7 @@ Use `--repeat 3` for any run you want to compare. A single run (`--repeat 1`, th
 Before it runs anything, `bench run` prints an estimate. The estimate is a planning figure, not a measurement:
 - tokens per run = `baseTokens + expectedTasks × tokensPerTask`, summed over the tasks and multiplied by `--repeat`;
 - the tokens are split over the roles by `roleShare`;
-- each role's model is priced from `prices` (USD per million tokens); `outputRatio` of the tokens bill at the output price, the rest at the input price.
+- the bench prices each role's model from `prices` (USD per million tokens); `outputRatio` of the tokens bill at the output price, the rest at the input price.
 
 For example, 360000 input tokens and 40000 output tokens on a model priced 3 and 15 give (360000 × 3 + 40000 × 15) / 1e6 = 1.68 USD.
 

@@ -167,7 +167,7 @@ A per-question timeout (`workflow.clarifyTimeoutMinutes`) settles the current an
 | `approval.requested` | `{ specHash, specCommit }`           |
 | `approval.granted`   | `{ approver, specHash, specCommit }` |
 
-`approval.pending` is emitted by design when it sets the phase to `awaiting-approval`. It carries no commit and no approver. `approval.requested` and `approval.granted` stay the only source for those.
+The design step emits `approval.pending` when it sets the phase to `awaiting-approval`. It carries no commit and no approver. `approval.requested` and `approval.granted` stay the only source for those.
 
 ### usage.delta
 
@@ -227,7 +227,7 @@ Only the process driving the run, or the direct answer path when no driver owns 
 `readEvents(root, runId, { fromSeq })` returns `{ events, missing, skipped }`:
 - `fromSeq` is inclusive and defaults to `1`.
 - A missing file is an empty result, not an error.
-- A trailing partial line is ignored.
+- The reader ignores a trailing partial line.
 - `missing` lists sequence numbers expected but absent; duplicates are not gaps.
 - `skipped` lists complete lines that did not parse, failed the envelope, or named an unknown type, with their 1-based line numbers. The rest of the stream still returns.
 
@@ -277,7 +277,7 @@ A stored read keeps both lines and reports no gap. A live follower (`events --fo
 
 ## The retention rule
 
-The event log is kept with `.factory/logs/<id>`. `land` keeps it, like the reports, usage and logs it already keeps. There is no separate retention knob. A future `clean` command deletes it together with the logs it belongs to.
+The factory keeps the event log with `.factory/logs/<id>`. `land` keeps it, like the reports, usage and logs it already keeps. There is no separate retention knob. A future `clean` command deletes it together with the logs it belongs to.
 
 ## The additive evolution checklist
 

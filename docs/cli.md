@@ -136,7 +136,7 @@ loomwright doctor [--json]
 ```
 
 Runs a read-only health check. It checks:
-- **Tools:** compares the installed git, opencode, OpenSpec and Graphify against the lock's ranges and against what this factory version supports, including the opencode floors its configured features need. An enabled feature whose floor the installed opencode misses is a failure; a lock whose opencode floor is behind the config is a warning that points at `loomwright update`. The check also tests the factory version that wrote the lock. The active runtime adapter is selected by `runtime.kind` in `factory.config.jsonc` (default `"opencode"`), and the credential and model checks below go through that adapter.
+- **Tools:** compares the installed git, opencode, OpenSpec and Graphify against the lock's ranges and against what this factory version supports, including the opencode floors its configured features need. An enabled feature whose floor the installed opencode misses is a failure; a lock whose opencode floor is behind the config is a warning that points at `loomwright update`. The check also tests the factory version that wrote the lock. `runtime.kind` in `factory.config.jsonc` (default `"opencode"`) selects the active runtime adapter, and the credential and model checks below go through that adapter.
 - **Install:** checks the config, the managed files (out of date, edited by you, deleted by you) and the Ponytail content hash.
 - **Repos:**
   - checks submodule state. For uninitialised submodules, it offers `git submodule update --init` when you run it in a terminal;
@@ -202,10 +202,10 @@ Runs format, lint, types and tests.
 - Without `--task`, it gates every repo that has `change/<id>` checked out against its default branch. `--full` runs whole-repo gates and the full suite.
 - `loomwright gate` never installs dependencies: it gates a checkout you control and stays read-only about dependency state. The pipeline's full-suite phase installs in its own checkouts before its gates (ADR-0053).
 - Gates resolve as `gates.overrides` → the repo's own script (`gates.scripts` names in package.json, Makefile, justfile or Taskfile) → profile defaults. An override replaces the script lookup, so the command does not read or warn about the script for that pair; `"skip"` also counts as an override entry. If a gate has no command, it fails; set the override to `"skip"` to opt out explicitly.
-- If a gate modifies files, it fails as "not check-only", and the worktree is restored.
+- If a gate modifies files, it fails as "not check-only", and the command restores the worktree.
 - If a change has a definitions snapshot (taken at `approve`), the gate uses that snapshot, like the pipeline does, not today's config.
 - The command redacts gate output (tokens, credentials, env secrets) before it prints, stores or sends it to an agent.
-- `--json` prints `{ change, passed, reports: [{ repo, mode, base, passed, changed, results: [{ type, status, cwd, command, source, exitCode, durationMs, output }] }] }`. `output` is compacted (no ANSI codes, failures with context, capped at `tokens.gateOutputMaxLines`).
+- `--json` prints `{ change, passed, reports: [{ repo, mode, base, passed, changed, results: [{ type, status, cwd, command, source, exitCode, durationMs, output }] }] }`. The command compacts `output` (no ANSI codes, failures with context, capped at `tokens.gateOutputMaxLines`).
 
 ## gates
 

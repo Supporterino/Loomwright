@@ -171,11 +171,11 @@ the current state with the same labels. Both the footer and this table name the 
 6. In file mode, type a path.
 7. In file mode, select a completion match.
 
-In text mode, a blank or whitespace-only request is refused with `the request is empty` and starts
+In text mode, the TUI refuses a blank or whitespace-only request with `the request is empty` and starts
 nothing. In file mode, the panel shows the resolved path, the byte size and a preview of the first
-20 lines, trimmed to what the terminal has room for with the shown count named. A missing path, a
-directory, a non-regular file, an unreadable file and an empty file are each refused with the
-reason and start nothing.
+20 lines, trimmed to what the terminal has room for with the shown count named. The TUI refuses each
+missing path, directory, non-regular file, unreadable file and empty file with the reason and
+starts nothing.
 
 Starting the change launches `loomwright run` as a detached child (`--no-interactive`) from the
 current workspace. The dialog shows the spawn log path (`.factory/logs/tui-spawn-*.log`) and its
@@ -209,9 +209,9 @@ A non-zero exit shows the code and the log tail and makes the overlay actionable
 ## Landing
 
 To land a `done` run:
-1. Press `l` to open the confirmation. It names the change id, states that the change branches are
-   merged into their base branches locally, that those branches are deleted once merged, and that
-   the run's worktrees and run state are removed. It also states that nothing is pushed.
+1. Press `l` to open the confirmation. It names the change id. It states that landing merges the
+   change branches into their base branches locally, deletes those branches once merged, and
+   removes the run's worktrees and run state. It also states that landing pushes nothing.
 2. Press `Enter` or `y` to confirm. The UI starts one detached `loomwright land <id>` child through
    the same launcher as the other long actions.
 3. To cancel, press `Esc` or `n`.
@@ -280,7 +280,7 @@ or an unreadable `--replay` file.
 Every state carries a glyph and a label and never relies on colour alone. Titles are bold and
 metadata is muted. Gate names, statuses and durations sit in aligned columns. The task facts form
 a two-column block. Lilac (`#8E9BEA`) marks focus and running. Coral (`#E0714F`) appears only at
-the approval gate. Nothing paints a background. No colour is written outside the token module.
+the approval gate. Nothing paints a background. The TUI writes no colour outside the token module.
 Glyph, label and weight tell failed, blocked and passed apart. The selected row still reads
 without colour because its focus marker and bold carry it.
 
