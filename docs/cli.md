@@ -76,7 +76,7 @@ Git contains everything needed to run the factory. It does not contain the runti
 3. Run `loomwright init`. On an unchanged workspace it writes nothing and makes no commit, but it re-installs the `pre-push` hooks (they live in `.git/hooks`, which a clone does not carry) and rebuilds `graphify-out/` (gitignored).
 4. Run `loomwright doctor` to check the tools, lock version, hooks and gates.
 
-The following does not travel: worktrees, run state, session context, opencode's database, caches, logs, backups and legacy archives under `.factory/`. Before you switch machines, finish an in-flight change with `land` or `abort` it; there is no mid-change handoff. With `"artifacts": { "mode": "git" }`, each finished change's report, approval and usage ledger are committed under `factory-records/` and do arrive with the clone.
+The following does not travel: worktrees, run state, session context, opencode's database, caches, logs, backups and legacy archives under `.factory/`. Before you switch machines, finish an in-flight change with `land` or `abort` it; there is no mid-change handoff. With `"artifacts": { "mode": "git" }`, the factory commits each finished change's report, approval and usage ledger under `factory-records/`, and they arrive with the clone.
 
 ## adopt
 
@@ -120,7 +120,7 @@ Upgrades an installed workspace to the factory version you run. It makes one loc
   - If the installed opencode is below that floor, the command prints a warning naming the feature; `update` continues and writes the new floor.
 - `--dry-run --json` lists the planned paths and actions, not the rendered contents.
 
-It needs a clean AI repo. If a change is active, queued or paused with tasks, `update` refuses. `--force` updates anyway, and those changes keep the agent and gate definitions they were approved with. `update` never commits onto a `change/<id>` branch, even with `--force`. Switch the AI repo to your base branch first (`git switch main`); `resume` switches back, and the change keeps its definitions.
+It needs a clean AI repo. If a change is active, queued or paused with tasks, `update` refuses. `--force` updates anyway, and those changes keep the agent and gate definitions from their approval. `update` never commits onto a `change/<id>` branch, even with `--force`. Switch the AI repo to your base branch first (`git switch main`); `resume` switches back, and the change keeps its definitions.
 
 The command backs up every file it may touch to `.factory/backups/<timestamp>/` first. If a merge conflict occurs, it leaves markers, commits nothing and exits 4: resolve and commit, or run `rollback`. It never touches submodules (apart from hooks), `openspec/specs` and `openspec/changes`. See [CHANGELOG.md](../CHANGELOG.md) for what each version changes, and [fleet-update.sh](fleet-update.sh) for updating many workspaces.
 
@@ -218,7 +218,7 @@ Runs format, lint, types and tests.
 loomwright gates refresh <change-id>
 ```
 
-`gates refresh` rewrites a change's gate snapshot (`.factory/runs/<id>/snapshot/gates.json`) from the current `factory.config.jsonc` and the profiles. It records a `gates.refreshed` event and prints the changed paths (`~ gates.overrides…`, or `no changes`). A change runs on the gate settings it was approved with, so fixing a gate command in the config does not reach a running change until you refresh it. When the config's `gates` section differs from the snapshot, `resume` prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them``. It only warns and changes nothing.
+`gates refresh` rewrites a change's gate snapshot (`.factory/runs/<id>/snapshot/gates.json`) from the current `factory.config.jsonc` and the profiles. It records a `gates.refreshed` event and prints the changed paths (`~ gates.overrides…`, or `no changes`). A change runs on the gate settings from its approval, so fixing a gate command in the config does not reach a running change until you refresh it. When the config's `gates` section differs from the snapshot, `resume` prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them``. It only warns and changes nothing.
 
 If a live process drives the change, if the change is not approved yet, or if the change is `done`, the command exits 4. It is the plural of `gate`, which stays the manual gate runner.
 
@@ -257,7 +257,7 @@ loomwright land <change-id> [--dry-run] [--yes] [--json]
 
 Merges a finished (`done`) change back into its base branches and removes what it no longer needs. It never pushes.
 1. Merge each touched submodule's `change/<id>` into its tracked branch (`.gitmodules`), `defaultBranch`, or `main`.
-2. If a submodule produced a merge commit, add a `chore(submodules): point to landed <id>` commit to the AI repo's `change/<id>` before it is merged.
+2. If a submodule produced a merge commit, add a `chore(submodules): point to landed <id>` commit to the AI repo's `change/<id>` before you merge it.
 3. Merge the AI repo's `change/<id>` into its default branch (or `main`).
 4. Delete the change branch and leftover `change/<id>--<task>` branches in every touched repo.
 5. Remove worktrees, drafts, context packs, paused reports, approvals and run state.
@@ -384,7 +384,7 @@ The command requires `"artifacts": { "mode": "git" }` in `factory.config.jsonc`.
 loomwright retry <change-id> --task <id> [--add-touch <glob>]... [--answer <text> | --answer-file <path>]
 ```
 
-Use it after a human fix. It resets a failed task's retry budget and un-cancels the tasks that were cancelled because of it. Continue with `resume`.
+After a human fix, use it. It resets a failed task's retry budget and un-cancels the dependent tasks that the failure cancelled. Continue with `resume`.
 - `--add-touch <glob>` appends a glob to the task's `touches` (repeatable). It refuses absolute paths, backslashes and `..` segments (exit 2). Use it when a task failed with a scope violation on a file it legitimately needs.
 - `--answer <text>` records an operator answer. `--answer-file <path>` reads the answer from a file (relative to the current directory, trimmed). Give one of them, not both. The next attempt's prompt shows every answer. Use it to answer a task that ended `blocked:`.
 - The command stores both amendments in the run state (`tasks[].touches`, `tasks[].answers`) and records them as a `task.amended` event; nothing hand-edits the context pack.
@@ -448,7 +448,7 @@ Starts a change and runs it up to spec approval. `--request` reads the request f
 
 If the intake orchestrator or architect lists `openQuestions` in its handoff and stdin is a terminal, the CLI asks the questions. It sends the answers back to the same session and lets the agent update the request or spec. It writes the Q&A to `openspec/changes/<id>/questions.md` and `.factory/clarifications/<id>.md`.
 
-`workflow.refine` gates asking. `workflow.clarifyRounds` (default 2) caps the rounds per phase; the factory records questions beyond the cap as unanswered. `--no-interactive`, or no TTY, records the questions without asking and continues. `run --interactive` was removed: use `refine` + `--request` for a pre-run interview.
+`workflow.refine` gates asking. `workflow.clarifyRounds` (default 2) caps the rounds per phase; the factory records questions beyond the cap as unanswered. `--no-interactive`, or no TTY, records the questions without asking and continues. The factory removed `run --interactive`: use `refine` + `--request` for a pre-run interview.
 
 While a prompt waits, the heartbeat reports `waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>` instead of counting the session as running. It repeats the capped first question line and does not count the wait toward the session's elapsed time or `agent.finished.durationMs`.
 
@@ -476,7 +476,7 @@ When the pipeline finishes the change, the output ends with `next: loomwright la
 
 `approve` is the initial gate only. Once implementation has started, `reapprove` (hand edit) or `reword` (architect applies review findings) accepts a spec edit.
 
-By default, review runs once per touched repo. `workflow.reviewRounds` (1–10) raises that count. After a round with `must`/`should` code findings, every touched repo gets another reviewer-only pass on the full `base..change/<id>` diff until a pass is clean or the cap is hit. The last fix round always runs. At the cap, the remaining findings stay in the report and the pipeline proceeds. The tester still runs once per repo.
+By default, review runs once per touched repo. `workflow.reviewRounds` (1–10) raises that count. After a round with `must`/`should` code findings, every touched repo gets another reviewer-only pass on the full `base..change/<id>` diff until a pass is clean or the change reaches the cap. The last fix round always runs. At the cap, the remaining findings stay in the report and the pipeline proceeds. The tester still runs once per repo.
 
 ## reword
 
@@ -486,7 +486,7 @@ loomwright reword <change-id> [--finding <n,...>] [--prompt <text>] [--dry-run]
 
 An implementer cannot fix review findings that point at `openspec/changes/<id>/`. They do not become tasks. They pause the change and appear in the pause output (and in the run state as `specFindings`).
 
-Reviewers are told to set `file` to that spec path when the fix is wording, even if the mismatch shows in a code file. If a reviewer misses that and the resulting `review-fix` task blocks with a reason naming `openspec`, the factory moves its finding into `specFindings`, drops the impossible task and pauses the same way instead of failing the change.
+The factory tells reviewers to set `file` to that spec path when the fix is wording, even if the mismatch shows in a code file. If a reviewer misses that and the resulting `review-fix` task blocks with a reason naming `openspec`, the factory moves its finding into `specFindings`, drops the impossible task and pauses the same way instead of failing the change.
 
 `reword` runs one architect session over the change folder to apply the findings. The architect may change only wording and clarity: the task list (ids, deps, touches and count) must stay as approved, and the architect may not write outside the change folder.
 
@@ -733,7 +733,7 @@ A factory commit, merge or rebase that times out (default 120 seconds) is not a 
 { "openspec": { "nonBlockingWarnings": ["very long"] } }
 ```
 
-A matching warning prints as `⚠ openspec warning (non-blocking): …`. Errors and other warnings still block. The architect is told to keep each requirement under 500 characters, which avoids the common one. The factory records the installed OpenSpec version in the lock and the run. `doctor` and `reapprove` warn when it changes.
+A matching warning prints as `⚠ openspec warning (non-blocking): …`. Errors and other warnings still block. The factory tells the architect to keep each requirement under 500 characters, which avoids the common one. The factory records the installed OpenSpec version in the lock and the run. `doctor` and `reapprove` warn when it changes.
 
 ### Requests with backticks or quotes
 
