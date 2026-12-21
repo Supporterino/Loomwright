@@ -449,9 +449,17 @@ Reviewers are told to set `file` to that spec path when the fix is wording, even
 
 `reword` runs one architect session over the change folder to apply the findings. The architect may change only wording and clarity: the task list (ids, deps, touches and count) must stay as approved, and the architect may not write outside the change folder.
 
-After each architect turn, the factory validates the change with the same check the commit uses: OpenSpec strict plus the proposal and `tasks.md` checks. If issues remain, the factory sends them back to the same session as a follow-up prompt, up to `gates.maxRetries` rounds (default 3, maximum 10; `0` disables the rounds). It feeds every issue back verbatim. An `omits scenario(s)` issue carries extra guidance: the requirement and scenario(s) still exist and must be kept, and deleting or renaming them is not a fix. Intermediate edits stay on disk; the factory commits or re-stamps nothing until the change validates. On success, the factory commits the result on `change/<id>` as `docs(spec): reword <id>` and re-stamps the approval with the new commit and hash (same approver; the replaced hash is kept in `history`). An exhausted loop restores the change folder byte-for-byte, keeps the findings and fails with `does not validate` and the remaining issues. The scope audit, the task-DAG check and the final validation still run after the rounds. A failed, blocked or structural attempt restores the change folder and keeps the findings. `--dry-run` gets the same rounds, then shows the diff and restores. Continue with `loomwright resume <id>`.
+After each architect turn, the factory validates the change with the same check the commit uses: OpenSpec strict plus the proposal and `tasks.md` checks. If issues remain, the factory sends them back to the same session as a follow-up prompt, up to `gates.maxRetries` rounds (default 3, maximum 10; `0` disables the rounds). It feeds every issue back verbatim. An `omits scenario(s)` issue carries extra guidance: the requirement and scenario(s) still exist and must be kept, and deleting or renaming them is not a fix.
 
-When the run's mode is on and its own driver is alive, `reword` only queues the request. It writes one `reword` command to `.factory/commands/<id>/`, prints the driver pid and exits 0. The driver applies the normal reword rules, including the same repair rounds, at the next phase boundary between phase steps. It does not interrupt an in-flight task, gate or agent turn. The prompt and `--finding` numbers travel with the queued command. If another change holds the active lock, or if the run has the mode off, the existing refusal applies. `reapprove` is still refused while the run is driven.
+Intermediate edits stay on disk; the factory commits or re-stamps nothing until the change validates. On success, the factory commits the result on `change/<id>` as `docs(spec): reword <id>` and re-stamps the approval with the new commit and hash (same approver; the replaced hash is kept in `history`).
+
+An exhausted loop restores the change folder byte-for-byte, keeps the findings and fails with `does not validate` and the remaining issues. The scope audit, the task-DAG check and the final validation still run after the rounds. A failed, blocked or structural attempt restores the change folder and keeps the findings.
+
+`--dry-run` gets the same rounds, then shows the diff and restores. Continue with `loomwright resume <id>`.
+
+When the run's mode is on and its own driver is alive, `reword` only queues the request. It writes one `reword` command to `.factory/commands/<id>/`, prints the driver pid and exits 0. The driver applies the normal reword rules, including the same repair rounds, at the next phase boundary between phase steps. It does not interrupt an in-flight task, gate or agent turn. The prompt and `--finding` numbers travel with the queued command.
+
+If another change holds the active lock, or if the run has the mode off, the existing refusal applies. `reapprove` is still refused while the run is driven.
 - `--finding <n,...>` applies only the listed findings (1-based, as shown at the pause). The others stay recorded, so the change stays paused and a second `reword` can apply them.
 - `--prompt <text>` adds an instruction for the architect.
 - `--dry-run` runs the architect, shows the diff, then restores the spec and keeps the findings.
@@ -462,7 +470,13 @@ When the run's mode is on and its own driver is alive, `reword` only queues the 
 loomwright reapprove <change-id> [--dry-run] [--resume] [--allow-plan-change] [--verbose|--quiet]
 ```
 
-Validates the current spec, commits any edit in `openspec/changes/<id>/` on `change/<id>` (same `docs(spec): reword <id>` subject) and records a new approval. The approval has the new spec commit and hash, the same approver, and the old hash kept in `history`. The run keeps its tasks and their progress, unlike `approve`, which reloads the task DAG. The approved task plan (ids, repos, deps, touches) must not change unless you pass `--allow-plan-change`; otherwise start a new change for a new plan. The command shows the diff it is accepting. Use it after you edit the spec by hand; use `reword` to let the architect apply review findings. `--dry-run` validates and shows the diff without committing or re-stamping.
+Validates the current spec, commits any edit in `openspec/changes/<id>/` on `change/<id>` (same `docs(spec): reword <id>` subject) and records a new approval. The approval has the new spec commit and hash, the same approver, and the old hash kept in `history`. The run keeps its tasks and their progress, unlike `approve`, which reloads the task DAG.
+
+The approved task plan (ids, repos, deps, touches) must not change unless you pass `--allow-plan-change`; otherwise start a new change for a new plan.
+
+The command shows the diff it is accepting. Use it after you edit the spec by hand; use `reword` to let the architect apply review findings.
+
+`--dry-run` validates and shows the diff without committing or re-stamping.
 - `--resume` continues the change in the same command, in the same process and driver lock, right after re-approving (exit 6 when it pauses, like `resume`). It cannot be combined with `--dry-run`. A separate `resume` straight after `reapprove` or `retry` also works: if a runtime's shutdown fails, the exited command no longer holds the driver lock.
 - `--allow-plan-change` replaces the unmerged tasks with those in the edited `tasks.md` and branches the repos the new plan adds. Merged tasks must still be in `tasks.md` with the same repo; otherwise `reapprove` refuses and lists the problems. `--dry-run` prints how many tasks the plan would add, replace and remove. Without the flag, the command refuses a changed plan.
 

@@ -243,7 +243,13 @@ A run id whose run file does not exist is the one exception: that missing-run ca
 
 The state change, the fallback and the file rewrite are one shared function, so the driver and the direct path apply an answer the same way. The direct path does not load the install config or the install marker. An already-answered record is a no-op: it appends no second `question.answered` and keeps the recorded text.
 
-While a clarify prompt waits with a live driver, the driver polls the inbox and consumes an `answer` whose question matches a pending clarification of the waiting round. It applies the answer through the same shared answer path. Answering the current question closes the prompt. An answer for a later pending question of the round is recorded and skipped when its turn comes. The command file is removed. Other commands (`pause`, `reword`), invalid files and answers naming no pending question are left for `consumeCommands` at the next safe point. If a wait tied to a change is interrupted, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead of the generic interrupt message.
+While a clarify prompt waits with a live driver, the driver polls the inbox and consumes an `answer` whose question matches a pending clarification of the waiting round. It applies the answer through the same shared answer path.
+
+Answering the current question closes the prompt. An answer for a later pending question of the round is recorded and skipped when its turn comes. The command file is removed.
+
+Other commands (`pause`, `reword`), invalid files and answers naming no pending question are left for `consumeCommands` at the next safe point.
+
+If a wait tied to a change is interrupted, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead of the generic interrupt message.
 
 `pause` stays an inbox request consumed at a safe point.
 
@@ -253,7 +259,11 @@ A writer creates a temp file and renames it into place, so a reader never sees a
 
 A consumed file is removed only after its effect is persisted, so a crash before that point re-delivers the command. A file that does not parse, or names another run, is reported and left unapplied.
 
-The direct path re-checks liveness under the run lock, but a driver can still claim the lock between that re-check and the event append. The answer stays correct in the run file and the clarification files. Each writer seeds its counter from the last complete line, so in the worst case the two writers allocate the same `seq`. The state is still correct. A stored read keeps both lines and reports no gap. A live follower (`events --follow`, `status --watch`) drops the late duplicate instead of emitting a gap marker. That residual is the price of writing without a daemon.
+The direct path re-checks liveness under the run lock, but a driver can still claim the lock between that re-check and the event append. The answer stays correct in the run file and the clarification files.
+
+Each writer seeds its counter from the last complete line, so in the worst case the two writers allocate the same `seq`. The state is still correct.
+
+A stored read keeps both lines and reports no gap. A live follower (`events --follow`, `status --watch`) drops the late duplicate instead of emitting a gap marker. That residual is the price of writing without a daemon.
 
 ## The two consumers
 
