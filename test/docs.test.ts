@@ -1207,3 +1207,65 @@ describe("docs site", () => {
     }
   });
 });
+
+describe("guide change flow", () => {
+  test("the change flow lists each step", () => {
+    const page = read("docs/guide/change-flow.md");
+    expect(page).toContain("loomwright run");
+    expect(page).toContain("loomwright approve <id>");
+    for (const term of ["Implement", "Review", "contracts", "full suite", "Close"])
+      expect(page, term).toContain(term);
+    expect(page).toContain("only human gate");
+    expect(page).toContain("commits stay local");
+    expect(page).toContain("nothing is pushed");
+    expect(page).toContain("loomwright land <id>");
+  });
+
+  test("every status and recovery command is listed", () => {
+    const page = read("docs/guide/change-flow.md");
+    for (const command of [
+      "loomwright status",
+      "loomwright usage",
+      "loomwright events",
+      "loomwright retry <id> --task <n>",
+      "loomwright resume <id>",
+      "loomwright reword <id>",
+      "loomwright reapprove <id>",
+      "loomwright abort <id>",
+      "loomwright gate <id>",
+      "loomwright repoint <id>",
+      "loomwright land <id>",
+      "loomwright artifacts sync <id>",
+    ])
+      expect(page, command).toContain(command);
+    expect(page).toContain("../cli.md");
+  });
+
+  test("the exit code list is complete", () => {
+    const page = read("docs/guide/change-flow.md");
+    for (const [code, name] of [
+      ["0", "Ok"],
+      ["1", "Failure"],
+      ["2", "Usage"],
+      ["3", "ConfigInvalid"],
+      ["4", "Precondition"],
+      ["5", "GateFailed"],
+      ["6", "Paused"],
+      ["10", "Drift"],
+    ] as const)
+      expect(page).toMatch(new RegExp(`\\|\\s*${code}\\s*\\|\\s*${name}\\s*\\|`));
+    expect(page).toContain("../cli.md#exit-codes");
+  });
+
+  test("guide pages satisfy the style and link rules (change flow page)", () => {
+    const page = read("docs/guide/change-flow.md");
+    expect(page).toMatch(/^1\. /m);
+    expect(page).not.toMatch(/^\s*(?:\$ )?ai-factory\b/m);
+    for (const match of page.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+      const target = match[1];
+      if (target === undefined || target.startsWith("http")) continue;
+      const file = target.split("#")[0];
+      if (file !== undefined) expect(existsSync(join(ROOT, "docs/guide", file)), target).toBe(true);
+    }
+  });
+});
