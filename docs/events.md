@@ -94,7 +94,7 @@ A `phase.changed` away from `paused` also clears `pausedReason`, because the run
 
 `task.removed` drops the task from the replay. The run file deletes a review-fix task whose finding routes to `specFindings`. A stream without the removal would replay a phantom failed task.
 
-`task.started.base` is the change-branch commit the attempt started on. `task.retried.error` is the error that caused the retry. `task.amended` lists only the `touches` globs that were added to the task. `task.rebased` records a task branch moved from one base to another: `outcome` is `rebased`, or `reset` when stale work was discarded; in that case `patch` names the file that keeps it.
+`task.started.base` is the change-branch commit the attempt started on. `task.retried.error` is the error that caused the retry. `task.amended` lists only the `touches` globs that the operator added to the task. `task.rebased` records a task branch moved from one base to another: `outcome` is `rebased`, or `reset` when the factory discards stale work; in that case `patch` names the file that keeps it.
 
 ### gate
 
@@ -161,7 +161,7 @@ When a run exists (design or adopt) and a clarify prompt waits, the CLI records 
 
 Settling replaces each pending record with its final `answered`, `skipped` or `unanswered` status. It emits the settled `question.raised` or `question.answered`, and leaves no `pending` record. `reduce` upserts `question.raised` by step and question, so a settled event updates the pending row in place instead of adding a duplicate.
 
-Intake clarify runs before a run file or stream exists, so it emits no pending record or event. Its final records replay when the run is created.
+Intake clarify runs before a run file or stream exists, so it emits no pending record or event. Its final records replay when the factory creates the run.
 
 `pending` is additive: `PROTOCOL_VERSION` stays `1`. An older reader skips the pending line per the reader rule and still sees the settled `question.raised`.
 
@@ -267,7 +267,7 @@ Answering the current question closes the prompt. The factory records an answer 
 
 The driver leaves other commands (`pause`, `reword`), invalid files and answers naming no pending question for `consumeCommands` at the next safe point.
 
-If a wait tied to a change is interrupted, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead of the generic interrupt message.
+If Ctrl-C interrupts a wait tied to a change, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead of the generic interrupt message.
 
 `pause` stays an inbox request consumed at a safe point.
 
@@ -275,7 +275,7 @@ The driver consumes the inbox at a safe point:
 - at the top of each pipeline step, before the next phase work starts;
 - again after a phase step, before the driver stops or hands over to the next step.
 
-The second drain applies a reword that was queued while `implementing` ran, before that step's pause. The run then does not stop with a reword still waiting.
+The second drain applies a reword that the operator queued while `implementing` ran, before that step's pause. The run then does not stop with a reword still waiting.
 
 A writer creates a temp file and renames it into place, so a reader never sees a partial file. A reader only applies complete `*.json` files.
 

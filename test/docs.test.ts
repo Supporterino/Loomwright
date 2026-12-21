@@ -1285,6 +1285,11 @@ describe("docs site", () => {
     expect(events).toContain(
       "The emitter redacts every payload before it measures, caps and writes it",
     );
+    expect(events).toContain("the `touches` globs that the operator added to the task");
+    expect(events).toContain("`reset` when the factory discards stale work");
+    expect(events).toContain("Its final records replay when the factory creates the run.");
+    expect(events).toContain("If Ctrl-C interrupts a wait tied to a change, the CLI prints");
+    expect(events).toContain("a reword that the operator queued while `implementing` ran");
     expect(read("docs/cli.md")).toContain("raise opencode's floor");
     const cli = read("docs/cli.md");
     expect(cli).toContain(
