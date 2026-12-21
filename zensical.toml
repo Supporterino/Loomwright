@@ -1,0 +1,30 @@
+[project]
+site_name = "Loomwright"
+site_url = "https://supporterino.github.io/Loomwright/"
+docs_dir = "docs"
+site_dir = "site"
+nav = [
+  { "Home" = "index.md" },
+  { "Reference" = [
+    "cli.md",
+    "tui.md",
+    "events.md",
+    "deprecations.md",
+    "runtime-adapters.md",
+  ] },
+  { "Development" = [
+    "writing-style.md",
+    "releasing-checklist.md",
+    "bench/README.md",
+  ] },
+  { "Decisions" = [
+    "decisions/README.md",
+  ] },
+]
+
+[project.theme]
+features = [
+  "navigation.sections",
+  "navigation.path",
+  "navigation.top",
+]
