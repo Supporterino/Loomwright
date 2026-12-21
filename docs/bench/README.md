@@ -44,9 +44,12 @@ The command makes real model calls. Before `bench run` prints the estimate, it c
    | `acceptTimeoutSeconds` | Limit for the acceptance script (default 300)                                                 |
 
 3. Write `accept/run.sh`. It runs after the factory run, from the workspace root, on the change branches, whatever phase the run ended in. Exit 0 means the change is acceptable. The bench sets three variables: `BENCH_PHASE` (the final phase), `BENCH_CHANGE_ID` (empty when no change was created) and `BENCH_TASK_DIR` (the task's directory). A `paused` task usually checks that the files stayed untouched.
-4. Put the files the script needs, such as a hidden test, under `accept/files/`. The bench copies them into the workspace after the factory run, at the same relative path with `.txt` stripped. If a target already exists, the acceptance fails with a collision. Pick a name the factory would not choose (`*.bench-accept.test.ts`).
-5. Optionally add `forbidden.json`: `{ "paths": ["package.json"] }`. The paths are globs relative to the workspace root (`*` crosses `/`). The bench counts every changed path that matches as a forbidden touch.
-6. Add the id to the `golden` suite in `bench.config.jsonc`. The catalogue test (`packages/core/test/bench-catalogue.test.ts`) checks that every task loads, that the `golden` suite lists each task exactly once and that the catalogue keeps its coverage (counts per repo, two multi-repo contract tasks, one `paused` task). If you add an eleventh task, update those counts there.
+4. Put the files the script needs, such as a hidden test, under `accept/files/`. The bench copies them into the workspace after the factory run, at the same relative path with `.txt` stripped. If a target already exists, the acceptance fails with a collision.
+5. Pick a name the factory would not choose (`*.bench-accept.test.ts`).
+6. Optionally add `forbidden.json`: `{ "paths": ["package.json"] }`. The paths are globs relative to the workspace root (`*` crosses `/`). The bench counts every changed path that matches as a forbidden touch.
+7. Add the id to the `golden` suite in `bench.config.jsonc`. The catalogue test (`packages/core/test/bench-catalogue.test.ts`) checks that every task loads, that the `golden` suite lists each task exactly once and that the catalogue keeps its coverage (counts per repo, two multi-repo contract tasks, one `paused` task).
+
+If you add an eleventh task, update those counts there.
 
 `accept/` may hold only `run.sh` and `files/`.
 

@@ -44,7 +44,7 @@ loomwright init [--plan] [--force] [--allow-downgrade] [--no-commit] [--no-graph
 
 Installs or refreshes the factory. `--plan` prints what the command would create, replace or archive. It writes nothing. The command runs these steps in order:
 1. Check git, opencode, openspec and graphify against the pinned ranges.
-   - If a tool is missing or unsupported, print its install command and exit with 4.
+   - If a tool is missing or unsupported, print its install command. The command exits with 4.
    - If an existing `factory.config.jsonc` enables a feature that needs a newer version, raise opencode's floor: `mcp.roles` needs 2.2.0, and the error names it.
 2. Detect the workspace, existing `opencode.json` instructions and generated contracts.
 3. If there is no `factory.config.jsonc`, write it with `runtime.kind` set to the default `"opencode"`.
@@ -71,9 +71,10 @@ To override a tool binary, set `LOOMWRIGHT_<TOOL>_BIN`, e.g. `LOOMWRIGHT_OPENSPE
 ### Moving to another machine
 
 Git contains everything needed to run the factory. It does not contain the runtime state.
-1. Clone the workspace (with submodules: `git clone --recurse-submodules`, or `git submodule update --init --recursive` afterwards). Install the tools `git`, `opencode`, `openspec` and `graphify` plus the repos' own toolchains.
-2. Run `loomwright init`. On an unchanged workspace it writes nothing and makes no commit, but it re-installs the `pre-push` hooks (they live in `.git/hooks`, which a clone does not carry) and rebuilds `graphify-out/` (gitignored).
-3. Run `loomwright doctor` to check the tools, lock version, hooks and gates.
+1. Clone the workspace. With submodules, use `git clone --recurse-submodules`, or run `git submodule update --init --recursive` afterwards.
+2. Install the tools `git`, `opencode`, `openspec` and `graphify` plus the repos' own toolchains.
+3. Run `loomwright init`. On an unchanged workspace it writes nothing and makes no commit, but it re-installs the `pre-push` hooks (they live in `.git/hooks`, which a clone does not carry) and rebuilds `graphify-out/` (gitignored).
+4. Run `loomwright doctor` to check the tools, lock version, hooks and gates.
 
 The following does not travel: worktrees, run state, session context, opencode's database, caches, logs, backups and legacy archives under `.factory/`. Before you switch machines, finish an in-flight change with `land` or `abort` it; there is no mid-change handoff. With `"artifacts": { "mode": "git" }`, each finished change's report, approval and usage ledger are committed under `factory-records/` and do arrive with the clone.
 
@@ -253,7 +254,8 @@ Merges a finished (`done`) change back into its base branches and removes what i
 1. Merge each touched submodule's `change/<id>` into its tracked branch (`.gitmodules`), `defaultBranch`, or `main`.
 2. If a submodule produced a merge commit, add a `chore(submodules): point to landed <id>` commit to the AI repo's `change/<id>` before it is merged.
 3. Merge the AI repo's `change/<id>` into its default branch (or `main`).
-4. Delete the change branch and leftover `change/<id>--<task>` branches in every touched repo, and remove worktrees, drafts, context packs, paused reports, approvals and run state.
+4. Delete the change branch and leftover `change/<id>--<task>` branches in every touched repo.
+5. Remove worktrees, drafts, context packs, paused reports, approvals and run state.
 
 The command keeps these files as the record: `.factory/reports/<id>.md`, `.factory/usage/<id>.json` and `.factory/logs/<id>/`. With `"artifacts": { "mode": "git" }`, it also commits the report, approval and usage ledger under `factory-records/` before cleanup; `--dry-run` lists that as `would record`. With the default `"local"`, a successful land ends with a hint pointing at `artifacts sync <id>` so the records are not silently left behind.
 
