@@ -146,7 +146,7 @@ The factory emits `gates.refreshed` when the resolved gate configuration changes
 | `artifact.failed` | `{ name, provider, command, exitCode: number \| null, reason }`                             |
 | `artifact.drift`  | `{ name, repo, paths: string[] }`                                                           |
 
-`artifact.synced` records a cross-repo artifact built in its provider and copied into each consumer. `changed` is false when the copy matched what the consumer already had. `artifact.failed` records a build or consumer step that exited non-zero (`exitCode` is `null` when the process did not exit normally). `artifact.drift` records a consumer whose copied files no longer match the provider's output.
+`artifact.synced` records a cross-repo artifact that the factory builds in its provider and copies into each consumer. `changed` is false when the copy matched what the consumer already had. `artifact.failed` records a build or consumer step that exited non-zero (`exitCode` is `null` when the process did not exit normally). `artifact.drift` records a consumer whose copied files no longer match the provider's output.
 
 ### question
 
