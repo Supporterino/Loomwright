@@ -11,6 +11,15 @@ exclude_docs = """
 """
 nav = [
   { "Home" = "index.md" },
+  { "Guide" = [
+    "guide/index.md",
+    "guide/install.md",
+    "guide/workspaces.md",
+    "guide/change-flow.md",
+    "guide/refinement-and-quick-tasks.md",
+    "guide/configuration.md",
+    "guide/update.md",
+  ] },
   { "Reference" = [
     "cli.md",
     "tui.md",
