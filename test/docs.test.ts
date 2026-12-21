@@ -323,6 +323,32 @@ describe("documentation", () => {
     expect(bench).toContain("--repeat 3");
   });
 
+  // scenario: bench commands, tables and links are preserved
+  test("bench reference keeps its commands, tables and links", () => {
+    const bench = read("docs/bench/README.md");
+    for (const term of [
+      "loomwright bench run --repeat 3 --max-cost 40",
+      "loomwright bench run --task ts-paginate-fix --yes",
+      "loomwright bench compare 2026-12-11-golden 2026-12-18-golden",
+      "loomwright bench compare <runA> <runB>",
+      "packages/core/test/bench/tasks/<id>/",
+      "packages/core/test/bench/bench.config.jsonc",
+      "docs/bench/<utc-date>-<suite>[-n].json",
+      "`.md`",
+      ".github/workflows/bench.yml",
+      "ADR 0060",
+      "docs/decisions/0060-bench-eval-harness.md",
+      ".txt",
+      "--repeat 3",
+      "Exit code 0 means no regression, 1 at least one regression, 2 an unknown run.",
+      "| `schemaVersion`",
+      "| `expectedTasks`",
+      "| `requires`",
+      "| `acceptTimeoutSeconds`",
+    ])
+      expect(bench, term).toContain(term);
+  });
+
   test("README lists the config key for commit subjects", () => {
     const readme = read("README.md");
     const commitsRow = readme.split("\n").find((line) => line.startsWith("| `commits."));
