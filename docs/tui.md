@@ -228,7 +228,7 @@ branches intact. On success, the run leaves the screen and the list comes back w
 
 ## Questions and answers
 
-Press `Q` to open the questions pane when the run has questions. Its first line is the run's
+When the run has questions, press `Q` to open the questions pane. Its first line is the run's
 questions file (`openspec/changes/<id>/questions.md`). Each record shows the step, the question
 and its status. A long list scrolls.
 
