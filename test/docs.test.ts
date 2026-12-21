@@ -13,13 +13,13 @@ function git(...args: string[]): string {
 }
 
 const CHANGE_ID = "fix-correctness-and-guard-gaps";
-const CHANGE_DIR = `openspec/changes/${CHANGE_ID}`;
 
 /**
  * The commit before the change added its proposal. The historical-file assertion compares
  * against it so a later ADR or index row cannot accidentally look like a change to history.
  */
-function changeBase(): string {
+function changeBase(changeId = CHANGE_ID): string {
+  const dir = `openspec/changes/${changeId}`;
   // `--full-history` disables path-limited history simplification: on a pull-request merge ref
   // git otherwise walks only the parent that differs for this path and never reaches the commit
   // that added it. Locally on a linear branch the flag changes nothing.
@@ -29,7 +29,7 @@ function changeBase(): string {
     "--diff-filter=A",
     "--format=%H",
     "--",
-    `${CHANGE_DIR}/proposal.md`,
+    `${dir}/proposal.md`,
   )
     .split("\n")
     .filter(Boolean);
@@ -43,17 +43,18 @@ function changeBase(): string {
  * landing the newest that touched its directory. Bounding the range here keeps a later change
  * that edits an ADR from looking like a change to history.
  */
-function changeTip(): string {
+function changeTip(changeId = CHANGE_ID): string {
+  const dir = `openspec/changes/${changeId}`;
   const [trailer] = git(
     "log",
     "--extended-regexp",
     "--format=%H",
-    `--grep=^Change-Id: ${CHANGE_ID}$`,
+    `--grep=^Change-Id: ${changeId}$`,
   )
     .split("\n")
     .filter(Boolean);
   if (trailer !== undefined) return trailer;
-  const [touching] = git("log", "--full-history", "--format=%H", "--", CHANGE_DIR)
+  const [touching] = git("log", "--full-history", "--format=%H", "--", dir)
     .split("\n")
     .filter(Boolean);
   if (touching === undefined) throw new Error("the change is not in history");
@@ -1331,18 +1332,9 @@ describe("docs site", () => {
 
   // scenario: only the six reference pages and the docs test change
   test("only the six reference pages and the docs test change", () => {
-    const commits = git(
-      "log",
-      "--extended-regexp",
-      "--format=%H",
-      "--grep=^Change-Id: rewrite-reference-pages-ste100$",
-    )
-      .split("\n")
-      .filter(Boolean);
-    const tip = commits[0];
-    const first = commits[commits.length - 1];
-    if (tip === undefined || first === undefined) throw new Error("the change is not in history");
-    const base = git("rev-parse", `${first}^`);
+    const changeId = "rewrite-reference-pages-ste100";
+    const base = changeBase(changeId);
+    const tip = changeTip(changeId);
     const changed = git("diff", "--name-only", base, tip)
       .split("\n")
       .filter(Boolean)
