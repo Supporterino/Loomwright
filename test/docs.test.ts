@@ -1171,6 +1171,24 @@ describe("docs site", () => {
     expect(linkLine).toBeDefined();
   });
 
+  test("refinement and quick task commands are documented", () => {
+    const guide = read("docs/guide/refinement-and-quick-tasks.md");
+    for (const term of [
+      "loomwright refine",
+      "loomwright run --request",
+      "loomwright quick",
+      "openQuestions",
+      "--no-interactive",
+      "clarifyTimeoutMinutes",
+      "loomwright tui (Q)",
+      "loomwright resume <id>",
+      "(../cli.md)",
+    ])
+      expect(guide, term).toContain(term);
+    expect(guide).toContain("`0` disables the timeout");
+    expect(guide).toContain("Spec approval remains the only hard gate");
+  });
+
   test("docs test assertions cover the site files", () => {
     // Slice before this test so the needle list itself cannot satisfy the check.
     const source = read("test", "docs.test.ts");
