@@ -62,14 +62,18 @@ patch against the land base. Use `j`/`k`, `PgUp`/`PgDn` and `g`/`G` to scroll it
 the run view.
 
 The activity tail folds every run event, not only an agent's tool lines. Design, approval,
-installs, merges, closing, progress and heartbeats all land there. Each line reads
-`source • kind • text`. When a line's event names a `.factory/logs/` file, the line shows that
-reference after the arrow. The UI never opens the file. Heartbeats coalesce into one line in
-place, so a quiet run does not fill the tail. The overview keeps a four-row floor for the tail.
-When the tail needs more rows, the task graph gives them up and scrolls instead, so the log never
-shrinks to zero. A run paused on spec findings says `paused — 2 spec findings need reword` under
-the header, in words as well as the phase glyph. At `awaiting-approval`, the header carries the
-approval banner and the overlay opens over the run (see [Approving](#approving)).
+installs, merges, closing, progress and heartbeats all land there.
+
+Each line reads `source • kind • text`. When a line's event names a `.factory/logs/` file, the
+line shows that reference after the arrow. The UI never opens the file.
+
+Heartbeats coalesce into one line in place, so a quiet run does not fill the tail. The overview
+keeps a four-row floor for the tail. When the tail needs more rows, the task graph gives them up
+and scrolls instead, so the log never shrinks to zero.
+
+A run paused on spec findings says `paused — 2 spec findings need reword` under the header, in
+words as well as the phase glyph. At `awaiting-approval`, the header carries the approval banner
+and the overlay opens over the run (see [Approving](#approving)).
 
 ## Findings and reword
 
@@ -119,12 +123,15 @@ The UI renders at 80×24 and larger. Every region that can grow carries a row bu
 offset. The frame never exceeds `rows` lines and the footer is always its last row.
 
 At 100 columns and wider, the UI uses two panes. The left pane shows the run list or the task
-graph. The right pane shows the detail and the run-level activity tail. Below 100 columns, the UI
-uses one pane. The run view shows the task graph followed by the run-level activity tail, sized to
-the rows left. Drilling into a task replaces both with its detail. The UI windows the two-pane
-list preview and the task graph; Ink does not scroll them. `Enter` drills from the list into the
-run and from the task graph into the task detail. `Esc` backs out of the detail to the graph,
-then out of the run to the list.
+graph. The right pane shows the detail and the run-level activity tail.
+
+Below 100 columns, the UI uses one pane. The run view shows the task graph followed by the
+run-level activity tail, sized to the rows left. Drilling into a task replaces both with its
+detail.
+
+The UI windows the two-pane list preview and the task graph; Ink does not scroll them. `Enter`
+drills from the list into the run and from the task graph into the task detail. `Esc` backs out of
+the detail to the graph, then out of the run to the list.
 
 ## Keys
 

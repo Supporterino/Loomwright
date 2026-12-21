@@ -115,7 +115,9 @@ Upgrades an installed workspace to the factory version you run. It makes one loc
   - It skips paths in `unmanaged`.
   - A modified or deleted vendored Ponytail file stops the update; `--restore` puts the vendored copy back.
 - It reinstalls the git hooks and warns when detection differs from the config.
-- `--tools` regenerates OpenSpec's opencode commands and skills, merges them like other managed files, and rebuilds the graph when its format changed or it was built by another Graphify release than the installed one. A plain `update` only warns. The tool version ranges in the lock always follow the factory version: they are its requirements, not a choice. The opencode floor is the higher of the base floor and the enabled features' floors (`mcp.roles` → 2.2.0). If the installed opencode is below that floor, the command prints a warning naming the feature; `update` continues and writes the new floor.
+- `--tools` regenerates OpenSpec's opencode commands and skills, merges them like other managed files, and rebuilds the graph when its format changed or it was built by another Graphify release than the installed one. A plain `update` only warns.
+  - The tool version ranges in the lock always follow the factory version: they are its requirements, not a choice. The opencode floor is the higher of the base floor and the enabled features' floors (`mcp.roles` → 2.2.0).
+  - If the installed opencode is below that floor, the command prints a warning naming the feature; `update` continues and writes the new floor.
 - `--dry-run --json` lists the planned paths and actions, not the rendered contents.
 
 It needs a clean AI repo. If a change is active, queued or paused with tasks, `update` refuses. `--force` updates anyway, and those changes keep the agent and gate definitions they were approved with. `update` never commits onto a `change/<id>` branch, even with `--force`. Switch the AI repo to your base branch first (`git switch main`); `resume` switches back, and the change keeps its definitions.
@@ -149,7 +151,9 @@ Runs a read-only health check. It checks:
 - **Models:** `opencode models` must list every configured model when it runs with the same curated environment as the pipeline's server. If the provider credentials of a model are neither stored nor exported, the check fails here.
 - **Gates** also warns when a TypeScript repo's `tsconfig.json` does not turn on `strict` (the types gate checks what the project's config enforces).
 - **Tool scan:** the executable check skips shell reserved words and special builtins (`continue`, `case`, `eval`, `.` and the like). The check therefore does not report a gate such as `for f in x; do …; continue; done` as a missing tool.
-- **Commit signing:** when `commit.gpgsign` is on and `commits.sign` is `inherit`, `doctor` makes one signed test commit in a temporary repository that copies the signing settings (`gpg.format`, `gpg.program`, `gpg.ssh.program`, `user.signingkey`). A signer that hangs or fails produces a failing `commit signing` check with a fix: unlock the signer, or set `"commits": { "sign": false }`. `doctor` skips the check when `commits.sign` is `false` or signing is off. The wait is 15 seconds (`LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS` shortens it in tests; `doctor` still reads the old `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS`).
+- **Commit signing:** when `commit.gpgsign` is on and `commits.sign` is `inherit`, `doctor` makes one signed test commit in a temporary repository that copies the signing settings (`gpg.format`, `gpg.program`, `gpg.ssh.program`, `user.signingkey`).
+  - A signer that hangs or fails produces a failing `commit signing` check with a fix: unlock the signer, or set `"commits": { "sign": false }`. `doctor` skips the check when `commits.sign` is `false` or signing is off.
+  - The wait is 15 seconds (`LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS` shortens it in tests; `doctor` still reads the old `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS`).
 - **Prisma TypedSQL:** when an extra gate or a generated contract runs `prisma generate` without `--sql` in a repo whose schema enables `typedSql` and whose outputs cover the generated `sql/` directory, the check warns. A plain generate deletes that output, so the gate would always report drift.
 - **Graph:** reports a missing graph, a wrong format, a graph built by another Graphify release than the installed one, or one built at another commit than `HEAD`.
 - **Changes:** reports an active-change lock that nothing is driving, and a corrupt run file, `active.lock` or `queue.json`.
@@ -265,7 +269,13 @@ The command requires a `done` change, clean repo checkouts and clean change work
 
 `--dry-run` prints the planned merges and cleanup paths without changing anything. `--json` prints the same outcome as JSON.
 
-**Pointer bumps.** In a submodule workspace, the AI repo is dirty after you commit inside `repos/<repo>`: its submodule pointer moved. That normally blocks `land`. If the AI repo is dirty only in submodule pointers and each pointer equals the head of that submodule's `change/<id>`, `land` offers to commit them on the AI repo's `change/<id>` as `chore(submodules): point to change/<id> heads`. It asks `commit the pointer bumps of <paths> as "<subject>"?`. `--yes` commits without asking. Without a terminal and without `--yes`, it refuses and names `--yes`. If a submodule is itself dirty, `land` skips the offer. If a pointer does not equal the head of that submodule's `change/<id>`, `land` stops with an exit 4 that names the repo. Any other dirty path stops `land` as before. If a commit times out on a locked signer, `land` stops with the signing message and exit 4. It is safe to retry once the signer works (see `commits.sign`).
+**Pointer bumps.** In a submodule workspace, the AI repo is dirty after you commit inside `repos/<repo>`: its submodule pointer moved. That normally blocks `land`.
+
+If the AI repo is dirty only in submodule pointers and each pointer equals the head of that submodule's `change/<id>`, `land` offers to commit them on the AI repo's `change/<id>` as `chore(submodules): point to change/<id> heads`. It asks `commit the pointer bumps of <paths> as "<subject>"?`. `--yes` commits without asking. Without a terminal and without `--yes`, it refuses and names `--yes`.
+
+If a submodule is itself dirty, `land` skips the offer. If a pointer does not equal the head of that submodule's `change/<id>`, `land` stops with an exit 4 that names the repo. Any other dirty path stops `land` as before.
+
+If a commit times out on a locked signer, `land` stops with the signing message and exit 4. It is safe to retry once the signer works (see `commits.sign`).
 
 ## status
 
@@ -318,7 +328,15 @@ The UI persists an answer immediately when no driver owns the run; otherwise the
 
 `-C` selects the workspace.
 
-`--replay <file>` renders a recorded JSONL event stream instead of a workspace and is read-only: no write action, no status poll, no child. `--once` renders exactly one frame, prints it without cursor control and exits. It requires `--replay` and is what CI smoke-tests. `--ascii` forces the ASCII glyph set. The command needs a terminal: without a TTY and without `--replay`, it prints the `status --watch` / `events --follow` hint and exits 1. `l` lands a `done` run from the UI: a confirmation, then a detached `land <id>` child that merges locally and pushes nothing. Replay disables it. Exit codes: 0 ok, 1 no TTY, 2 invalid flags or an unreadable replay file.
+`--replay <file>` renders a recorded JSONL event stream instead of a workspace and is read-only: no write action, no status poll, no child.
+
+`--once` renders exactly one frame, prints it without cursor control and exits. It requires `--replay` and is what CI smoke-tests. `--ascii` forces the ASCII glyph set.
+
+The command needs a terminal: without a TTY and without `--replay`, it prints the `status --watch` / `events --follow` hint and exits 1.
+
+`l` lands a `done` run from the UI: a confirmation, then a detached `land <id>` child that merges locally and pushes nothing. Replay disables it.
+
+Exit codes: 0 ok, 1 no TTY, 2 invalid flags or an unreadable replay file.
 
 See [docs/tui.md](tui.md) for the keys and the screens.
 
@@ -700,7 +718,11 @@ Existing configs without the key keep working. The key is optional with default 
 { "commits": { "sign": false } }
 ```
 
-`"inherit"` keeps the git config's signing. `false` makes every factory git command run with `commit.gpgsign=false` and `tag.gpgsign=false`. Commits, merges and rebases are then unsigned, and a locked signer cannot stall them. A factory commit, merge or rebase that times out (default 120 seconds) is not a task failure. The task goes back to pending with its gate results kept and its retry budget untouched, and the run pauses (exit 6) with `commit signing timed out in <repo> (commit.gpgsign=…, gpg.format=…)`. Unlock the signer, or set `sign` to `false`, then run `resume`. `doctor` makes a test signed commit to catch this early.
+`"inherit"` keeps the git config's signing. `false` makes every factory git command run with `commit.gpgsign=false` and `tag.gpgsign=false`. Commits, merges and rebases are then unsigned, and a locked signer cannot stall them.
+
+A factory commit, merge or rebase that times out (default 120 seconds) is not a task failure. The task goes back to pending with its gate results kept and its retry budget untouched, and the run pauses (exit 6) with `commit signing timed out in <repo> (commit.gpgsign=…, gpg.format=…)`. Unlock the signer, or set `sign` to `false`, then run `resume`.
+
+`doctor` makes a test signed commit to catch this early.
 
 ### OpenSpec warnings that must not block
 

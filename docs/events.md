@@ -36,7 +36,11 @@ The payload schemas are non-strict: zod strips unknown keys. A newer release can
 
 ## The sequence rule
 
-Each writer allocates `seq`. The emitter counts and seeds itself from the last complete line (`lastCompleteSeq`), then continues at the next number. It never restarts at `1`. A resumed run does not emit a second `run.started`. While one writer owns the run, the stream is append-only, so per run there is no duplicate and no gap. Two writers can allocate the same `seq` in the direct-answer race described below. In that case a stored read keeps both lines and reports no gap, while a live follower drops the late duplicate and emits no gap marker.
+Each writer allocates `seq`. The emitter counts and seeds itself from the last complete line (`lastCompleteSeq`), then continues at the next number. It never restarts at `1`. A resumed run does not emit a second `run.started`.
+
+While one writer owns the run, the stream is append-only, so per run there is no duplicate and no gap.
+
+Two writers can allocate the same `seq` in the direct-answer race described below. In that case a stored read keeps both lines and reports no gap, while a live follower drops the late duplicate and emits no gap marker.
 
 A crash can leave at most one partial last line, because every write is one flushed `appendFileSync` of a complete line. The next `bind` truncates that tail before appending. Readers ignore a final line without a newline.
 
