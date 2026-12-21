@@ -101,7 +101,11 @@ A `phase.changed` away from `paused` also clears `pausedReason`, because the run
 | `gate.finished` | `{ name, type, status, durationMs, step?, outputRef? }`                                 |
 | `gate.report`   | `{ passed, results: [{ name, type, status, durationMs }], durationMs?, step?, stage? }` |
 
-`type` is `format`, `lint`, `types`, `test` or `testAffected`. `status` is `pass`, `fail`, `missing`, `skipped`, `not-check-only` or `timeout`. `gate.finished` never carries the gate output: `outputRef` points at it in `.factory/logs/`. `gate.report.durationMs` is the elapsed wall clock of the whole gate run (`results[].durationMs` is one gate's own runtime). It is absent in streams written before it existed, and the terminal falls back to the sum. When `stage` is not the default, it names the run (`gates`, `gates after rebase`), so the terminal replays the same line it printed. `step` names the pipeline step the gates ran for (a task id or repo name). It is absent in older streams, where the terminal falls back to the latest `agent.*` or `install.*` step.
+`type` is `format`, `lint`, `types`, `test` or `testAffected`. `status` is `pass`, `fail`, `missing`, `skipped`, `not-check-only` or `timeout`.
+
+`gate.finished` never carries the gate output: `outputRef` points at it in `.factory/logs/`. `gate.report.durationMs` is the elapsed wall clock of the whole gate run (`results[].durationMs` is one gate's own runtime). It is absent in streams written before it existed, and the terminal falls back to the sum.
+
+When `stage` is not the default, it names the run (`gates`, `gates after rebase`), so the terminal replays the same line it printed. `step` names the pipeline step the gates ran for (a task id or repo name). It is absent in older streams, where the terminal falls back to the latest `agent.*` or `install.*` step.
 
 ### gates.refreshed
 
@@ -237,11 +241,17 @@ It watches `.factory/events` with `fs.watch` and also polls, so a change the wat
 
 ## The command inbox
 
-Commands that have no existing on-disk path arrive as files in `.factory/commands/<runId>/`. Each file is a JSON `Command` (from `packages/protocol/src/command.ts`), and the factory validates the file before it applies the command. Only `answer`, `pause` and `reword` apply here. `approve`, `abort`, `retry` and `resume` keep their existing files and state paths, and the inbox rejects them with a pointer to the command that does own them. A `reword` applies the same rules as `loomwright reword`, so it cannot change task ids, deps or `touches`. On failure, the command reports the error, removes the file and leaves the run usable.
+Commands that have no existing on-disk path arrive as files in `.factory/commands/<runId>/`. Each file is a JSON `Command` (from `packages/protocol/src/command.ts`), and the factory validates the file before it applies the command. Only `answer`, `pause` and `reword` apply here.
+
+`approve`, `abort`, `retry` and `resume` keep their existing files and state paths, and the inbox rejects them with a pointer to the command that does own them. A `reword` applies the same rules as `loomwright reword`, so it cannot change task ids, deps or `touches`.
+
+On failure, the command reports the error, removes the file and leaves the run usable.
 
 An `answer` uses the inbox only while a live driver owns the run: the active lock names that run and `driverAlive` is true. With no live driver, the writing process writes the answer directly, so it is persisted immediately instead of leaving a file for a later reader.
 
-The process takes the run's state lock and re-checks liveness there. It marks the matching clarification answered (or appends the unrecorded-question fallback at step `answer`), appends exactly one `question.answered`, and rewrites both `.factory/clarifications/<id>.md` and the change's `questions.md` (the draft's copy when the run has a `draft`). It leaves no `answer` file behind and removes a stale file for the same question, so a later driver cannot apply an outdated answer.
+The process takes the run's state lock and re-checks liveness there. It marks the matching clarification answered (or appends the unrecorded-question fallback at step `answer`), appends exactly one `question.answered`, and rewrites both `.factory/clarifications/<id>.md` and the change's `questions.md` (the draft's copy when the run has a `draft`).
+
+It leaves no `answer` file behind and removes a stale file for the same question, so a later driver cannot apply an outdated answer.
 
 A run id whose run file does not exist is the one exception: that missing-run case keeps the inbox write and leaves the file for a later process. When the log was empty, that first write also appends `run.started`.
 
@@ -296,7 +306,9 @@ Consumers ignore an unknown `type` and unknown optional fields. A reader validat
 
 ## Parity and the projection boundary
 
-`RunSnapshot` (from `packages/protocol/src/snapshot.ts`) is a projection of the stream, not a mirror of `.factory/runs/<id>.json`. Replaying every event rebuilds exactly these fields: `phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`, `questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`).
+`RunSnapshot` (from `packages/protocol/src/snapshot.ts`) is a projection of the stream, not a mirror of `.factory/runs/<id>.json`.
+
+Replaying every event rebuilds exactly these fields: `phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`, `questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`).
 
 A parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no equivalent for it. The snapshot question status includes `pending`. `reduce` upserts `question.raised` by step and question so a pending row is updated in place and parity holds while a record is pending.
 

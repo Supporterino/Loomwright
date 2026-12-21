@@ -310,7 +310,13 @@ Prints a change's stored event stream from `.factory/events/<id>.jsonl` as JSONL
 loomwright tui [--replay <file>] [--once] [--ascii]
 ```
 
-Opens the terminal UI: the run list, the run view with its task graph, detail and activity tail folded from every event, intake, the approval overlay and the questions pane. It reads the run state and the event stream. The long actions (intake, approve, approve only, reword, reapprove, resume and land) are detached CLI children, while answer, abort and retry are short in-process writes, so quitting it never stops a run. The UI persists an answer immediately when no driver owns the run; otherwise the command queues it in the run's inbox for the driver. A pending clarify question shows as awaiting answer. While a live driver waits on the prompt, it consumes a matching inbox answer during the wait and closes the prompt without a terminal keystroke. `-C` selects the workspace.
+Opens the terminal UI: the run list, the run view with its task graph, detail and activity tail folded from every event, intake, the approval overlay and the questions pane. It reads the run state and the event stream.
+
+The long actions (intake, approve, approve only, reword, reapprove, resume and land) are detached CLI children, while answer, abort and retry are short in-process writes, so quitting it never stops a run.
+
+The UI persists an answer immediately when no driver owns the run; otherwise the command queues it in the run's inbox for the driver. A pending clarify question shows as awaiting answer. While a live driver waits on the prompt, it consumes a matching inbox answer during the wait and closes the prompt without a terminal keystroke.
+
+`-C` selects the workspace.
 
 `--replay <file>` renders a recorded JSONL event stream instead of a workspace and is read-only: no write action, no status poll, no child. `--once` renders exactly one frame, prints it without cursor control and exits. It requires `--replay` and is what CI smoke-tests. `--ascii` forces the ASCII glyph set. The command needs a terminal: without a TTY and without `--replay`, it prints the `status --watch` / `events --follow` hint and exits 1. `l` lands a `done` run from the UI: a confirmation, then a detached `land <id>` child that merges locally and pushes nothing. Replay disables it. Exit codes: 0 ok, 1 no TTY, 2 invalid flags or an unreadable replay file.
 
@@ -443,7 +449,11 @@ Every agent call prints when it starts (step, agent, model) and when it ends (ou
 loomwright approve <change-id> [--no-continue] [--verbose|--quiet]
 ```
 
-Validates the change and commits the spec (`docs(spec): <id>`). It records the approval in `.factory/approvals/<id>.json`: the approver (git `user.email`), the spec commit and a content hash with task checkboxes normalised out. It then continues automatically: activation, implementation, review and tests, contracts, full suite, close. If another change is active, this change is queued and starts when the active change closes. When the pipeline finishes the change, the output ends with `next: loomwright land <id>`.
+Validates the change and commits the spec (`docs(spec): <id>`). It records the approval in `.factory/approvals/<id>.json`: the approver (git `user.email`), the spec commit and a content hash with task checkboxes normalised out.
+
+It then continues automatically: activation, implementation, review and tests, contracts, full suite, close. If another change is active, this change is queued and starts when the active change closes.
+
+When the pipeline finishes the change, the output ends with `next: loomwright land <id>`.
 
 `approve` is the initial gate only. Once implementation has started, `reapprove` (hand edit) or `reword` (architect applies review findings) accepts a spec edit.
 

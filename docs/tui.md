@@ -242,12 +242,17 @@ refused with `the answer is empty` and records nothing.
 A `pending` record from a waiting clarify prompt renders as awaiting answer with an `Enter` answer
 hint, and `Q` selects the first pending record. Recording an answer for a pending question while
 no driver owns the run settles it to `answered` and writes `question.answered` and both
-clarification files. While a live driver waits on the prompt, `Factory.answer` writes the answer
-to the run's inbox and the driver consumes it during the wait, so the prompt closes without a
-terminal keystroke. A non-matching answer or another command stays queued for the next safe point.
+clarification files.
+
+While a live driver waits on the prompt, `Factory.answer` writes the answer to the run's inbox
+and the driver consumes it during the wait, so the prompt closes without a terminal keystroke. A
+non-matching answer or another command stays queued for the next safe point.
+
 The heartbeat shows `waiting for your answer` with the pending question line. The
 `workflow.clarifyTimeoutMinutes` key bounds how long the wait continues before it records the
-question unanswered. If the wait is interrupted, the CLI prints
+question unanswered.
+
+If the wait is interrupted, the CLI prints
 `answer in loomwright tui (Q), then loomwright resume <id>`.
 
 The UI is honest about what that means. While a live driver owns the run, an answer waits for the
