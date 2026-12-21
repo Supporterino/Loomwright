@@ -1046,6 +1046,15 @@ describe("docs site", () => {
     }
   });
 
+  test("internal notes are excluded from the built site", () => {
+    const match = read("zensical.toml").match(/exclude_docs = """\n([\s\S]*?)"""/);
+    expect(match).not.toBeNull();
+    const patterns = (match?.[1] ?? "").split("\n").map((line) => line.trim());
+    for (const pattern of ["/plan.md", "/research/", "/audit/", "/e2e/"]) {
+      expect(patterns, pattern).toContain(pattern);
+    }
+  });
+
   test("landing page links the documentation sections and repository", () => {
     const index = read("docs/index.md");
     for (const path of [

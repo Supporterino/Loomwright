@@ -3,6 +3,12 @@ site_name = "Loomwright"
 site_url = "https://supporterino.github.io/Loomwright/"
 docs_dir = "docs"
 site_dir = "site"
+exclude_docs = """
+/plan.md
+/research/
+/audit/
+/e2e/
+"""
 nav = [
   { "Home" = "index.md" },
   { "Reference" = [
