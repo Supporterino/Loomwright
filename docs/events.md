@@ -1,13 +1,8 @@
 # The run event stream
 
-The orchestrator writes one append-only JSONL file per run: `.factory/events/<runId>.jsonl`.
-It is the machine-readable record a future consumer (a TUI, a web UI, a node agent) reads; the
-schemas live in `packages/protocol/src/` and the writer, reader and sinks in
-`packages/core/src/events/`. The decision is [ADR-0046](decisions/0046-typed-event-stream.md),
-and [docs/cli.md](cli.md) documents the `events` and `status --watch` commands.
+The orchestrator writes one append-only JSONL file per run: `.factory/events/<runId>.jsonl`. It is the machine-readable record a future consumer (a TUI, a web UI, a node agent) reads. The schemas live in `packages/protocol/src/`. The writer, reader and sinks live in `packages/core/src/events/`. [ADR-0046](decisions/0046-typed-event-stream.md) records the decision. [docs/cli.md](cli.md) documents the `events` and `status --watch` commands.
 
-This change ships the file format, the reader and two CLI consumers. It does not ship a TUI, a
-daemon, authentication, or a human renderer for `events`.
+This change ships the file format, the reader and two CLI consumers. It does not ship a TUI, a daemon, authentication, or a human renderer for `events`.
 
 ## The envelope
 
@@ -26,10 +21,9 @@ Every line is one JSON object with the same six-field envelope:
 
 - `v` is `PROTOCOL_VERSION`, currently `1`.
 - `runId` is the change id, e.g. `add-health`.
-- `seq` starts at `1` for each run and increases by exactly one per event, except in the
-  two-writer race described under [the sequence rule](#the-sequence-rule).
+- `seq` starts at `1` for each run. It increases by exactly one per event, except in the two-writer race described under [the sequence rule](#the-sequence-rule).
 - `ts` is an ISO-8601 UTC timestamp ending in `Z` (`Date.prototype.toISOString`).
-- `type` names the event; `data` is that type's payload.
+- `type` names the event. `data` is that type's payload.
 
 Two lines of a real stream:
 
@@ -38,26 +32,17 @@ Two lines of a real stream:
 {"v":1,"runId":"add-health","seq":2,"ts":"2026-11-17T09:00:01.000Z","type":"phase.changed","data":{"from":"design","to":"awaiting-approval"}}
 ```
 
-The payload schemas are non-strict (zod strips unknown keys), so a newer release can add an
-optional field without breaking an older reader.
+The payload schemas are non-strict: zod strips unknown keys. A newer release can therefore add an optional field without breaking an older reader.
 
 ## The sequence rule
 
-`seq` is allocated per writer: the emitter counts and seeds itself from the last complete line
-(`lastCompleteSeq`), then continues at the next number. It never restarts at `1`, and a resumed
-run does not emit a second `run.started`. While one writer owns the run the stream is
-append-only, so per run there is no duplicate and no gap. Two writers can allocate the same
-`seq` in the direct-answer race described below: a stored read keeps both lines and reports no
-gap, while a live follower drops the late duplicate and emits no gap marker.
+`seq` is allocated per writer. The emitter counts and seeds itself from the last complete line (`lastCompleteSeq`), then continues at the next number. It never restarts at `1`. A resumed run does not emit a second `run.started`. While one writer owns the run, the stream is append-only, so per run there is no duplicate and no gap. Two writers can allocate the same `seq` in the direct-answer race described below. In that case a stored read keeps both lines and reports no gap, while a live follower drops the late duplicate and emits no gap marker.
 
-A crash can leave at most one partial last line, because every write is one flushed
-`appendFileSync` of a complete line. The next `bind` truncates that tail before appending, and
-readers ignore a final line without a newline.
+A crash can leave at most one partial last line, because every write is one flushed `appendFileSync` of a complete line. The next `bind` truncates that tail before appending. Readers ignore a final line without a newline.
 
 ## The event families
 
-`TaskRef` is `{ id, repo, title? }`; `GateRef` is `{ name, type, command? }`. Payloads that can
-grow also accept the cap marker `truncated?` and `ref?` described below.
+`TaskRef` is `{ id, repo, title? }`. `GateRef` is `{ name, type, command? }`. Payloads that can grow also accept the cap marker `truncated?` and `ref?` described below.
 
 ### run
 
@@ -77,11 +62,9 @@ grow also accept the cap marker `truncated?` and `ref?` described below.
 | --------------- | --------------------------------------------- |
 | `phase.changed` | `{ from: Phase \| null, to: Phase, reason? }` |
 
-`Phase` is one of `intake`, `design`, `awaiting-approval`, `queued`, `implementing`,
-`reviewing`, `contracts`, `full-suite`, `closing`, `done`, `paused`, `aborted`.
+`Phase` is one of `intake`, `design`, `awaiting-approval`, `queued`, `implementing`, `reviewing`, `contracts`, `full-suite`, `closing`, `done`, `paused`, `aborted`.
 
-A `phase.changed` away from `paused` also clears `pausedReason`, because the run file drops it
-when the phase moves on; `run.paused` remains the event that sets it.
+A `phase.changed` away from `paused` also clears `pausedReason`, because the run file drops it when the phase moves on. `run.paused` remains the event that sets it.
 
 ### task
 
@@ -105,15 +88,9 @@ when the phase moves on; `run.paused` remains the event that sets it.
 | `task.amended`     | `{ task: TaskRef, touches: string[], answer? }`                        |
 | `task.rebased`     | `{ task: TaskRef, from, onto, outcome: "rebased" \| "reset", patch? }` |
 
-`task.removed` drops the task from the replay: the run file deletes a review-fix task whose
-finding routes to `specFindings`, so a stream without the removal would replay a phantom
-failed task.
+`task.removed` drops the task from the replay. The run file deletes a review-fix task whose finding routes to `specFindings`. A stream without the removal would replay a phantom failed task.
 
-`task.started.base` is the change-branch commit the attempt started on, and
-`task.retried.error` is the error that caused the retry. `task.amended` lists only the `touches`
-globs that were added to the task. `task.rebased` records a task branch moved from one base to
-another: `outcome` is `rebased`, or `reset` when stale work was discarded, in which case `patch`
-names the file that keeps it.
+`task.started.base` is the change-branch commit the attempt started on. `task.retried.error` is the error that caused the retry. `task.amended` lists only the `touches` globs that were added to the task. `task.rebased` records a task branch moved from one base to another: `outcome` is `rebased`, or `reset` when stale work was discarded; in that case `patch` names the file that keeps it.
 
 ### gate
 
@@ -124,15 +101,7 @@ names the file that keeps it.
 | `gate.finished` | `{ name, type, status, durationMs, step?, outputRef? }`                                 |
 | `gate.report`   | `{ passed, results: [{ name, type, status, durationMs }], durationMs?, step?, stage? }` |
 
-`type` is `format`, `lint`, `types`, `test` or `testAffected`; `status` is `pass`, `fail`,
-`missing`, `skipped`, `not-check-only` or `timeout`. `gate.finished` never carries the gate
-output: `outputRef` points at it in `.factory/logs/`. `gate.report.durationMs` is the elapsed
-wall clock of the whole gate run (`results[].durationMs` is one gate's own runtime); it is
-absent in streams written before it existed, and the terminal falls back to the sum. `stage`
-names the run (`gates`, `gates after rebase`) when it is not the default, so the terminal
-replays the same line it printed. `step` names the pipeline step the gates ran for (a task id
-or repo name); it is absent in older streams, where the terminal falls back to the latest
-`agent.*` or `install.*` step.
+`type` is `format`, `lint`, `types`, `test` or `testAffected`. `status` is `pass`, `fail`, `missing`, `skipped`, `not-check-only` or `timeout`. `gate.finished` never carries the gate output: `outputRef` points at it in `.factory/logs/`. `gate.report.durationMs` is the elapsed wall clock of the whole gate run (`results[].durationMs` is one gate's own runtime). It is absent in streams written before it existed, and the terminal falls back to the sum. When `stage` is not the default, it names the run (`gates`, `gates after rebase`), so the terminal replays the same line it printed. `step` names the pipeline step the gates ran for (a task id or repo name). It is absent in older streams, where the terminal falls back to the latest `agent.*` or `install.*` step.
 
 ### gates.refreshed
 
@@ -140,8 +109,7 @@ or repo name); it is absent in older streams, where the terminal falls back to t
 | ----------------- | ----------------------------------------- |
 | `gates.refreshed` | `{ oldHash, newHash, changed: string[] }` |
 
-`gates.refreshed` is emitted when the resolved gate configuration changed during a run: it carries
-the hash before and after and the gates that differ.
+`gates.refreshed` is emitted when the resolved gate configuration changed during a run. It carries the hash before and after and the gates that differ.
 
 ### agent
 
@@ -152,10 +120,7 @@ the hash before and after and the gates that differ.
 | `agent.activity` | `{ step, detail, kind, status?, usage? }` — tool and step detail for `--verbose` |
 | `agent.retry`    | `{ step, reason? }`                                                              |
 
-`outcome` is `succeeded`, `failed` or `interrupted`; `usage` is
-`{ input, output, reasoning, cacheRead, cacheWrite, cost }`. A `step-done` activity carries the
-turn's `usage`, so the heartbeat line keeps its token count and reaches the stream as a
-`heartbeat` event.
+`outcome` is `succeeded`, `failed` or `interrupted`. `usage` is `{ input, output, reasoning, cacheRead, cacheWrite, cost }`. A `step-done` activity carries the turn's `usage`, so the heartbeat line keeps its token count and reaches the stream as a `heartbeat` event.
 
 ### install
 
@@ -173,11 +138,7 @@ turn's `usage`, so the heartbeat line keeps its token count and reaches the stre
 | `artifact.failed` | `{ name, provider, command, exitCode: number \| null, reason }`                             |
 | `artifact.drift`  | `{ name, repo, paths: string[] }`                                                           |
 
-`artifact.synced` records a cross-repo artifact built in its provider and copied into each
-consumer; `changed` is false when the copy matched what the consumer already had.
-`artifact.failed` records a build or consumer step that exited non-zero (`exitCode` is `null`
-when the process did not exit normally). `artifact.drift` records a consumer whose copied files no
-longer match the provider's output.
+`artifact.synced` records a cross-repo artifact built in its provider and copied into each consumer. `changed` is false when the copy matched what the consumer already had. `artifact.failed` records a build or consumer step that exited non-zero (`exitCode` is `null` when the process did not exit normally). `artifact.drift` records a consumer whose copied files no longer match the provider's output.
 
 ### question
 
@@ -188,18 +149,7 @@ longer match the provider's output.
 
 `status` is `pending`, `answered`, `skipped` or `unanswered`.
 
-When a run exists (design or adopt), before a clarify prompt waits the CLI records every question
-of the round in run state as `pending`, rewrites both clarification files (`questions.md` renders
-a pending record as `_(awaiting answer)_`), and emits one `question.raised` with
-`status: "pending"` per question. Settling replaces each pending record with its final
-`answered`, `skipped` or `unanswered` status and emits the settled `question.raised` or
-`question.answered`, leaving no `pending` record. `reduce` upserts `question.raised` by step and
-question, so a settled event updates the pending row in place instead of adding a duplicate.
-Intake clarify runs before a run file or stream exists, so it emits no pending record or event;
-its final records replay when the run is created. `pending` is additive: `PROTOCOL_VERSION` stays
-`1`, an older reader skips the pending line per the reader rule, and it still sees the settled
-`question.raised`. A per-question timeout (`workflow.clarifyTimeoutMinutes`) settles the current
-and remaining questions as `unanswered`.
+When a run exists (design or adopt) and a clarify prompt waits, the CLI records every question of the round in run state as `pending`. It rewrites both clarification files; `questions.md` renders a pending record as `_(awaiting answer)_`. It emits one `question.raised` with `status: "pending"` per question. Settling replaces each pending record with its final `answered`, `skipped` or `unanswered` status. It emits the settled `question.raised` or `question.answered`, and leaves no `pending` record. `reduce` upserts `question.raised` by step and question, so a settled event updates the pending row in place instead of adding a duplicate. Intake clarify runs before a run file or stream exists, so it emits no pending record or event. Its final records replay when the run is created. `pending` is additive: `PROTOCOL_VERSION` stays `1`. An older reader skips the pending line per the reader rule and still sees the settled `question.raised`. A per-question timeout (`workflow.clarifyTimeoutMinutes`) settles the current and remaining questions as `unanswered`.
 
 ### approval
 
@@ -209,9 +159,7 @@ and remaining questions as `unanswered`.
 | `approval.requested` | `{ specHash, specCommit }`           |
 | `approval.granted`   | `{ approver, specHash, specCommit }` |
 
-`approval.pending` is emitted by design when it sets the phase to `awaiting-approval`; it carries
-no commit and no approver. `approval.requested` and `approval.granted` stay the only source for
-those.
+`approval.pending` is emitted by design when it sets the phase to `awaiting-approval`. It carries no commit and no approver. `approval.requested` and `approval.granted` stay the only source for those.
 
 ### usage.delta
 
@@ -225,12 +173,7 @@ those.
 | --------------- | ----------------- |
 | `progress.line` | `{ level, text }` |
 
-`level` is `always` (shown even with `--quiet`), `normal` (hidden by `--quiet`) or `verbose`
-(shown only with `--verbose`). The event exists so the terminal rendering survives a move to
-event sinks: the same text a command printed before is now one event, and the terminal sink
-replays it through the existing renderer. It is also why the event stream is the single source
-for progress, not a second log. The `implement: N/N merged` summary is one `progress.line` at
-`always`.
+`level` is `always` (shown even with `--quiet`), `normal` (hidden by `--quiet`) or `verbose` (shown only with `--verbose`). The event exists so the terminal rendering survives a move to event sinks. The same text a command printed before is now one event, and the terminal sink replays it through the existing renderer. It is also why the event stream is the single source for progress, not a second log. The `implement: N/N merged` summary is one `progress.line` at `always`.
 
 ### heartbeat
 
@@ -238,8 +181,7 @@ for progress, not a second log. The `implement: N/N merged` summary is one `prog
 | ----------- | ---------- |
 | `heartbeat` | `{ text }` |
 
-The renderer builds the line (one entry per running session, gate and install, with elapsed
-time and tokens) and the stream carries it pre-rendered, once per heartbeat interval.
+The renderer builds the line (one entry per running session, gate and install, with elapsed time and tokens). The stream carries it pre-rendered, once per heartbeat interval.
 
 While a clarify prompt waits, the session is reported as
 
@@ -247,19 +189,11 @@ While a clarify prompt waits, the session is reported as
   ? waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>
 ```
 
-instead of under `running N`: the waiting session is excluded from the `running` total, and when
-no other session, gate or install is active the heartbeat prints only the waiting line. Other
-active work still prints its `running N` line in the same heartbeat text. The question's first
-line is whitespace-collapsed and capped so the line stays within its 220-character limit, and it
-repeats on every heartbeat so the question stays visible after earlier output has scrolled away.
-Waiting time pauses the session's elapsed time and is excluded from `agent.finished.durationMs`,
-so only actual agent work accumulates as agent duration.
+instead of under `running N`. The waiting session is excluded from the `running` total. When no other session, gate or install is active, the heartbeat prints only the waiting line. Other active work still prints its `running N` line in the same heartbeat text. The question's first line is whitespace-collapsed and capped so the line stays within its 220-character limit. It repeats on every heartbeat so the question stays visible after earlier output has scrolled away. Waiting time pauses the session's elapsed time and is excluded from `agent.finished.durationMs`, so only actual agent work accumulates as agent duration.
 
 ## The 8 KiB cap and truncation references
 
-A payload is serialised and measured before it is written. One over 8 KiB (8192 bytes) is not
-stored inline: the full, already-redacted value is appended to `.factory/logs/<runId>/`, and
-the event carries
+A payload is serialised and measured before it is written. One over 8 KiB (8192 bytes) is not stored inline. The full, already-redacted value is appended to `.factory/logs/<runId>/`, and the event carries
 
 ```json
 {
@@ -268,24 +202,15 @@ the event carries
 }
 ```
 
-`path` is relative to the workspace, `offset` is the byte position of the value in that file
-and `bytes` is its length. The stored event line is therefore at most 8 KiB plus the envelope.
-The schema only carries the marker; the cap is enforced by the emitter in core.
+`path` is relative to the workspace. `offset` is the byte position of the value in that file. `bytes` is its length. The stored event line is therefore at most 8 KiB plus the envelope. The schema only carries the marker; the emitter in core enforces the cap.
 
 ## Redaction
 
-Every payload is redacted before it is measured, capped and written, with the log rules
-(`redact` and `secretEnvValues` in `packages/core/src/logs/redact.ts`). No token, credential,
-environment value or full tool, gate or agent output enters the event log. `gate.finished`
-carries an `outputRef` reference, never the output itself. The cap stores the redacted value, so
-following a `ref` does not expose what redaction removed.
+Every payload is redacted before it is measured, capped and written, with the log rules (`redact` and `secretEnvValues` in `packages/core/src/logs/redact.ts`). No token, credential, environment value or full tool, gate or agent output enters the event log. `gate.finished` carries an `outputRef` reference, never the output itself. The cap stores the redacted value, so following a `ref` does not expose what redaction removed.
 
 ## The single writer
 
-Only the process driving the run, or the direct answer path when no driver owns it, appends
-events. The plugin, readers, `status --watch`, `events` and the `Factory` read methods never
-write. There is no daemon, socket or message bus: the JSONL file is the stream, and each writer's
-emitter seeds `seq` from the last complete line.
+Only the process driving the run, or the direct answer path when no driver owns it, appends events. The plugin, readers, `status --watch`, `events` and the `Factory` read methods never write. There is no daemon, socket or message bus: the JSONL file is the stream. Each writer's emitter seeds `seq` from the last complete line.
 
 ## Reader semantics
 
@@ -294,84 +219,33 @@ emitter seeds `seq` from the last complete line.
 - A missing file is an empty result, not an error.
 - A trailing partial line is ignored.
 - `missing` lists sequence numbers expected but absent; duplicates are not gaps.
-- `skipped` lists complete lines that did not parse, failed the envelope, or named an unknown
-  type, with their 1-based line numbers. The rest of the stream still returns.
+- `skipped` lists complete lines that did not parse, failed the envelope, or named an unknown type, with their 1-based line numbers. The rest of the stream still returns.
 
-`tailEvents(root, runId, { fromSeq, signal })` is an async iterator over `{ kind: "event" }`,
-`{ kind: "raw", text, reason, seq? }` and `{ kind: "gap", missing }` items. A stored line that is
-malformed, has a bad envelope or names an unknown type is yielded as `raw` rather than dropped,
-so a follower prints what a replay prints. It watches `.factory/events` with `fs.watch` and also
-polls, so a change the watch coalesces or drops still arrives within the poll period; it emits a
-gap marker whenever a sequence number is absent, and completes without error when the abort
-signal fires.
+`tailEvents(root, runId, { fromSeq, signal })` is an async iterator over `{ kind: "event" }`, `{ kind: "raw", text, reason, seq? }` and `{ kind: "gap", missing }` items. A stored line that is malformed, has a bad envelope or names an unknown type is yielded as `raw` rather than dropped, so a follower prints what a replay prints. It watches `.factory/events` with `fs.watch` and also polls, so a change the watch coalesces or drops still arrives within the poll period. It emits a gap marker whenever a sequence number is absent, and completes without error when the abort signal fires.
 
 ## The command inbox
 
-Commands that have no existing on-disk path arrive as files in `.factory/commands/<runId>/`.
-Each file is a JSON `Command` (from `packages/protocol/src/command.ts`) and is validated before
-it is applied. Only `answer`, `pause` and `reword` are applied here: `approve`, `abort`, `retry`
-and `resume` keep their existing files and state paths, and the inbox rejects them with a pointer
-to the command that does own them. A `reword` applies the same rules as `loomwright reword`, so
-it cannot change task ids, deps or `touches`, and a failure is reported, the file removed and the
-run left usable.
+Commands that have no existing on-disk path arrive as files in `.factory/commands/<runId>/`. Each file is a JSON `Command` (from `packages/protocol/src/command.ts`) and is validated before it is applied. Only `answer`, `pause` and `reword` are applied here. `approve`, `abort`, `retry` and `resume` keep their existing files and state paths, and the inbox rejects them with a pointer to the command that does own them. A `reword` applies the same rules as `loomwright reword`, so it cannot change task ids, deps or `touches`. On failure, the command reports the error, removes the file and leaves the run usable.
 
-An `answer` uses the inbox only while a live driver owns the run: the active lock names that run
-and `driverAlive` is true. With no live driver, the answer is persisted immediately by the writing
-process instead of leaving a file for a later reader. It takes the run's state lock,
-re-checks liveness there, marks the matching clarification answered (or appends the
-unrecorded-question fallback at step `answer`), appends exactly one `question.answered`, and
-rewrites both `.factory/clarifications/<id>.md` and the change's `questions.md` (the draft's copy
-when the run has a `draft`). It leaves no `answer` file behind and removes a stale file for the
-same question, so a later driver cannot apply an outdated answer. A run id whose run file does
-not exist is the one exception: that missing-run case keeps the inbox write and leaves the file
-for a later process. When the log was empty, that
-first write also appends `run.started`. The state change, the fallback and the file rewrite are
-one shared function, so the driver and the direct path apply an answer the same way. The direct
-path does not load the install config or the install marker, and an already-answered record is a
-no-op: it appends no second `question.answered` and keeps the recorded text.
+An `answer` uses the inbox only while a live driver owns the run: the active lock names that run and `driverAlive` is true. With no live driver, the writing process writes the answer directly, so it is persisted immediately instead of leaving a file for a later reader. The process takes the run's state lock and re-checks liveness there. It marks the matching clarification answered (or appends the unrecorded-question fallback at step `answer`), appends exactly one `question.answered`, and rewrites both `.factory/clarifications/<id>.md` and the change's `questions.md` (the draft's copy when the run has a `draft`). It leaves no `answer` file behind and removes a stale file for the same question, so a later driver cannot apply an outdated answer. A run id whose run file does not exist is the one exception: that missing-run case keeps the inbox write and leaves the file for a later process. When the log was empty, that first write also appends `run.started`. The state change, the fallback and the file rewrite are one shared function, so the driver and the direct path apply an answer the same way. The direct path does not load the install config or the install marker. An already-answered record is a no-op: it appends no second `question.answered` and keeps the recorded text.
 
-While a clarify prompt waits with a live driver, the driver polls the inbox and consumes an
-`answer` whose question matches a pending clarification of the waiting round, applying it through
-the same shared answer path: answering the current question closes the prompt, an answer for a
-later pending question of the round is recorded and skipped when its turn comes, and the command
-file is removed. Other commands (`pause`, `reword`), invalid files and answers naming no pending
-question are left for `consumeCommands` at the next safe point. If a wait tied to a change is
-interrupted, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead
-of the generic interrupt message.
+While a clarify prompt waits with a live driver, the driver polls the inbox and consumes an `answer` whose question matches a pending clarification of the waiting round. It applies the answer through the same shared answer path. Answering the current question closes the prompt. An answer for a later pending question of the round is recorded and skipped when its turn comes. The command file is removed. Other commands (`pause`, `reword`), invalid files and answers naming no pending question are left for `consumeCommands` at the next safe point. If a wait tied to a change is interrupted, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead of the generic interrupt message.
 
 `pause` stays an inbox request consumed at a safe point.
 
-The inbox is consumed at a safe point: the top of each pipeline step, before the next phase work
-starts, and again after a phase step, before the driver stops or hands over to the next step. The
-second drain lets a reword queued while `implementing` ran apply before that step's pause, so the
-run does not stop with a reword still waiting. A writer creates a temp file and renames it into
-place, so a reader never sees a partial file; a reader only applies complete `*.json` files. A
-consumed file is removed only after its effect is persisted, so a crash before that point
-re-delivers the command. A file that does not parse, or names another run, is reported and left
-unapplied.
+The inbox is consumed at a safe point: at the top of each pipeline step, before the next phase work starts, and again after a phase step, before the driver stops or hands over to the next step. The second drain lets a reword queued while `implementing` ran apply before that step's pause, so the run does not stop with a reword still waiting. A writer creates a temp file and renames it into place, so a reader never sees a partial file. A reader only applies complete `*.json` files. A consumed file is removed only after its effect is persisted, so a crash before that point re-delivers the command. A file that does not parse, or names another run, is reported and left unapplied.
 
-The direct path re-checks liveness under the run lock, but a driver can still claim the lock
-between that re-check and the event append. The answer stays correct in the run file and the
-clarification files. Each writer seeds its counter from the last complete line, so in the worst
-case the two writers allocate the same `seq`: the state is still correct, a stored read keeps
-both lines and reports no gap, and a live follower (`events --follow`, `status --watch`) drops
-the late duplicate instead of emitting a gap marker. That residual is the price of writing
-without a daemon.
+The direct path re-checks liveness under the run lock, but a driver can still claim the lock between that re-check and the event append. The answer stays correct in the run file and the clarification files. Each writer seeds its counter from the last complete line, so in the worst case the two writers allocate the same `seq`. The state is still correct. A stored read keeps both lines and reports no gap. A live follower (`events --follow`, `status --watch`) drops the late duplicate instead of emitting a gap marker. That residual is the price of writing without a daemon.
 
 ## The two consumers
 
-`loomwright events <runId> --json` prints the stored JSONL verbatim: one stored line per line,
-no wrapper, sort or reformatting. The default output is already that canonical JSONL, so
-`--json` is only the explicit spelling. `--follow` keeps printing, `--from <n>` starts at a
-sequence number, and a corrupt line is reported on stderr while the rest still prints.
+`loomwright events <runId> --json` prints the stored JSONL verbatim: one stored line per line, no wrapper, sort or reformatting. The default output is already that canonical JSONL, so `--json` is only the explicit spelling. `--follow` keeps printing. `--from <n>` starts at a sequence number. A corrupt line is reported on stderr while the rest still prints.
 
 `loomwright status <runId> --watch` reprints its frame after each event, with an idle heartbeat and a polling fallback, until Ctrl-C. Both read; neither writes the stream.
 
 ## The retention rule
 
-The event log is kept with `.factory/logs/<id>`. `land` keeps it, like the reports, usage and
-logs it already keeps; there is no separate retention knob. A future `clean` command deletes it
-together with the logs it belongs to.
+The event log is kept with `.factory/logs/<id>`. `land` keeps it, like the reports, usage and logs it already keeps. There is no separate retention knob. A future `clean` command deletes it together with the logs it belongs to.
 
 ## The additive evolution checklist
 
@@ -379,32 +253,17 @@ The protocol evolves additively. A release may, without a version bump:
 - add an event type;
 - add an optional field to an existing event;
 - add an optional field to an existing payload;
-- add an enum value to a payload, as `pending` did for the question status, when older readers
-  skip a payload they cannot validate and the new value adds no meaning to an existing one.
+- add an enum value to a payload, as `pending` did for the question status, when older readers skip a payload they cannot validate and the new value adds no meaning to an existing one.
 
 A release must bump `PROTOCOL_VERSION` and the envelope `v` to:
 - remove or rename an event type or a field;
 - change an existing field's meaning;
 - make an optional field required.
 
-Consumers ignore an unknown `type` and unknown optional fields. A reader validates the
-envelope of every line, skips a line whose type is unknown or whose payload does not validate,
-and continues with the rest rather than failing the stream.
+Consumers ignore an unknown `type` and unknown optional fields. A reader validates the envelope of every line, skips a line whose type is unknown or whose payload does not validate, and continues with the rest rather than failing the stream.
 
 ## Parity and the projection boundary
 
-`RunSnapshot` (from `packages/protocol/src/snapshot.ts`) is a projection of the stream, not a
-mirror of `.factory/runs/<id>.json`. Replaying every event rebuilds exactly these fields:
-`phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`,
-`questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which
-must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`). A
-parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no
-equivalent for it. The snapshot question status includes `pending`; `reduce` upserts
-`question.raised` by step and question so a pending row is updated in place and parity holds
-while a record is pending.
+`RunSnapshot` (from `packages/protocol/src/snapshot.ts`) is a projection of the stream, not a mirror of `.factory/runs/<id>.json`. Replaying every event rebuilds exactly these fields: `phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`, `questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`). A parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no equivalent for it. The snapshot question status includes `pending`. `reduce` upserts `question.raised` by step and question so a pending row is updated in place and parity holds while a record is pending.
 
-Handoffs, context-pack paths and review bookkeeping are not replayable: the run file also keeps
-`draft`, `serialOwner`, `graphSeq`, `reviewed`, `reReview`, `specFindings`, pointer and archive
-data, `reportPath`, `artifacts`, `toolVersions` and the task fields `answers`, `base` and
-`gapRounds`, and none of it is in the snapshot. A consumer that needs one of those
-reads the run file; it cannot rebuild it from events.
+Handoffs, context-pack paths and review bookkeeping are not replayable. The run file also keeps `draft`, `serialOwner`, `graphSeq`, `reviewed`, `reReview`, `specFindings`, pointer and archive data, `reportPath`, `artifacts`, `toolVersions` and the task fields `answers`, `base` and `gapRounds`, and none of it is in the snapshot. A consumer that needs one of those reads the run file; it cannot rebuild it from events.
