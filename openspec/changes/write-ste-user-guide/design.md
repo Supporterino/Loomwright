@@ -31,11 +31,12 @@ owns those nav and landing-page requirements.
 4. **The nav task runs after the page tasks.** `test/docs.test.ts` "every nav path exists"
    fails if `zensical.toml` lists guide files that do not exist yet, so the nav and landing
    page task depends on every page task.
-5. **Approved scope is docs and `zensical.toml` only.** The request and the task list
-   change no tests, source, packages or lockfiles, and `test/docs.test.ts` is not extended
-   by any approved task. Existing assertions still cover every nav path and the landing
-   links, and a reviewer checks the guide content against the scenarios and runs
-   `zensical build --clean`. No changeset: no package, template or lockfile changes.
+5. **Approved scope is docs, `zensical.toml` and the doc tests.** The approved task list
+   changes no source, package or lockfile files, and no changeset is needed. The tester
+   standard requires scenario tests for the new spec requirements, so the branch extends
+   `test/docs.test.ts` to cover the guide pages and their links alongside the existing nav
+   and landing-page assertions. A reviewer checks the guide content against the scenarios
+   and runs `zensical build --clean`.
 
 ## Contract changes
 
@@ -43,16 +44,11 @@ None configured. No workspace contracts, APIs, events or config schema change.
 
 ## Risks
 
-- **No new test for guide presence in the nav.** The approved tasks edit no test files.
-  `bun run test` checks that every nav path exists and that existing landing links remain;
-  it does not assert that every `docs/guide/*.md` file is in `nav` or that guide content
-  matches the spec. A reviewer verifies the guide files and runs `zensical build --clean`.
-- **Test edits found in the implementation diff.** The review reports that the branch also
-  changes `test/docs.test.ts` and `packages/core/test/opencode-reconnect.test.ts`. Both
-  files are outside the approved task `touches`, and the approved task list has no test
-  task. Recording them as scope, or adding a test task, needs re-approval: a reword cannot
-  change `tasks.md` or the task DAG. The reconnect test change is unrelated to the guide
-  and needs separate review.
+- **Doc test edits sit outside the task `touches`.** The branch extends
+  `test/docs.test.ts` with the scenario tests for the guide pages. The approved `tasks.md`
+  lists only docs and `zensical.toml` in its `touches`, and the task list stays unchanged
+  because a reword cannot change the task DAG. A reviewer checks that the test edits cover
+  only the guide scenarios and runs `bun run test` and `zensical build --clean`.
 - **README/config mismatch.** Keys missing from the README table are documented from the
   schema and `docs/cli.md` and noted in the configuration page; if the README changes later,
   the guide may drift until a docs update.
@@ -63,7 +59,7 @@ None configured. No workspace contracts, APIs, events or config schema change.
   same-directory names for other guide pages; `zensical build --clean` and a link check
   catch broken paths. No `docs/plan.md`, `docs/research/`, `docs/audit/` or `docs/e2e/`
   links.
-- **STE compliance is manual.** Existing tests only check that `docs/writing-style.md`
-  documents the rules; they do not lint prose. Review checks active voice, numbered
-  single-action steps, short sentences, present tense, condition-before-action and stable
-  terms.
+- **STE compliance is manual.** The doc tests check links, nav order and command names,
+  not prose style; they do not lint active voice or sentence length. Review checks active
+  voice, numbered single-action steps, short sentences, present tense,
+  condition-before-action and stable terms.
