@@ -216,13 +216,17 @@ export function checkImports(files: readonly ImportEdge[]): Violation[] {
   return violations;
 }
 
-/** Architecture boundary: orchestration and TUI stay on neutral runtime seams. */
-const ORCHESTRATION_SOURCE =
-  /^packages\/core\/src\/(?:pipeline|scheduler|gates|state|usage|events)\//;
-
 function isBoundaryTest(file: string): boolean {
   return (
     /(?:^|\/)(?:test|tests|__tests__)\//.test(file) || /\.(?:test|spec)\.(?:ts|tsx)$/.test(file)
+  );
+}
+
+/** Only the adapter tree and the neutral registry seam may import adapter modules. */
+function isAdapterOrRegistrySeam(file: string): boolean {
+  return (
+    file.startsWith("packages/core/src/runtime/adapters/") ||
+    file === "packages/core/src/runtime/registry.ts"
   );
 }
 
@@ -246,16 +250,13 @@ function boundaryTarget(file: string, specifier: string): string | undefined {
 }
 
 /**
- * Orchestration directories and the TUI may not import the opencode adapter,
- * opencode-specific runtime modules or the feature floors. The adapter tree,
- * registry/composition seams and tests are allowed by virtue of not being
- * orchestration/TUI importers (or being exempt tests).
+ * No non-adapter, non-test source outside the registry seam may import the
+ * opencode adapter, opencode-specific runtime modules or the feature floors.
  */
 export function checkRuntimeBoundary(files: readonly ImportEdge[]): Violation[] {
   const violations: Violation[] = [];
   for (const { file, specifier } of files) {
-    if (isBoundaryTest(file)) continue;
-    if (!ORCHESTRATION_SOURCE.test(file) && !file.startsWith("packages/tui/src/")) continue;
+    if (isBoundaryTest(file) || isAdapterOrRegistrySeam(file)) continue;
     const target = boundaryTarget(file, specifier);
     if (target === undefined || !resolvesToOpencodeSpecific(target)) continue;
     violations.push({
@@ -399,12 +400,7 @@ describe("the runtime dependency boundary", () => {
   const orchestrationDirectories = ["pipeline", "scheduler", "gates", "state", "usage", "events"];
 
   test("the real tree passes the boundary scan", () => {
-    const files = [
-      ...orchestrationDirectories.flatMap((directory) =>
-        typescriptFiles(join(repoRoot, "packages/core/src", directory)),
-      ),
-      ...typescriptFiles(join(repoRoot, "packages/tui/src")),
-    ];
+    const files = typescriptFiles(join(repoRoot, "packages"));
     expect(checkRuntimeBoundary(edgesOf(files))).toEqual([]);
   });
 
@@ -489,7 +485,7 @@ describe("the runtime dependency boundary", () => {
         { file: "packages/core/src/factory.ts", specifier: "./runtime/registry.ts" },
         {
           file: "packages/cli/src/main.ts",
-          specifier: "@loomwright/core/runtime/adapters/opencode/index.ts",
+          specifier: "@loomwright/core/runtime/registry.ts",
         },
         {
           file: "packages/core/test/opencode-adapter.test.ts",
@@ -501,6 +497,28 @@ describe("the runtime dependency boundary", () => {
         },
       ]),
     ).toEqual([]);
+  });
+
+  test("adapter imports outside orchestration and the registry seam are blocked", () => {
+    const violations = checkRuntimeBoundary([
+      {
+        file: "packages/core/src/doctor/doctor.ts",
+        specifier: "../runtime/adapters/opencode/index.ts",
+      },
+      {
+        file: "packages/cli/src/commands/init.ts",
+        specifier: "@loomwright/core/runtime/adapters/opencode/index.ts",
+      },
+      {
+        file: "packages/cli/src/main.ts",
+        specifier: "@loomwright/core/runtime/adapters/opencode/index.ts",
+      },
+      { file: "packages/core/src/factory.ts", specifier: "./runtime/adapters/opencode/index.ts" },
+    ]);
+    expect(violations).toHaveLength(4);
+    for (const violation of violations) {
+      expect(violation.rule).toBe("runtime-boundary");
+    }
   });
 });
 
