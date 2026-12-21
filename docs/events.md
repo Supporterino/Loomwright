@@ -149,7 +149,15 @@ A `phase.changed` away from `paused` also clears `pausedReason`, because the run
 
 `status` is `pending`, `answered`, `skipped` or `unanswered`.
 
-When a run exists (design or adopt) and a clarify prompt waits, the CLI records every question of the round in run state as `pending`. It rewrites both clarification files; `questions.md` renders a pending record as `_(awaiting answer)_`. It emits one `question.raised` with `status: "pending"` per question. Settling replaces each pending record with its final `answered`, `skipped` or `unanswered` status. It emits the settled `question.raised` or `question.answered`, and leaves no `pending` record. `reduce` upserts `question.raised` by step and question, so a settled event updates the pending row in place instead of adding a duplicate. Intake clarify runs before a run file or stream exists, so it emits no pending record or event. Its final records replay when the run is created. `pending` is additive: `PROTOCOL_VERSION` stays `1`. An older reader skips the pending line per the reader rule and still sees the settled `question.raised`. A per-question timeout (`workflow.clarifyTimeoutMinutes`) settles the current and remaining questions as `unanswered`.
+When a run exists (design or adopt) and a clarify prompt waits, the CLI records every question of the round in run state as `pending`. It rewrites both clarification files; `questions.md` renders a pending record as `_(awaiting answer)_`. It emits one `question.raised` with `status: "pending"` per question.
+
+Settling replaces each pending record with its final `answered`, `skipped` or `unanswered` status. It emits the settled `question.raised` or `question.answered`, and leaves no `pending` record. `reduce` upserts `question.raised` by step and question, so a settled event updates the pending row in place instead of adding a duplicate.
+
+Intake clarify runs before a run file or stream exists, so it emits no pending record or event. Its final records replay when the run is created.
+
+`pending` is additive: `PROTOCOL_VERSION` stays `1`. An older reader skips the pending line per the reader rule and still sees the settled `question.raised`.
+
+A per-question timeout (`workflow.clarifyTimeoutMinutes`) settles the current and remaining questions as `unanswered`.
 
 ### approval
 
@@ -227,13 +235,23 @@ Only the process driving the run, or the direct answer path when no driver owns 
 
 Commands that have no existing on-disk path arrive as files in `.factory/commands/<runId>/`. Each file is a JSON `Command` (from `packages/protocol/src/command.ts`) and is validated before it is applied. Only `answer`, `pause` and `reword` are applied here. `approve`, `abort`, `retry` and `resume` keep their existing files and state paths, and the inbox rejects them with a pointer to the command that does own them. A `reword` applies the same rules as `loomwright reword`, so it cannot change task ids, deps or `touches`. On failure, the command reports the error, removes the file and leaves the run usable.
 
-An `answer` uses the inbox only while a live driver owns the run: the active lock names that run and `driverAlive` is true. With no live driver, the writing process writes the answer directly, so it is persisted immediately instead of leaving a file for a later reader. The process takes the run's state lock and re-checks liveness there. It marks the matching clarification answered (or appends the unrecorded-question fallback at step `answer`), appends exactly one `question.answered`, and rewrites both `.factory/clarifications/<id>.md` and the change's `questions.md` (the draft's copy when the run has a `draft`). It leaves no `answer` file behind and removes a stale file for the same question, so a later driver cannot apply an outdated answer. A run id whose run file does not exist is the one exception: that missing-run case keeps the inbox write and leaves the file for a later process. When the log was empty, that first write also appends `run.started`. The state change, the fallback and the file rewrite are one shared function, so the driver and the direct path apply an answer the same way. The direct path does not load the install config or the install marker. An already-answered record is a no-op: it appends no second `question.answered` and keeps the recorded text.
+An `answer` uses the inbox only while a live driver owns the run: the active lock names that run and `driverAlive` is true. With no live driver, the writing process writes the answer directly, so it is persisted immediately instead of leaving a file for a later reader.
+
+The process takes the run's state lock and re-checks liveness there. It marks the matching clarification answered (or appends the unrecorded-question fallback at step `answer`), appends exactly one `question.answered`, and rewrites both `.factory/clarifications/<id>.md` and the change's `questions.md` (the draft's copy when the run has a `draft`). It leaves no `answer` file behind and removes a stale file for the same question, so a later driver cannot apply an outdated answer.
+
+A run id whose run file does not exist is the one exception: that missing-run case keeps the inbox write and leaves the file for a later process. When the log was empty, that first write also appends `run.started`.
+
+The state change, the fallback and the file rewrite are one shared function, so the driver and the direct path apply an answer the same way. The direct path does not load the install config or the install marker. An already-answered record is a no-op: it appends no second `question.answered` and keeps the recorded text.
 
 While a clarify prompt waits with a live driver, the driver polls the inbox and consumes an `answer` whose question matches a pending clarification of the waiting round. It applies the answer through the same shared answer path. Answering the current question closes the prompt. An answer for a later pending question of the round is recorded and skipped when its turn comes. The command file is removed. Other commands (`pause`, `reword`), invalid files and answers naming no pending question are left for `consumeCommands` at the next safe point. If a wait tied to a change is interrupted, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead of the generic interrupt message.
 
 `pause` stays an inbox request consumed at a safe point.
 
-The inbox is consumed at a safe point: at the top of each pipeline step, before the next phase work starts, and again after a phase step, before the driver stops or hands over to the next step. The second drain lets a reword queued while `implementing` ran apply before that step's pause, so the run does not stop with a reword still waiting. A writer creates a temp file and renames it into place, so a reader never sees a partial file. A reader only applies complete `*.json` files. A consumed file is removed only after its effect is persisted, so a crash before that point re-delivers the command. A file that does not parse, or names another run, is reported and left unapplied.
+The inbox is consumed at a safe point: at the top of each pipeline step, before the next phase work starts, and again after a phase step, before the driver stops or hands over to the next step. The second drain lets a reword queued while `implementing` ran apply before that step's pause, so the run does not stop with a reword still waiting.
+
+A writer creates a temp file and renames it into place, so a reader never sees a partial file. A reader only applies complete `*.json` files.
+
+A consumed file is removed only after its effect is persisted, so a crash before that point re-delivers the command. A file that does not parse, or names another run, is reported and left unapplied.
 
 The direct path re-checks liveness under the run lock, but a driver can still claim the lock between that re-check and the event append. The answer stays correct in the run file and the clarification files. Each writer seeds its counter from the last complete line, so in the worst case the two writers allocate the same `seq`. The state is still correct. A stored read keeps both lines and reports no gap. A live follower (`events --follow`, `status --watch`) drops the late duplicate instead of emitting a gap marker. That residual is the price of writing without a daemon.
 

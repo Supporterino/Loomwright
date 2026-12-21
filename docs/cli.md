@@ -443,7 +443,11 @@ By default, review runs once per touched repo. `workflow.reviewRounds` (1–10) 
 loomwright reword <change-id> [--finding <n,...>] [--prompt <text>] [--dry-run]
 ```
 
-Review findings that point at `openspec/changes/<id>/` cannot be fixed by an implementer. They do not become tasks. They pause the change and appear in the pause output (and in the run state as `specFindings`). Reviewers are told to set `file` to that spec path when the fix is wording, even if the mismatch shows in a code file. If a reviewer misses that and the resulting `review-fix` task blocks with a reason naming `openspec`, the factory moves its finding into `specFindings`, drops the impossible task and pauses the same way instead of failing the change. `reword` runs one architect session over the change folder to apply the findings. The architect may change only wording and clarity: the task list (ids, deps, touches and count) must stay as approved, and the architect may not write outside the change folder.
+Review findings that point at `openspec/changes/<id>/` cannot be fixed by an implementer. They do not become tasks. They pause the change and appear in the pause output (and in the run state as `specFindings`).
+
+Reviewers are told to set `file` to that spec path when the fix is wording, even if the mismatch shows in a code file. If a reviewer misses that and the resulting `review-fix` task blocks with a reason naming `openspec`, the factory moves its finding into `specFindings`, drops the impossible task and pauses the same way instead of failing the change.
+
+`reword` runs one architect session over the change folder to apply the findings. The architect may change only wording and clarity: the task list (ids, deps, touches and count) must stay as approved, and the architect may not write outside the change folder.
 
 After each architect turn, the factory validates the change with the same check the commit uses: OpenSpec strict plus the proposal and `tasks.md` checks. If issues remain, the factory sends them back to the same session as a follow-up prompt, up to `gates.maxRetries` rounds (default 3, maximum 10; `0` disables the rounds). It feeds every issue back verbatim. An `omits scenario(s)` issue carries extra guidance: the requirement and scenario(s) still exist and must be kept, and deleting or renaming them is not a fix. Intermediate edits stay on disk; the factory commits or re-stamps nothing until the change validates. On success, the factory commits the result on `change/<id>` as `docs(spec): reword <id>` and re-stamps the approval with the new commit and hash (same approver; the replaced hash is kept in `history`). An exhausted loop restores the change folder byte-for-byte, keeps the findings and fails with `does not validate` and the remaining issues. The scope audit, the task-DAG check and the final validation still run after the rounds. A failed, blocked or structural attempt restores the change folder and keeps the findings. `--dry-run` gets the same rounds, then shows the diff and restores. Continue with `loomwright resume <id>`.
 
@@ -498,7 +502,15 @@ The command makes real model calls, so it prints an estimate first and asks for 
 loomwright bench run [--suite <name>] [--task <id>[,<id>]] [--repeat <1-20>] [--max-cost <usd>] [--dir <path>] [--yes] [--json]
 ```
 
-Runs the golden tasks of a suite (default `golden`, ten fixed changes) one by one. Each task runs in a throwaway workspace with the models pinned in `bench.config.jsonc`; the command does not read your `factory.config.jsonc`. The bench directory defaults to `packages/core/test/bench` in a Loomwright checkout, so outside one `--dir` is required. `--task` picks tasks of the suite. `--repeat` runs each task that many times (default 1; use 3 to compare). Before it prints the estimate, it checks the tools the tasks need (`bun`, `go`, `helm`, …), so a missing tool never costs a confirmation. It then asks for confirmation unless you pass `--yes`. `--max-cost` refuses to start when the estimate is above the cap or a pinned model has no price. It stops starting runs once the spend reaches the cap; it does not kill a run that is going. Results go to `docs/bench/<utc-date>-<suite>[-n].json` and `.md`, rewritten after every run (`"complete": false` and `"stoppedReason": "cost-cap"` when stopped at the cap, `"interrupted"` after Ctrl-C). `--suite ponytail` is not accepted here; use `bench ponytail`.
+Runs the golden tasks of a suite (default `golden`, ten fixed changes) one by one. Each task runs in a throwaway workspace with the models pinned in `bench.config.jsonc`; the command does not read your `factory.config.jsonc`. The bench directory defaults to `packages/core/test/bench` in a Loomwright checkout, so outside one `--dir` is required.
+
+`--task` picks tasks of the suite. `--repeat` runs each task that many times (default 1; use 3 to compare).
+
+Before it prints the estimate, it checks the tools the tasks need (`bun`, `go`, `helm`, …), so a missing tool never costs a confirmation. It then asks for confirmation unless you pass `--yes`.
+
+`--max-cost` refuses to start when the estimate is above the cap or a pinned model has no price. It stops starting runs once the spend reaches the cap; it does not kill a run that is going.
+
+Results go to `docs/bench/<utc-date>-<suite>[-n].json` and `.md`, rewritten after every run (`"complete": false` and `"stoppedReason": "cost-cap"` when stopped at the cap, `"interrupted"` after Ctrl-C). `--suite ponytail` is not accepted here; use `bench ponytail`.
 
 Exit codes: 0 done (failed tasks included), 1 stopped at the cost cap, 2 usage (unknown suite or task, `--repeat` out of range, `--suite ponytail`), 3 invalid bench config, 4 precondition (no bench directory, missing tool, no confirmation, estimate over the cap, or an unpriced model with a cap).
 
