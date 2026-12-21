@@ -53,7 +53,7 @@ Installs or refreshes the factory. `--plan` prints what the command would create
    - agents, standards and schemas;
    - the `AGENTS.md` and `.gitignore` blocks and `.graphifyignore`;
    - the OpenSpec `config.yaml`;
-   - OpenSpec's opencode commands and skills, which `openspec init --tools opencode` generates in a scratch directory. Your edits to them are kept like edits to any managed file.
+   - OpenSpec's opencode commands and skills, which `openspec init --tools opencode` generates in a scratch directory. The factory keeps your edits to them like edits to any managed file.
 6. Write `factory.lock.json`.
 7. Install `pre-push` hooks in the AI repo and every checked-out submodule.
 8. Commit the result.
@@ -148,7 +148,7 @@ Runs a read-only health check. It checks:
 - **Credentials:** reports the stored credentials of the configured providers (from `opencode auth login`) without their values. It imports them into the throwaway database used by the model check, exactly as the runtime imports them into its private server.
 - **Models:** `opencode models` must list every configured model when it runs with the same curated environment as the pipeline's server. If the provider credentials of a model are neither stored nor exported, the check fails here.
 - **Gates** also warns when a TypeScript repo's `tsconfig.json` does not turn on `strict` (the types gate checks what the project's config enforces).
-- **Tool scan:** the executable check skips shell reserved words and special builtins (`continue`, `case`, `eval`, `.` and the like). A gate such as `for f in x; do …; continue; done` is therefore not reported as a missing tool.
+- **Tool scan:** the executable check skips shell reserved words and special builtins (`continue`, `case`, `eval`, `.` and the like). The check therefore does not report a gate such as `for f in x; do …; continue; done` as a missing tool.
 - **Commit signing:** when `commit.gpgsign` is on and `commits.sign` is `inherit`, `doctor` makes one signed test commit in a temporary repository that copies the signing settings (`gpg.format`, `gpg.program`, `gpg.ssh.program`, `user.signingkey`). A signer that hangs or fails produces a failing `commit signing` check with a fix: unlock the signer, or set `"commits": { "sign": false }`. `doctor` skips the check when `commits.sign` is `false` or signing is off. The wait is 15 seconds (`LOOMWRIGHT_DOCTOR_SIGN_TIMEOUT_MS` shortens it in tests; `doctor` still reads the old `AI_FACTORY_DOCTOR_SIGN_TIMEOUT_MS`).
 - **Prisma TypedSQL:** when an extra gate or a generated contract runs `prisma generate` without `--sql` in a repo whose schema enables `typedSql` and whose outputs cover the generated `sql/` directory, the check warns. A plain generate deletes that output, so the gate would always report drift.
 - **Graph:** reports a missing graph, a wrong format, a graph built by another Graphify release than the installed one, or one built at another commit than `HEAD`.
@@ -435,7 +435,7 @@ While a prompt waits, the heartbeat reports `waiting for your answer (<step>, <n
 
 Before a design/adopt prompt waits (when a run exists), the run state records every question as `pending` and announces it with a `question.raised` event with status `pending`. `status` prints an awaiting-answer line naming the step, question count and `loomwright tui (Q)`. `events` prints the pending line.
 
-`workflow.clarifyTimeoutMinutes` (integer 0–1440, default 0 = disabled) bounds the wait per question. On timeout, the prompt closes. The current and remaining questions are recorded `unanswered` (earlier answers are kept). The CLI prints a hint naming `loomwright tui (Q)` and continues as `--no-interactive` does, with no clarify follow-up turn when nothing in the round was answered or skipped.
+`workflow.clarifyTimeoutMinutes` (integer 0–1440, default 0 = disabled) bounds the wait per question. On timeout, the prompt closes. The factory records the current and remaining questions as `unanswered` and keeps earlier answers. The CLI prints a hint naming `loomwright tui (Q)` and continues as `--no-interactive` does, with no clarify follow-up turn when the round has no answered or skipped question.
 
 On Ctrl-C or SIGTERM during a clarify wait tied to a change, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>`. It cancels the prompt, settles pending questions to `unanswered`, rewrites the clarification files and stops resumable in the current phase (exit code 6). Before a change id exists, intake keeps the generic `interrupt: stopping safely` message.
 
@@ -451,7 +451,7 @@ loomwright approve <change-id> [--no-continue] [--verbose|--quiet]
 
 Validates the change and commits the spec (`docs(spec): <id>`). It records the approval in `.factory/approvals/<id>.json`: the approver (git `user.email`), the spec commit and a content hash with task checkboxes normalised out.
 
-It then continues automatically: activation, implementation, review and tests, contracts, full suite, close. If another change is active, this change is queued and starts when the active change closes.
+It then continues automatically: activation, implementation, review and tests, contracts, full suite, close. If another change is active, the factory queues this change and starts it when the active change closes.
 
 When the pipeline finishes the change, the output ends with `next: loomwright land <id>`.
 
@@ -516,7 +516,7 @@ Before it drives, `resume` compares the config's `gates` section with the change
 
 A run paused by a failed artifact step (`artifact <name> failed: …`) or by a commit timeout retries that step first. A run that reaches `done` ends with `next: loomwright land <id>`. A change that is already done prints the same hint: `land` deletes the run state, so a `done` state means the change has not been landed yet.
 
-When `resume` picks up a run, it normalizes a stale `pending` clarification left by a process that stopped without settling it to `unanswered` (both clarification files rewritten). The question is then asked again; only `answered` and `skipped` records filter a question out.
+When `resume` picks up a run, it normalizes to `unanswered` a stale `pending` clarification that a process left when it stopped without settling it, and it rewrites both clarification files. `resume` then asks the question again; only `answered` and `skipped` records filter a question out.
 
 After Ctrl-C during a clarify wait, answer the question in `loomwright tui (Q)` and run `resume`: the recorded answer is used and the question is not asked again.
 
@@ -550,7 +550,7 @@ Before it prints the estimate, it checks the tools the tasks need (`bun`, `go`, 
 
 `--max-cost` refuses to start when the estimate is above the cap or a pinned model has no price. It stops starting runs once the spend reaches the cap; it does not kill a run that is going.
 
-Results go to `docs/bench/<utc-date>-<suite>[-n].json` and `.md`, rewritten after every run (`"complete": false` and `"stoppedReason": "cost-cap"` when stopped at the cap, `"interrupted"` after Ctrl-C). `--suite ponytail` is not accepted here; use `bench ponytail`.
+The command writes results to `docs/bench/<utc-date>-<suite>[-n].json` and `.md` and rewrites them after every run (`"complete": false` and `"stoppedReason": "cost-cap"` when stopped at the cap, `"interrupted"` after Ctrl-C). `--suite ponytail` is not accepted here; use `bench ponytail`.
 
 Exit codes: 0 done (failed tasks included), 1 stopped at the cost cap, 2 usage (unknown suite or task, `--repeat` out of range, `--suite ponytail`), 3 invalid bench config, 4 precondition (no bench directory, missing tool, no confirmation, estimate over the cap, or an unpriced model with a cap).
 

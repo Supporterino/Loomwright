@@ -218,7 +218,7 @@ To land a `done` run:
 
 A failed land shows the exit code and the spawn log tail and leaves the run selected with its
 branches intact. On success, the run leaves the screen and the list comes back with a notice. The
-`--dry-run` flag stays a CLI flag and is not offered in the UI; see [docs/cli.md](cli.md#land).
+`--dry-run` flag stays a CLI flag, and the UI does not offer it; see [docs/cli.md](cli.md#land).
 
 ## Questions and answers
 
@@ -236,8 +236,8 @@ To answer a question:
 7. To discard the draft, press `Esc`. The pane returns to the records and stays open.
 8. Press `Esc` again to close the pane.
 
-Recording keeps the pane open and advances to the next unanswered record. An empty answer is
-refused with `the answer is empty` and records nothing.
+Recording keeps the pane open and advances to the next unanswered record. The TUI refuses an
+empty answer with `the answer is empty` and records nothing.
 
 A `pending` record from a waiting clarify prompt renders as awaiting answer with an `Enter` answer
 hint, and `Q` selects the first pending record. Recording an answer for a pending question while
@@ -262,7 +262,7 @@ driver owns the run, the UI persists the answer immediately. The record then rea
 `answered — <answer>` straight away. It still reads that way after a restart because the TUI reads
 it from refreshed run state, not from its own memory. The UI never claims the answer was applied
 before the run emits the event, and the live-driver wording promises only the next safe point. The
-run is not asked on the TUI's stdin, so the answers typed here are the ones that get recorded.
+TUI does not ask the run on its stdin, so it records the answers that you type here.
 
 Answering at `awaiting-approval` or `paused` changes only the Q&A. It causes no phase change, no
 approval, no task and no redesign. An approved spec stays approved until `reword` or `reapprove`.
@@ -297,12 +297,12 @@ only. The UI adds no mouse handling.
 
 `--replay` renders a recorded stream through the same tree and view-model as a live run, without a
 workspace. It is read-only. Intake, approve, reword, reapprove, resume, abort, retry, answer, diff
-and land are disabled. No status poll starts and no child spawns. Pressing a write key says the
-stream is replayed and read-only. The activity log opens and scrolls in replay too. `L`, `Tab`,
-`f`, `j`/`k` and `g`/`G` move through the recorded lines, and nothing launches or writes. `--once`
-renders that one frame into stdout with no cursor-control sequences and exits 0, which is what CI
-runs. A replay is not a workspace. It reads the file, writes nothing and changes nothing in
-`.factory/`.
+and land are disabled. No status poll starts and no child spawns. Pressing a write key says the TUI
+replays the stream and treats it as read-only. The activity log opens and scrolls in replay too.
+`L`, `Tab`, `f`, `j`/`k` and `g`/`G` move through the recorded lines, and nothing launches or
+writes. `--once` renders that one frame into stdout with no cursor-control sequences and exits 0,
+which is what CI runs. A replay is not a workspace. It reads the file, writes nothing and changes
+nothing in `.factory/`.
 
 ## Not in this release
 

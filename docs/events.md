@@ -36,7 +36,7 @@ The payload schemas are non-strict: zod strips unknown keys. A newer release can
 
 ## The sequence rule
 
-`seq` is allocated per writer. The emitter counts and seeds itself from the last complete line (`lastCompleteSeq`), then continues at the next number. It never restarts at `1`. A resumed run does not emit a second `run.started`. While one writer owns the run, the stream is append-only, so per run there is no duplicate and no gap. Two writers can allocate the same `seq` in the direct-answer race described below. In that case a stored read keeps both lines and reports no gap, while a live follower drops the late duplicate and emits no gap marker.
+Each writer allocates `seq`. The emitter counts and seeds itself from the last complete line (`lastCompleteSeq`), then continues at the next number. It never restarts at `1`. A resumed run does not emit a second `run.started`. While one writer owns the run, the stream is append-only, so per run there is no duplicate and no gap. Two writers can allocate the same `seq` in the direct-answer race described below. In that case a stored read keeps both lines and reports no gap, while a live follower drops the late duplicate and emits no gap marker.
 
 A crash can leave at most one partial last line, because every write is one flushed `appendFileSync` of a complete line. The next `bind` truncates that tail before appending. Readers ignore a final line without a newline.
 
@@ -261,7 +261,7 @@ While a clarify prompt waits with a live driver, the driver polls the inbox and 
 
 Answering the current question closes the prompt. The factory records an answer for a later pending question of the round and skips it when its turn comes. The factory removes the command file.
 
-Other commands (`pause`, `reword`), invalid files and answers naming no pending question are left for `consumeCommands` at the next safe point.
+The driver leaves other commands (`pause`, `reword`), invalid files and answers naming no pending question for `consumeCommands` at the next safe point.
 
 If a wait tied to a change is interrupted, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>` instead of the generic interrupt message.
 
@@ -310,6 +310,6 @@ Consumers ignore an unknown `type` and unknown optional fields. A reader validat
 
 Replaying every event rebuilds exactly these fields: `phase`, `pausedReason`, `abortRequested`, `branches`, each task's `status` and `attempt`, `questions`, `approval`, `pendingApproval` (cleared by `approval.granted`), and `usage` (which must equal the `.factory/usage/<id>.json` ledger, not the sum of `agent.finished.usage`).
 
-A parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no equivalent for it. The snapshot question status includes `pending`. `reduce` upserts `question.raised` by step and question so a pending row is updated in place and parity holds while a record is pending.
+A parity check compares those fields at checkpoints, except `pendingApproval`: the run file has no equivalent for it. The snapshot question status includes `pending`. `reduce` upserts `question.raised` by step and question, so it updates a pending row in place and parity holds while a record is pending.
 
 Handoffs, context-pack paths and review bookkeeping are not replayable. The run file also keeps `draft`, `serialOwner`, `graphSeq`, `reviewed`, `reReview`, `specFindings`, pointer and archive data, `reportPath`, `artifacts`, `toolVersions` and the task fields `answers`, `base` and `gapRounds`, and none of it is in the snapshot. A consumer that needs one of those reads the run file; it cannot rebuild it from events.

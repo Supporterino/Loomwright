@@ -1,6 +1,6 @@
 # Deprecations
 
-The rename to `loomwright` left a set of `ai-factory` names in place. These names are deprecated in `1.6.1` and removed in `2.0.0`. Until then, every surface works under both names. If both names are set and non-empty, the new name wins.
+The rename to `loomwright` keeps a set of `ai-factory` names in place. The factory deprecates these names in `1.6.1` and removes them in `2.0.0`. Until then, every surface works under both names. If both names hold a non-empty value, the new name wins.
 
 When you invoke the `ai-factory` binary, it prints one line on stderr before the command. The stdout and the exit code do not change:
 
@@ -37,7 +37,7 @@ To hide the warning, set `LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1`. Detection uses 
 
 ## Internal names kept for now
 
-These names are not user-facing. They are not deprecated.
+These names are not user-facing. The factory does not deprecate them.
 - `AI_FACTORY_SANDBOX` and `AI_FACTORY_SCRUB` form a handshake between the CLI and the bundled plugin. A policy or plugin change runs under the previous bundle while the factory develops itself. For this reason, renaming the handshake mid-change could break sandboxing.
 - The plugin id `ai-factory` stays for the same reason. It is part of that handshake and changes with the plugin bundle.
 - The plugin also reads `AI_FACTORY_WORKSPACE`. This is one more reason the CLI keeps it set next to `LOOMWRIGHT_WORKSPACE`.
@@ -46,7 +46,7 @@ The CLI and the plugin rename these names in a later release, together with a pl
 
 ## Remaining `ai-factory` references
 
-This section audits `ai-factory` and `AI_FACTORY` in the tree after this change. The audit searched `packages`, `templates`, `test`, `scripts`, `docs`, `.github`, `brand`, `openspec` and the root files.
+This section audits `ai-factory` and `AI_FACTORY` in the tree after this change. The audit searches `packages`, `templates`, `test`, `scripts`, `docs`, `.github`, `brand`, `openspec` and the root files.
 
 ### Intentional
 
@@ -68,10 +68,10 @@ This section audits `ai-factory` and `AI_FACTORY` in the tree after this change.
 - Shell policy: the policy also protects the `LOOMWRIGHT_` prefix (`policy/shell.ts`, plugin bundle).
 - Pre-push hook: marker `# loomwright-hook v1`, chained file `pre-push.loomwright-chained`, agent marker variable `LOOMWRIGHT_AGENT` and the push-blocked message (`git/hooks.ts`). Old hooks migrate in place.
 - Environment variables: `toolBin` (`tools.ts`), the commit timeout (`git/signing.ts`) and the doctor signing timeout (`doctor/signing.ts`) read both names. The opencode server environment also sets `LOOMWRIGHT_GRAPH` and `LOOMWRIGHT_WORKSPACE` (`runtime/opencode.ts`). The doctor temp prefix is `loomwright-doctor-`.
-- Agent prompts and templates: `templates/agents/shared/graph.md`, the Ponytail precedence addon, the `AGENTS.md` block body, the project-instructions and tester prompts now use `$LOOMWRIGHT_GRAPH` and `$LOOMWRIGHT_WORKSPACE`. The comments in `graph/graph.ts`, `bench/ponytail.ts` and `git/pointers.ts` and the bench temp prefix were renamed.
+- Agent prompts and templates: `templates/agents/shared/graph.md`, the Ponytail precedence addon, the `AGENTS.md` block body, the project-instructions and tester prompts now use `$LOOMWRIGHT_GRAPH` and `$LOOMWRIGHT_WORKSPACE`. The change renames the comments in `graph/graph.ts`, `bench/ponytail.ts` and `git/pointers.ts` and the bench temp prefix.
 - Managed blocks: `loomwright:start/end` markers for `AGENTS.md` and `.gitignore` (`render/workspace.ts`), the temp file `.loomwright-tmp` and the merge prefix `loomwright-merge-`.
 - `questions.md` markers: `loomwright:questions:start/end` (`pipeline/clarify.ts`).
 - Shell completion: `# >>> loomwright completion >>>` rc markers and the `.loomwright.tmp` suffix (`completion/scripts.ts`).
-- Alias warning: `ai-factory` prints one stderr line, silenced by `LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1` (`packages/cli/src/deprecation.ts`).
-- Opt-in suites and CI: the E2E and stress gates read `LOOMWRIGHT_E2E` and `LOOMWRIGHT_STRESS` (old names still honoured). `e2e.yml` sets `LOOMWRIGHT_E2E`, and CI uses `$RUNNER_TEMP/loomwright`.
+- Alias warning: `ai-factory` prints one stderr line; `LOOMWRIGHT_NO_DEPRECATION_WARNINGS=1` silences it (`packages/cli/src/deprecation.ts`).
+- Opt-in suites and CI: the E2E and stress gates read `LOOMWRIGHT_E2E` and `LOOMWRIGHT_STRESS` (the gates also honour the old names). `e2e.yml` sets `LOOMWRIGHT_E2E`, and CI uses `$RUNNER_TEMP/loomwright`.
 - Documentation: the README badge, the `docs/cli.md` environment variable table and the `ARCHITECTURE.md` marker prose.
