@@ -46,15 +46,6 @@ The defaults in this table match `packages/core/src/config/schema.ts`.
 | `websearch`                    | `{ "provider": "random" }`                                                                                                                                                                                     | opencode's web search provider for agents: a provider id, `"random"` to reuse an available provider until it is rate limited, or `false` to remove the tool.                                                                                                                                                                                                               |
 | `unmanaged[]`                  | `[]`                                                                                                                                                                                                           | Managed files that you own completely. `loomwright update` never touches these files.                                                                                                                                                                                                                                                                                      |
 
-Note: the `README.md` configuration table omits these keys. This page documents them from
-`packages/core/src/config/schema.ts`:
-- `workflow.rewords`, default `false`.
-- `commits.sign`, default `"inherit"`.
-- `crossRepoArtifacts[]`, default `[]`.
-- `openspec.nonBlockingWarnings`, default `[]`.
-- `gates.extra[].cwd`, default `"."`.
-- `gates.extra[].repos`, optional.
-
 ## Edit the configuration
 
 1. Open `factory.config.jsonc` in your editor. The editor uses the schema at

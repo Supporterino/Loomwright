@@ -2026,16 +2026,19 @@ describe("guide change flow", () => {
 
   test("omitted keys are documented and the mismatch is noted", () => {
     const page = read("docs/guide/configuration.md");
-    for (const term of [
-      "`workflow.rewords`, default `false`",
-      '`commits.sign`, default `"inherit"`',
-      "`crossRepoArtifacts[]`, default `[]`",
-      "`openspec.nonBlockingWarnings`, default `[]`",
-      '`gates.extra[].cwd`, default `"."`',
-      "`gates.extra[].repos`",
-      "README.md` configuration table omits these keys",
-    ])
-      expect(page, term).toContain(term);
+    const keyRow = (key: string): string => {
+      const line = page.split("\n").find((candidate) => candidate.startsWith(`| \`${key}\``));
+      expect(line, key).toBeDefined();
+      return line ?? "";
+    };
+    expect(keyRow("workflow.*")).toContain("rewords: false");
+    expect(keyRow("commits.*")).toContain('sign: "inherit"');
+    expect(keyRow("crossRepoArtifacts[]")).toContain("`[]`");
+    expect(keyRow("openspec.nonBlockingWarnings")).toContain("`[]`");
+    expect(keyRow("gates.extra[].cwd")).toContain('`"."`');
+    expect(keyRow("gates.extra[].repos")).toContain("optional");
+    expect(page).not.toContain("README.md` configuration table omits");
+    expect(page).not.toContain("omits these keys");
   });
 
   test("update commands and machine move steps are present", () => {
