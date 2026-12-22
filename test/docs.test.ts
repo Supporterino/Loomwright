@@ -341,11 +341,130 @@ describe("documentation", () => {
     expect(cli).not.toMatch(/^ai-factory /m);
   });
 
+  // scenario: package paths and diagram label are preserved
   test("the architecture and plan name Loomwright", () => {
     const architecture = read("docs/architecture.md");
     expect(architecture.split("\n").slice(0, 5).join("\n")).toContain("Loomwright is a CLI");
     expect(architecture).toContain("subgraph cli[Loomwright CLI]");
     expect(read("docs/plan.md").startsWith("# Loomwright v1 build plan")).toBe(true);
+  });
+
+  // scenario: the architecture page holds the moved content
+  test("the architecture page holds the moved content", () => {
+    const architecture = read("docs/architecture.md");
+    expect(architecture.startsWith("# Architecture\n")).toBe(true);
+    for (const heading of [
+      "## Components",
+      "### Files in a workspace",
+      "## Pipeline state machine",
+      "### Task state machine",
+      "## Enforcement matrix",
+      "## Git model",
+      "### Submodule worktree commands",
+      "## Agents and the runtime",
+      "## Updates",
+    ])
+      expect(architecture, heading).toContain(`${heading}\n`);
+    expect(architecture).toContain("```mermaid\nflowchart LR");
+    expect(architecture.match(/```mermaid\nstateDiagram-v2/g)).toHaveLength(2);
+  });
+
+  // scenario: the architecture page follows the STE rules
+  test("the architecture page follows the STE rules", () => {
+    const architecture = read("docs/architecture.md");
+    const style = read("docs/writing-style.md");
+    for (const rule of [
+      "Use active voice.",
+      "Write instructions as imperative steps.",
+      "Put one action per step.",
+      "Use short sentences.",
+      "Use present tense.",
+      "Put the condition before the action.",
+      "Use stable terms for the same thing.",
+    ])
+      expect(style, rule).toContain(rule);
+
+    // Active voice and present tense in place of the previous passive phrasing.
+    expect(architecture).toContain("The factory never pushes.");
+    expect(architecture).toContain("The CLI records the current and remaining questions");
+    expect(architecture).toContain("The CLI rewrites both clarification files");
+    expect(architecture).toContain(
+      "The factory stashes uncommitted work with `-u` and restores it.",
+    );
+    expect(architecture).toContain(
+      "The factory records the base in `task.started` and `task.rebased`.",
+    );
+    expect(architecture).toContain(
+      "The factory records the result per step in `RunState.artifacts`",
+    );
+    expect(architecture).toContain(
+      "the CLI moves its stored finding to `specFindings` and drops the task",
+    );
+    for (const passive of [
+      "Nothing is pushed",
+      "Uncommitted work is stashed",
+      "The base is recorded",
+      "The result is recorded",
+      "task checkboxes are normalised",
+      "both clarification files are rewritten",
+    ])
+      expect(architecture, passive).not.toContain(passive);
+
+    // Conditions come before actions.
+    expect(architecture).toContain(
+      "When a factory commit, merge or rebase exceeds the commit timeout, it raises `CommitTimeoutError`.",
+    );
+    expect(architecture).toContain("When Ctrl-C interrupts a change-bound wait, the CLI prints");
+    expect(architecture).toContain("When `commits.sign` is `false`, `git()`");
+    expect(architecture).toContain("When the two differ, `resume` only warns.");
+
+    // Long merged paragraphs are split into short sentences.
+    expect(architecture).toContain("`refine` is a pre-intake interview.");
+    expect(architecture).toContain(
+      "A pause (gate budget exhausted, a blocked task, design not converging, an interrupt) keeps everything on disk.",
+    );
+
+    // Procedures are imperative command steps with one action per line.
+    const commands =
+      architecture
+        .split("### Submodule worktree commands")[1]
+        ?.split("```sh")[1]
+        ?.split("```")[0] ?? "";
+    const commandLines = commands
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("git "));
+    expect(commandLines.length).toBeGreaterThan(0);
+    for (const line of commandLines) {
+      expect(line).not.toMatch(/&&|;/);
+    }
+  });
+
+  // scenario: technical facts and diagrams are preserved
+  test("technical facts and diagrams are preserved", () => {
+    const base = changeBase("move-architecture-page");
+    const before = git("show", `${base}:ARCHITECTURE.md`);
+    const after = read("docs/architecture.md");
+
+    const tableRows = (text: string) => text.split("\n").filter((line) => line.startsWith("|"));
+    expect(tableRows(after)).toEqual(tableRows(before));
+
+    const fences = (text: string) => text.match(/```[^\n]*\n[\s\S]*?```/g) ?? [];
+    expect(fences(after)).toEqual(fences(before));
+
+    const transitions = (text: string) =>
+      fences(text).flatMap((block) =>
+        block.split("\n").filter((line) => /-->|---|-\.->/.test(line)),
+      );
+    expect(transitions(after)).toEqual(transitions(before));
+
+    const inlineTokens = (text: string) => [...new Set(text.match(/`[^`\n]+`/g) ?? [])].sort();
+    expect(inlineTokens(after)).toEqual(inlineTokens(before));
+
+    const links = (text: string) =>
+      [...text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]);
+    expect(links(before)).toEqual(["docs/decisions/", "docs/cli.md", "CHANGELOG.md"]);
+    expect(links(after)).toEqual(["decisions/", "cli.md", "../CHANGELOG.md"]);
   });
 
   // scenario: root ARCHITECTURE.md redirects to the docs page
@@ -357,6 +476,18 @@ describe("documentation", () => {
     expect(redirect).not.toContain("flowchart LR");
   });
 
+  // scenario: the README link follows the slim rule
+  test("the README link follows the slim rule", () => {
+    const readme = read("README.md");
+    // A slim README omits the configuration reference; the full README keeps the root link.
+    const slim = !readme.includes("## Configuration reference");
+    const target = slim ? "docs/architecture.md" : "ARCHITECTURE.md";
+    expect(readme).toContain(`](${target})`);
+    expect(existsSync(join(ROOT, target))).toBe(true);
+    if (!slim) expect(read("ARCHITECTURE.md")).toContain("](docs/architecture.md)");
+  });
+
+  // scenario: package paths and diagram label are preserved
   test("current-facing docs use the new paths", () => {
     const readme = read("README.md");
     expect(readme).toContain("packages/core/src/config/schema.ts");
@@ -783,6 +914,7 @@ describe("documentation", () => {
     }
   });
 
+  // scenario: event stream and plugin anchors are preserved
   test("the architecture and README mention the event stream", () => {
     const architecture = read("docs/architecture.md");
     expect(architecture).toContain(".factory/events/");
@@ -814,6 +946,7 @@ describe("documentation", () => {
     expect(snapshot).not.toContain("packages/");
   });
 
+  // scenario: event stream and plugin anchors are preserved
   test("the plugin output path and id are unchanged", () => {
     const plan = read("docs/plan.md");
     expect(plan).toContain("`.opencode/plugins/factory.js`");
@@ -1539,6 +1672,7 @@ describe("docs site", () => {
   });
 
   // scenario: relative links still resolve
+  // scenario: the moved page links resolve
   test("reference pages: relative links still resolve", () => {
     const expectedTargets: Readonly<Record<string, readonly string[]>> = {
       "docs/architecture.md": ["../CHANGELOG.md", "cli.md", "decisions/"],
@@ -1628,6 +1762,28 @@ describe("docs site", () => {
       "expect(section).not.toMatch(/`src\\//)",
       "expect(nested()).toBe(`value`)",
     ]);
+  });
+
+  // scenario: docs tests cover the moved page and site nav
+  test("docs tests cover the moved page and site nav", () => {
+    const changeId = "move-architecture-page";
+    const base = changeBase(changeId);
+    const beforeSource = git("show", `${base}:test/docs.test.ts`);
+    const afterSource = read("test", "docs.test.ts");
+
+    for (const expression of expectExpressions(beforeSource)) {
+      if (afterSource.includes(expression)) continue;
+      // The redirect assertion now requires the Markdown link target.
+      expect(expression).toBe('expect(redirect).toContain("docs/architecture.md")');
+      expect(afterSource).toContain('expect(redirect).toContain("](docs/architecture.md)")');
+    }
+    for (const line of beforeSource.split("\n")) {
+      if (line.startsWith('  test("')) expect(afterSource, line).toContain(line);
+    }
+    expect(afterSource).toContain('expect(plan).toContain("`bun scripts/build-plugin.ts`")');
+    expect(afterSource).toContain('read("docs/architecture.md")');
+    expect(afterSource).toContain('expect(redirect).toContain("](docs/architecture.md)")');
+    expect(afterSource.match(/"architecture\.md",/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
   });
 
   // scenario: only docs, site config and tests change
