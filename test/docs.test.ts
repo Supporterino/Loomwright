@@ -424,6 +424,14 @@ describe("documentation", () => {
     expect(architecture).toContain(
       "A pause (gate budget exhausted, a blocked task, design not converging, an interrupt) keeps everything on disk.",
     );
+    expect(architecture).toContain(
+      "The CLI applies the queued `reword` at the next phase boundary, between phase steps.",
+    );
+    expect(architecture).toContain("This interrupts no task, gate or agent turn.");
+    expect(architecture).toContain(
+      "The step builds in a temporary worktree of the provider's `change/<id>` head.",
+    );
+    expect(architecture).toContain("It runs `after` there.");
 
     // Procedures are imperative command steps with one action per line.
     const commands =

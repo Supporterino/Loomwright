@@ -137,7 +137,7 @@ After a successful reword turn, the factory validates the change. It sends any r
 
 `workflow.rewords` (default off) and a run's `RunState.rewords` make the mode opt-in. `run --rewords` / `resume --rewords` force it on for that run.
 
-With the mode on, the CLI queues a `reword` issued while the run's own driver is alive in `.factory/commands/<id>/` and applies it at the next phase boundary, between phase steps, so no task, gate or agent turn is interrupted. `reapprove` is unchanged and still needs an idle driver.
+With the mode on, the CLI queues a `reword` in `.factory/commands/<id>/` while the run's own driver is alive. The CLI applies the queued `reword` at the next phase boundary, between phase steps. This interrupts no task, gate or agent turn. `reapprove` is unchanged and still needs an idle driver.
 
 The reviewer prompt tells the reviewer to use the spec path for a wording fix. If a review-fix task still blocks with a reason naming `openspec`, the CLI moves its stored finding to `specFindings` and drops the task instead of failing the change.
 
@@ -160,7 +160,7 @@ stateDiagram-v2
   merged --> [*]
 ```
 
-**Cross-repo artifacts and attempt start (ADR-0057).** `crossRepoArtifacts` and `contracts[].pin` are orchestrator steps in `packages/core/src/crossrepo/`, never agent work. They run inside the provider task's merge. The step builds in a temporary worktree of the provider's `change/<id>` head, copies the output into each consumer's `change/<id>` and runs `after` there, all before the task reaches `merged`. The factory records the result per step in `RunState.artifacts` with the provider head it was built from, and skips the step until that head moves.
+**Cross-repo artifacts and attempt start (ADR-0057).** `crossRepoArtifacts` and `contracts[].pin` are orchestrator steps in `packages/core/src/crossrepo/`, never agent work. They run inside the provider task's merge. The step builds in a temporary worktree of the provider's `change/<id>` head. It copies the output into each consumer's `change/<id>`. It runs `after` there. The step finishes all of this before the task reaches `merged`. The factory records the result per step in `RunState.artifacts` with the provider head it was built from, and skips the step until that head moves.
 
 A re-sync that commits clears `gatesPassed` on the consumer's unmerged tasks and drops its last full-suite summary. A step that fails pauses the run (exit 6) and spends no task budget. `resume` retries it before a dependent task starts. Before the full suite, `full-suite` re-runs every step against the current provider heads (the drift check). A consumer whose files moved gets a re-sync commit, an `artifact.drift` event and a warning.
 
