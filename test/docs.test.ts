@@ -334,6 +334,7 @@ describe("documentation", () => {
   });
 
   // scenario: CLI facts and anchors are preserved
+  // scenario: the CLI reference names the new package
   test("the CLI reference names the new package", () => {
     const cli = read("docs/cli.md");
     expect(cli.split("\n\n")[1]).toContain("`loomwright [-C <dir>] <command> [options]`");
@@ -1412,6 +1413,7 @@ describe("docs site", () => {
     expect(theme).toContain('"navigation.top"');
   });
 
+  // scenario: navigation sections list the docs pages
   test("navigation sections list the docs pages", () => {
     const toml = read("zensical.toml");
     const nav = navText(toml);
@@ -1471,6 +1473,7 @@ describe("docs site", () => {
     }
   });
 
+  // scenario: landing page links the documentation sections and repository
   test("landing page links the documentation sections and repository", () => {
     const index = read("docs/index.md");
     for (const path of [
