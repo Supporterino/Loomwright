@@ -2,7 +2,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setJsonc } from "@loomwright/core/config/jsonc";
 import { findWorkspaceRoot, loadConfig, parseConfigText } from "@loomwright/core/config/load";
-import { renderInitialConfig } from "@loomwright/core/config/render";
+import { completeConfigText, renderInitialConfig } from "@loomwright/core/config/render";
 import { CONFIG_FILE } from "@loomwright/core/config/schema";
 import { detectWorkspace } from "@loomwright/core/detect/workspace";
 import { PreconditionError } from "@loomwright/core/errors";
@@ -118,7 +118,7 @@ export const initCommand: Command = {
 
     const configPath = join(root, CONFIG_FILE);
     const newConfig = !existsSync(configPath);
-    const existingConfig = newConfig ? undefined : loadConfig(root).config;
+    const loaded = newConfig ? undefined : loadConfig(root);
     const detection = newConfig ? await detectWorkspace(root) : undefined;
     // A team that already uses OpenSpec keeps its config.yaml: the first config lists it as
     // unmanaged, since that hint cannot be followed before a config exists (audit G2).
@@ -128,14 +128,22 @@ export const initCommand: Command = {
       existsSync(join(root, OPENSPEC_CONFIG)) &&
       readLock(root) === undefined;
     const rendered = detection !== undefined ? renderInitialConfig(detection) : undefined;
-    const configText =
+    const freshText =
       rendered !== undefined && keepOpenspec
         ? setJsonc(rendered, ["unmanaged"], [OPENSPEC_CONFIG])
         : rendered;
+    // An existing config is completed in place only when the completion changes its text;
+    // a second run on a complete config writes and commits nothing.
+    const completion = loaded === undefined ? undefined : completeConfigText(loaded.text);
+    const configText =
+      freshText ??
+      (loaded !== undefined && completion !== undefined && completion !== loaded.text
+        ? completion
+        : undefined);
     const config =
       configText !== undefined
         ? parseConfigText(configText, CONFIG_FILE)
-        : (existingConfig ?? loadConfig(root).config);
+        : (loaded?.config ?? loadConfig(root).config);
 
     const tools = await Promise.all(
       REQUIRED_TOOLS.map((name) =>
@@ -196,7 +204,7 @@ export const initCommand: Command = {
         );
       } else {
         io.out(`loomwright ${FACTORY_VERSION} plan for ${root}`);
-        if (newConfig) io.out(`would write ${CONFIG_FILE}`);
+        if (configText !== undefined) io.out(`would write ${CONFIG_FILE}`);
         for (const change of planned)
           io.out(`${REPORTED[change.action] ?? change.action}: ${change.path}`);
         adoptionHint(io, newConfig, unadopted);

@@ -61,6 +61,38 @@ async function enableMcpRoles(fx: Fixture): Promise<void> {
   await commitAll(fx.root, "chore: mcp roles");
 }
 
+const PARTIAL_CONFIG = `// custom header
+{
+  "schemaVersion": 4,
+  "layout": "single",
+  "repos": [
+    { "name": "app", "path": ".", "languages": ["typescript", "react"], "defaultBranch": "main" }
+  ],
+  // team models
+  "models": {
+    "orchestrator": "custom/orch",
+    "architect": "custom/arch",
+    "reviewer": "custom/rev",
+    "implementer": "custom/impl",
+    "tester": "custom/test",
+    "explorer": "custom/explore"
+  },
+  "instructions": {
+    "workspace": ["docs/team.md"]
+  },
+  "gates": {
+    "maxRetries": 5,
+    "overrides": {
+      "app": { "test": "bun test custom" }
+    }
+  },
+  // team note
+  "parallel": { "maxAgents": 9 },
+  "commits": { "style": "gitmoji" },
+  "unmanaged": ["custom/file.txt"]
+}
+`;
+
 describe("init: AI repo with submodules", () => {
   let fx: Fixture;
   beforeEach(async () => {
@@ -359,6 +391,103 @@ describe("init: single repo", () => {
     const forced = await cli(fx.root, "init", "--force");
     expect(forced.code).toBe(ExitCode.Ok);
     expect(forced.out).toContain("overwritten (--force): .graphifyignore");
+  });
+
+  test("writes the complete config on a fresh workspace", async () => {
+    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    const text = read(fx.root, "factory.config.jsonc");
+    const config = parseConfigText(text, "factory.config.jsonc");
+    expect(config.schemaVersion).toBe(4);
+    expect(config.crossRepoArtifacts).toEqual([]);
+    expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
+    expect(config.models.roles).toEqual({});
+    expect(config.models.repos).toEqual({});
+    expect(config.models.agents).toEqual({});
+    expect(config.models.fallback).toEqual([]);
+    expect(config.instructions.repos).toEqual({});
+    expect(config.commits.sign).toBe("inherit");
+    for (const comment of [
+      "// Build outputs one repo produces that other repos consume.",
+      "// `openspec validate` warnings that must not block a run.",
+      "// Parallelism caps: concurrent agents, gate processes and per-repo isolation.",
+      '// Context and gate output limits; "report" records token usage.',
+      "// Opt-in add-ons such as Ponytail; disable or adjust roles as needed.",
+      "// Per-change log retention and secret redaction.",
+    ]) {
+      expect(text).toContain(comment);
+    }
+  });
+
+  test("re-running init completes an existing partial config", async () => {
+    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    writeFileSync(join(fx.root, "factory.config.jsonc"), PARTIAL_CONFIG);
+    await commitAll(fx.root, "chore: partial config");
+
+    const run = await cli(fx.root, "init", "--no-graph");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(await gitOut(fx.root, "log", "-1", "--format=%s")).toBe(
+      `chore(factory): init v${FACTORY_VERSION}`,
+    );
+    expect(await gitOut(fx.root, "show", "--name-only", "--format=", "HEAD")).toContain(
+      "factory.config.jsonc",
+    );
+    expect(await gitOut(fx.root, "status", "--porcelain")).toBe("");
+
+    const text = read(fx.root, "factory.config.jsonc");
+    const config = parseConfigText(text, "factory.config.jsonc");
+    expect(config.crossRepoArtifacts).toEqual([]);
+    expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
+    expect(config.models.orchestrator).toBe("custom/orch");
+    expect(config.models.roles).toEqual({});
+    expect(config.models.repos).toEqual({});
+    expect(config.models.agents).toEqual({});
+    expect(config.models.fallback).toEqual([]);
+    expect(config.instructions.workspace).toEqual(["docs/team.md"]);
+    expect(config.instructions.repos).toEqual({});
+    expect(config.gates.maxRetries).toBe(5);
+    expect(config.gates.overrides).toEqual({ app: { test: "bun test custom" } });
+    expect(config.parallel).toEqual({ maxAgents: 9, maxGateProcesses: 2, withinRepo: "worktrees" });
+    expect(config.commits.style).toBe("gitmoji");
+    expect(config.commits.sign).toBe("inherit");
+    expect(config.unmanaged).toEqual(["custom/file.txt"]);
+    expect(text).toContain("// custom header");
+    expect(text).toContain("// team models");
+    expect(text).toContain("// team note");
+    expect(text).toContain("// Build outputs one repo produces that other repos consume.");
+    expect(text).toContain('"fallback": []');
+    expect(text).toContain('"sign": "inherit"');
+  });
+
+  test("init on a complete config is a no-op", async () => {
+    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    const head = await gitOut(fx.root, "rev-parse", "HEAD");
+    const before = read(fx.root, "factory.config.jsonc");
+    const again = await cli(fx.root, "init", "--no-graph");
+    expect(again.code).toBe(ExitCode.Ok);
+    expect(again.out).toContain("nothing to commit");
+    expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(head);
+    expect(read(fx.root, "factory.config.jsonc")).toBe(before);
+    expect(await gitOut(fx.root, "status", "--porcelain")).toBe("");
+  });
+
+  test("init --plan reports a pending config completion and writes nothing", async () => {
+    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    writeFileSync(join(fx.root, "factory.config.jsonc"), PARTIAL_CONFIG);
+    await commitAll(fx.root, "chore: partial config");
+    const before = read(fx.root, "factory.config.jsonc");
+    const plan = await cli(fx.root, "init", "--plan");
+    expect(plan.code).toBe(ExitCode.Ok);
+    expect(plan.out).toContain("would write factory.config.jsonc");
+    expect(read(fx.root, "factory.config.jsonc")).toBe(before);
+  });
+
+  test("init --plan stays quiet for a complete config", async () => {
+    expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
+    const before = read(fx.root, "factory.config.jsonc");
+    const plan = await cli(fx.root, "init", "--plan");
+    expect(plan.code).toBe(ExitCode.Ok);
+    expect(plan.out).not.toContain("would write factory.config.jsonc");
+    expect(read(fx.root, "factory.config.jsonc")).toBe(before);
   });
 
   test("keeps a team's existing openspec/config.yaml and marks it unmanaged (audit G2)", async () => {
