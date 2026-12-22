@@ -1117,6 +1117,22 @@ describe("documentation", () => {
       "AGENTS.md",
     ])
       expect(design, term).toContain(term);
+    const lines = read(changeDir, "tasks.md").split("\n");
+    const start = lines.findIndex((line) => /^- \[.\] 1\.2 /.test(line));
+    expect(start).toBeGreaterThanOrEqual(0);
+    const next = lines.findIndex((line, index) => index > start && /^- \[.\] /.test(line));
+    const task12 = lines.slice(start, next === -1 ? undefined : next).join("\n");
+    for (const term of [
+      "handoff",
+      "risks",
+      "after landing",
+      "bun run build",
+      "loomwright update",
+      "base branch",
+      ".opencode/agents/*.md",
+      "AGENTS.md",
+    ])
+      expect(task12, term).toContain(term);
   });
 
   // scenario: runtime adapter terms and anchors are preserved
