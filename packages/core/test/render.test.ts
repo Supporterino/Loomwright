@@ -75,14 +75,11 @@ describe("profiles", () => {
 
 describe("agent templates", () => {
   const dir = join(import.meta.dir, "../../../templates/agents");
-  test.each(readdirSync(dir).filter((f) => f.endsWith(".md")))(
-    "%s role prompt is ≤150 lines",
-    (file) => {
-      expect(readFileSync(join(dir, file), "utf8").split("\n").length).toBeLessThanOrEqual(150);
-    },
-  );
   test("every agent template is at most 150 lines", () => {
-    const files = readdirSync(dir).filter((f) => f.endsWith(".md"));
+    // scenario: every agent template is at most 150 lines
+    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) =>
+      f.endsWith(".md"),
+    );
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
       expect(readFileSync(join(dir, file), "utf8").split("\n").length).toBeLessThanOrEqual(150);
