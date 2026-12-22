@@ -12,11 +12,6 @@ function git(...args: string[]): string {
   return execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
 }
 
-/** Runs git in the repository root and returns stdout untrimmed (porcelain status keeps columns). */
-function gitRaw(...args: string[]): string {
-  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8" });
-}
-
 const CHANGE_ID = "fix-correctness-and-guard-gaps";
 
 /**
@@ -1087,18 +1082,11 @@ describe("documentation", () => {
     const changeId = "require-docs-updates-in-agents";
     const base = changeBase(changeId);
     const tip = changeTip(changeId);
+    // Only the committed change range counts: post-landing `bun run build` + `loomwright update`
+    // regenerate AGENTS.md and .opencode/agents/*.md in the working tree.
     const committed = git("diff", "--name-only", base, tip).split("\n").filter(Boolean);
-    const worktree = gitRaw("status", "--porcelain", "-uall")
-      .split("\n")
-      .filter(Boolean)
-      .flatMap((line) => {
-        const path = line.slice(3);
-        return path.includes(" -> ") ? path.split(" -> ") : [path];
-      });
-    const unstaged = git("diff", "--name-only", "HEAD").split("\n").filter(Boolean);
-    const touched = [...new Set([...committed, ...worktree, ...unstaged])];
-    expect(touched.length).toBeGreaterThan(0);
-    const changed = touched.filter((file) => !file.startsWith(`openspec/changes/${changeId}/`));
+    expect(committed.length).toBeGreaterThan(0);
+    const changed = committed.filter((file) => !file.startsWith(`openspec/changes/${changeId}/`));
     expect(changed).not.toContain("AGENTS.md");
     expect(changed.filter((file) => file.startsWith(".opencode/"))).toEqual([]);
     expect(
