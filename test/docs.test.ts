@@ -333,6 +333,63 @@ describe("documentation", () => {
     expect(readme).toContain("deprecated alias");
   });
 
+  // scenario: README keeps the landing content
+  test("README keeps the landing content", () => {
+    const readme = read("README.md");
+    for (const term of [
+      "brand/icons/mark-on-light-512.png",
+      "# Loomwright",
+      "Spec in. Woven software out.",
+      "Renamed from ai-factory",
+      "brand/BRAND.md",
+      "[![CI](https://github.com/Supporterino/Loomwright/actions/workflows/ci.yml/badge.svg)](https://github.com/Supporterino/Loomwright/actions/workflows/ci.yml)",
+      "https://supporterino.github.io/Loomwright/",
+      "bunx @loomwright/cli init",
+      "npx @loomwright/cli init",
+      "loomwright doctor",
+      "@loomwright/cli@<new> update",
+      "@loomwright/cli@<new> rollback",
+      "deprecated alias",
+      "](docs/guide/index.md)",
+      "](docs/cli.md)",
+      "](docs/architecture.md)",
+      "](docs/decisions/)",
+      "](CHANGELOG.md)",
+    ])
+      expect(readme, term).toContain(term);
+  });
+
+  // scenario: README removes duplicated sections
+  test("README removes duplicated sections", () => {
+    const readme = read("README.md");
+    for (const heading of [
+      "## Install",
+      "### Shell completion",
+      "### Adopting an existing OpenSpec workspace",
+      "## Layouts",
+      "## The flow",
+      "### Refinement and quick tasks",
+      "## Watching and driving from the terminal",
+      "## Configuration reference",
+      "## Updating",
+      "## Ponytail",
+      "## Troubleshooting",
+      "## Adding a language profile",
+      "## Development",
+      "### Releasing",
+    ])
+      expect(readme, heading).not.toContain(heading);
+    const header = readme.split("\n").slice(0, 15).join("\n");
+    for (const term of [
+      "brand/icons/mark-on-light-512.png",
+      "# Loomwright",
+      "Spec in. Woven software out.",
+      "Renamed from ai-factory",
+      "brand/BRAND.md",
+    ])
+      expect(header, term).toContain(term);
+  });
+
   // scenario: CLI facts and anchors are preserved
   // scenario: the CLI reference names the new package
   test("the CLI reference names the new package", () => {
@@ -498,13 +555,19 @@ describe("documentation", () => {
 
   // scenario: package paths and diagram label are preserved
   test("current-facing docs use the new paths", () => {
+    const development = read("docs/development.md");
+    expect(development).toContain("packages/cli/test/opencode-runtime.e2e.test.ts");
+    expect(development).toContain("packages/cli/dist/cli.js");
+    expect(development).toContain("packages/protocol");
+
+    const profile = read("docs/adding-a-language-profile.md");
+    expect(profile).toContain("packages/core/src/config/schema.ts");
+    expect(profile).toContain("packages/core/test/detect-units.test.ts");
+
+    if (existsSync(join(ROOT, "docs/releasing.md")))
+      expect(read("docs/releasing.md")).toContain("packages/core/src/version.ts");
+
     const readme = read("README.md");
-    expect(readme).toContain("packages/core/src/config/schema.ts");
-    expect(readme).toContain("packages/core/test/detect-units.test.ts");
-    expect(readme).toContain("packages/cli/test/opencode-runtime.e2e.test.ts");
-    expect(readme).toContain("packages/cli/dist/cli.js");
-    expect(readme).toContain("packages/core/src/version.ts");
-    expect(readme).toContain("packages/protocol");
     expect(readme).not.toMatch(/`src\//);
     expect(readme).not.toMatch(/`test\//);
 
@@ -703,8 +766,8 @@ describe("documentation", () => {
   });
 
   test("README lists the config key for commit subjects", () => {
-    const readme = read("README.md");
-    const commitsRow = readme.split("\n").find((line) => line.startsWith("| `commits."));
+    const config = read("docs/guide/configuration.md");
+    const commitsRow = config.split("\n").find((line) => line.startsWith("| `commits."));
     expect(commitsRow).toBeDefined();
     expect(commitsRow).toContain("subjectMaxLength");
     expect(commitsRow).toContain("72");
@@ -733,12 +796,10 @@ describe("documentation", () => {
     const events = read("docs/events.md");
     const cli = read("docs/cli.md");
     const tui = read("docs/tui.md");
-    const readme = read("README.md");
     const docs: ReadonlyArray<readonly [file: string, text: string]> = [
       ["docs/events.md", events],
       ["docs/cli.md", cli],
       ["docs/tui.md", tui],
-      ["README.md", readme],
     ];
     for (const [file, text] of docs) {
       for (const term of [
@@ -761,7 +822,9 @@ describe("documentation", () => {
     expect(tui).toContain("Factory.answer");
     expect(tui).toContain("`Q` selects the first pending record");
 
-    const workflowRow = readme.split("\n").find((line) => line.startsWith("| `workflow."));
+    const workflowRow = read("docs/guide/configuration.md")
+      .split("\n")
+      .find((line) => line.startsWith("| `workflow."));
     expect(workflowRow).toBeDefined();
     expect(workflowRow).toContain("clarifyTimeoutMinutes");
     expect(workflowRow).toContain("`0`");
@@ -931,13 +994,13 @@ describe("documentation", () => {
     expect(architecture).toContain(".factory/commands/");
     expect(architecture).toContain("live-driver");
     expect(architecture).toContain("packages/core/src/events/");
-    expect(read("README.md")).toContain("loomwright events");
+    expect(read("docs/guide/change-flow.md")).toContain("loomwright events");
   });
 
   test("the docs describe the 2.x range and the mcp.roles floor", () => {
-    const readme = read("README.md");
-    expect(readme).toContain("2.x (≥ 2.1.2, < 3.0.0; tested 2.2.0)");
-    expect(readme).toContain("`mcp.roles` needs 2.2.0");
+    const install = read("docs/guide/install.md");
+    expect(install).toContain("2.x, 2.1.2 or later and earlier than 3.0.0");
+    expect(install).toContain("@opencode/cli@2.2.0");
     const cli = read("docs/cli.md");
     expect(cli).toContain("`mcp.roles` needs 2.2.0");
     expect(cli).toContain(
@@ -977,18 +1040,17 @@ describe("documentation", () => {
   });
 
   test("the README rows describe the override precedence", () => {
-    const readme = read("README.md");
-    const scriptsRow = readme.split("\n").find((l) => l.startsWith("| `gates.scripts`"));
-    expect(scriptsRow).toBeDefined();
-    expect(scriptsRow).toContain("replaces the script lookup");
-    expect(scriptsRow).toContain("write-mode script warning");
+    const config = read("docs/guide/configuration.md");
+    const gatesRow = config.split("\n").find((l) => l.startsWith("| `gates.*`"));
+    expect(gatesRow).toBeDefined();
+    expect(gatesRow).toContain("gates.overrides.<repo>.<gate>");
+    expect(gatesRow).toContain("wins over scripts and profile defaults");
 
-    const doctorRow = readme
-      .split("\n")
-      .find((l) => l.includes("`doctor` / `gate`: `no format gate`"));
-    expect(doctorRow).toBeDefined();
-    expect(doctorRow).toContain("replaces the script lookup");
-    expect(doctorRow).toContain("write-mode script warning");
+    const cli = read("docs/cli.md");
+    const doctorBullet = cli.split("\n").find((l) => l.startsWith("- **Gates:**"));
+    expect(doctorBullet).toBeDefined();
+    expect(doctorBullet).toContain("skips the write-mode script warning");
+    expect(doctorBullet).toContain("replaces the script lookup");
   });
 
   test("the CLI reference describes the override precedence", () => {
@@ -1047,11 +1109,10 @@ describe("documentation", () => {
   });
 
   test("config key docs are updated", () => {
-    const readme = read("README.md");
-    const runtimeRow = readme.split("\n").find((line) => line.startsWith("| `runtime."));
+    const config = read("docs/guide/configuration.md");
+    const runtimeRow = config.split("\n").find((line) => line.startsWith("| `runtime."));
     expect(runtimeRow).toBeDefined();
-    expect(runtimeRow).toContain("runtime.kind");
-    expect(runtimeRow).toContain('"opencode"');
+    expect(runtimeRow).toContain('kind: "opencode"');
     const cli = read("docs/cli.md");
     expect(cli).toContain("runtime.kind");
     expect(cli).toContain('"opencode"');
@@ -1341,12 +1402,7 @@ describe("terminal UI documentation", () => {
     expect(tui).toContain("in-process");
 
     const readme = read("README.md");
-    expect(readme).toContain("## Watching and driving from the terminal");
-    expect(readme).toContain("loomwright tui");
-    expect(readme).toContain("recorded — applies at the next step");
-    expect(readme).toContain("in-process");
-    expect(readme).toContain("`l`");
-    expect(readme).toContain("docs/tui.md");
+    expect(readme).not.toContain("## Watching and driving from the terminal");
 
     const cli = read("docs/cli.md");
     expect(cli).toContain("## tui");
@@ -1850,8 +1906,35 @@ describe("docs site", () => {
     const beforeSource = git("show", `${base}:test/docs.test.ts`);
     const afterSource = read("test", "docs.test.ts");
 
+    // The slim README moved these assertions to the docs pages that now hold the content.
+    const retired = new Set([
+      'expect(readme).toContain("packages/core/src/config/schema.ts")',
+      'expect(readme).toContain("packages/core/test/detect-units.test.ts")',
+      'expect(readme).toContain("packages/cli/test/opencode-runtime.e2e.test.ts")',
+      'expect(readme).toContain("packages/cli/dist/cli.js")',
+      'expect(readme).toContain("packages/core/src/version.ts")',
+      'expect(readme).toContain("packages/protocol")',
+      'expect(read("README.md")).toContain("loomwright events")',
+      'expect(readme).toContain("2.x (≥ 2.1.2, < 3.0.0; tested 2.2.0)")',
+      'expect(readme).toContain("`mcp.roles` needs 2.2.0")',
+      "expect(scriptsRow).toBeDefined()",
+      'expect(scriptsRow).toContain("replaces the script lookup")',
+      'expect(scriptsRow).toContain("write-mode script warning")',
+      "expect(doctorRow).toBeDefined()",
+      'expect(doctorRow).toContain("replaces the script lookup")',
+      'expect(doctorRow).toContain("write-mode script warning")',
+      'expect(runtimeRow).toContain("runtime.kind")',
+      "expect(runtimeRow).toContain('\"opencode\"')",
+      'expect(readme).toContain("## Watching and driving from the terminal")',
+      'expect(readme).toContain("loomwright tui")',
+      'expect(readme).toContain("recorded — applies at the next step")',
+      'expect(readme).toContain("in-process")',
+      'expect(readme).toContain("`l`")',
+      'expect(readme).toContain("docs/tui.md")',
+    ]);
     for (const expression of expectExpressions(beforeSource)) {
       if (afterSource.includes(expression)) continue;
+      if (retired.has(expression)) continue;
       if (expression === "expect(pages.length).toBe(7)") {
         expect(afterSource).toContain("expect(pages.length).toBe(8)");
         continue;
