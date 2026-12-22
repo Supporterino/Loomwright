@@ -119,18 +119,18 @@ Opt-in access to opencode Code Mode (the `execute` tool) for factory agents.
 
 ### Requirement: Docs document the code mode key and default
 
-`README.md`, `packages/cli/README.md` and `docs/guide/configuration.md` SHALL document `codeMode.enabled` with default `false`. The docs tables SHALL show the key and default. ADR `docs/decisions/0064-code-mode.md` SHALL record the opt-in Code Mode decision, be indexed in `docs/decisions/README.md`, start `# 0064 — `, include Context, Decision and Consequences and MUST NOT contain `Loomwright`. A changeset under `.changeset/` SHALL declare a minor release for `@loomwright/cli`.
+`README.md` SHALL mention `codeMode.enabled` and its default `false`; `docs/guide/configuration.md` SHALL carry the `codeMode.enabled` row with default `false`. `packages/cli/README.md` is an uncommitted build copy of `README.md`. ADR `0064-code-mode.md` SHALL record the opt-in Code Mode decision, be indexed in `docs/decisions/README.md`, start `# 0064 — `, include Context, Decision and Consequences and MUST NOT contain `Loomwright`. A `.changeset/` entry SHALL mark `@loomwright/cli` minor.
 
 #### Scenario: configuration guide lists the key and default
 
 - **WHEN** `docs/guide/configuration.md` is read
 - **THEN** the `codeMode.enabled` row contains `codeMode.enabled` and the default `false`
 
-#### Scenario: READMEs mention the key and default
+#### Scenario: README mentions the key and default
 
-- **WHEN** `README.md` and `packages/cli/README.md` are read
-- **THEN** `README.md` mentions `codeMode.enabled` and `false`
-- **AND** the `packages/cli/README.md` configuration table row contains `codeMode.enabled` and `false`
+- **WHEN** `README.md` is read
+- **THEN** it mentions `codeMode.enabled` and the default `false`
+- **AND** `scripts/prepare-package.ts` copies `README.md` to `packages/cli/README.md` as an uncommitted build artifact
 
 #### Scenario: ADR 0064 is valid and indexed
 
@@ -146,10 +146,10 @@ Opt-in access to opencode Code Mode (the `execute` tool) for factory agents.
 
 ### Requirement: Docs tests cover the new key, ADR and changeset
 
-`test/docs.test.ts` SHALL include `codeMode.enabled` in the configuration key list, assert the `packages/cli/README.md` row, the ADR 0064 sections and index row, and the minor changeset. Existing docs assertions MUST stay in place without weakening.
+`test/docs.test.ts` SHALL include `codeMode.enabled` in the configuration key list, assert the `README.md` mention of `codeMode.enabled` and `false`, the ADR 0064 sections and index row, and the minor changeset. It MUST NOT assert a `packages/cli/README.md` table row. Existing docs assertions MUST stay in place without weakening.
 
 #### Scenario: docs test checks the code mode material
 
 - **WHEN** `test/docs.test.ts` is read
 - **THEN** the configuration key list contains `codeMode.enabled` and the default `false`
-- **AND** it asserts the ADR 0064 index row and the minor changeset
+- **AND** it asserts the `README.md` mention, the ADR 0064 index row and the minor changeset

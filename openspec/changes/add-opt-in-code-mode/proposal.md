@@ -7,7 +7,7 @@ opencode implements Code Mode through the `execute` tool (`@opencode/codemode`),
 - Add top-level `codeMode: { enabled: boolean }` (strict object, default `false`) to the config schema, the generated editor schema and the initial config renderer; no `schemaVersion` bump or migration.
 - Extend the permission rule builders so enabled Code Mode appends an `execute` allow for built-in roles other than the orchestrator and for custom agents only with `web: true` and a non-orchestrator phase; disabled output stays exactly as today.
 - Pass `config.codeMode.enabled` through `roleAccess` and `customAgentAccess` so rendered `.opencode/agents/*.md` frontmatter and pipeline `SessionSpec.permissions` allow `execute` together.
-- Document the key and default in `README.md`, `packages/cli/README.md` and `docs/guide/configuration.md`, add ADR `0064-code-mode.md` with its index row, and add a minor changeset.
+- Document the key and default in `README.md` (a bullet mention) and `docs/guide/configuration.md` (the configuration table row); `packages/cli/README.md` is a build copy of `README.md` made by `scripts/prepare-package.ts` and is not edited directly. Add ADR `0064-code-mode.md` with its index row, and add a minor changeset.
 - Add tests for config defaults, validation and schema output, permission rules, rendered agents and session permissions, and the docs key list.
 
 ## Capabilities
