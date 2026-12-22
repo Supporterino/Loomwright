@@ -1,0 +1,15 @@
+{
+  "changeId": "rewrite-reference-pages-ste100",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "e6787370887037fe1fd3b9f932457e0fef8ad5b5",
+  "hash": "5b8a69a1f37a1ede08c1c2e45e667501190b5d484e8af21d86c55f54f2cec213",
+  "approvedAt": "2026-12-21T19:16:19.761Z",
+  "history": [
+    {
+      "hash": "f0396854769d3c1a1f589dc50de19097e81a43b5518458bee769f4b90a736524",
+      "specCommit": "52ebfa0e2e7f31d32ebb5a98705f50d92cad4dd3",
+      "at": "2026-12-21T18:50:37.814Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
