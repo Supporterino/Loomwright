@@ -1,0 +1,21 @@
+{
+  "changeId": "require-docs-updates-in-agents",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "3c2efd959434945ec7c5203f5a2f3281fb94b15f",
+  "hash": "0a0eb9453c6498f241c5d429f43c74232c738f551e75509874c5c816603f97cc",
+  "approvedAt": "2026-12-22T10:24:12.055Z",
+  "history": [
+    {
+      "hash": "d0c6e0980d00b49a6587e2be1711632a5977ef05bbae8d9140cf3d7967d16731",
+      "specCommit": "fc1217246e026c7711548f543d214e84e9c410d2",
+      "at": "2026-12-22T09:55:41.082Z",
+      "reason": "manual re-approval"
+    },
+    {
+      "hash": "03cfe3349b80fff3ac7f29a92d0947e7a324fd0f0813f52ce324a1a0ad6c867e",
+      "specCommit": "f0a8f3945faf3875783e0692206dc5d2f37f473b",
+      "at": "2026-12-22T10:10:49.508Z",
+      "reason": "manual re-approval"
+    }
+  ]
+}
