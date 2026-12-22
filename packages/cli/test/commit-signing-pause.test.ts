@@ -111,7 +111,7 @@ describe("commit signing pause", () => {
     await configure(fx.root, (t) =>
       t
         .replace('"overrides": {}', `"overrides": ${JSON.stringify({ app: passAll })}`)
-        .replace('"scopes": false }', '"scopes": false, "sign": false }'),
+        .replace('"scopes": false, "sign": "inherit" }', '"scopes": false, "sign": false }'),
     );
     await useSigner("gpg-hang");
     const rt = runtime();

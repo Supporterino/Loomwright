@@ -68,10 +68,12 @@ exec '${real}' "$@"
 
   async function setOption(): Promise<void> {
     const file = join(fx.root, "factory.config.jsonc");
-    const text = readFileSync(file, "utf8").replace(
-      /^\{/m,
-      '{\n  "openspec": { "nonBlockingWarnings": ["very long"] },',
+    const before = readFileSync(file, "utf8");
+    const text = before.replace(
+      '"openspec": { "nonBlockingWarnings": [] }',
+      '"openspec": { "nonBlockingWarnings": ["very long"] }',
     );
+    expect(text).not.toBe(before);
     writeFileSync(file, text);
     await fixtureGit(fx.root, "commit", "-q", "-am", "chore: non-blocking warnings");
   }

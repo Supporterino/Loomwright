@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { parseConfigText } from "@loomwright/core/config/load";
+import { loadConfig, parseConfigText } from "@loomwright/core/config/load";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { PRE_PUSH_HOOK } from "@loomwright/core/git/hooks";
 import { LOCK_FILE, readLock } from "@loomwright/core/lock/lock";
@@ -397,7 +397,7 @@ describe("init: single repo", () => {
   test("writes the complete config on a fresh workspace", async () => {
     expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
     const text = read(fx.root, "factory.config.jsonc");
-    const config = parseConfigText(text, "factory.config.jsonc");
+    const config = loadConfig(fx.root).config;
     expect(config.schemaVersion).toBe(4);
     expect(config.crossRepoArtifacts).toEqual([]);
     expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
@@ -407,10 +407,43 @@ describe("init: single repo", () => {
     expect(config.models.fallback).toEqual([]);
     expect(config.instructions.repos).toEqual({});
     expect(config.commits.sign).toBe("inherit");
+    for (const key of [
+      "$schema",
+      "schemaVersion",
+      "layout",
+      "repos",
+      "models",
+      "instructions",
+      "skills",
+      "mcp",
+      "agents",
+      "routing",
+      "gates",
+      "contracts",
+      "crossRepoArtifacts",
+      "openspec",
+      "parallel",
+      "runtime",
+      "tokens",
+      "addons",
+      "logs",
+      "artifacts",
+      "graph",
+      "security",
+      "codeMode",
+      "websearch",
+      "commits",
+      "workflow",
+      "release",
+      "unmanaged",
+    ]) {
+      expect(text).toContain(`"${key}":`);
+    }
     for (const comment of [
       "// Build outputs one repo produces that other repos consume.",
       "// `openspec validate` warnings that must not block a run.",
       "// Parallelism caps: concurrent agents, gate processes and per-repo isolation.",
+      '// Agent runtime adapter ("opencode") and per agent turn wall-clock limit in minutes.',
       '// Context and gate output limits; "report" records token usage.',
       "// Opt-in add-ons such as Ponytail; disable or adjust roles as needed.",
       "// Per-change log retention and secret redaction.",
@@ -419,6 +452,7 @@ describe("init: single repo", () => {
     }
   });
 
+  // scenario: re-running init completes an existing partial config
   test("re-running init completes an existing partial config", async () => {
     expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
     writeFileSync(join(fx.root, "factory.config.jsonc"), PARTIAL_CONFIG);
@@ -435,7 +469,8 @@ describe("init: single repo", () => {
     expect(await gitOut(fx.root, "status", "--porcelain")).toBe("");
 
     const text = read(fx.root, "factory.config.jsonc");
-    const config = parseConfigText(text, "factory.config.jsonc");
+    const config = loadConfig(fx.root).config;
+    expect(config.schemaVersion).toBe(4);
     expect(config.crossRepoArtifacts).toEqual([]);
     expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
     expect(config.models.orchestrator).toBe("custom/orch");
@@ -459,6 +494,7 @@ describe("init: single repo", () => {
     expect(text).toContain('"sign": "inherit"');
   });
 
+  // scenario: init on a complete config is a no-op
   test("init on a complete config is a no-op", async () => {
     expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
     const head = await gitOut(fx.root, "rev-parse", "HEAD");

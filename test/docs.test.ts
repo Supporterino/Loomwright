@@ -1369,6 +1369,7 @@ describe("documentation", () => {
       "missing keys, blocks and comments",
       "even when no migration runs",
       "existing values and comments",
+      "`--dry-run` report `update: factory.config.jsonc`",
       "update: factory.config.jsonc",
     ])
       expect(updateSection, term).toContain(term);

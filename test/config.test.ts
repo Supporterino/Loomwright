@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendJsonc, parseJsonc, setJsonc } from "@loomwright/core/config/jsonc";
-import { parseConfigText } from "@loomwright/core/config/load";
+import { loadConfig, parseConfigText } from "@loomwright/core/config/load";
 import { completeConfigText, renderInitialConfig } from "@loomwright/core/config/render";
 import {
   CONFIG_SCHEMA_VERSION,
@@ -389,10 +390,20 @@ describe("config completion", () => {
 }
 `;
 
+  function loadText(text: string): FactoryConfig {
+    const dir = mkdtempSync(join(tmpdir(), "loomwright-config-completion-"));
+    try {
+      writeFileSync(join(dir, "factory.config.jsonc"), text);
+      return loadConfig(dir).config;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
   // scenario: partial config gains missing blocks, nested defaults and comments
   test("partial config gains missing blocks, nested defaults and comments", () => {
     const out = completeConfigText(PARTIAL_CONFIG);
-    const config = parseConfigText(out, "factory.config.jsonc");
+    const config = loadText(out);
     expect(config.schemaVersion).toBe(4);
     expect(config.crossRepoArtifacts).toEqual([]);
     expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
@@ -405,12 +416,39 @@ describe("config completion", () => {
 
     const lines = out.split("\n");
     for (const [key, comment] of [
+      [
+        "skills",
+        "// Skills the agents should load first, from .opencode/skills or a custom source.",
+      ],
+      ["mcp", '// MCP tool action patterns per role (e.g. "reviewer": ["mantine_*"]).'],
       ["crossRepoArtifacts", "// Build outputs one repo produces that other repos consume."],
       ["openspec", "// `openspec validate` warnings that must not block a run."],
+      [
+        "runtime",
+        '// Agent runtime adapter ("opencode") and per agent turn wall-clock limit in minutes.',
+      ],
+      ["tokens", '// Context and gate output limits; "report" records token usage.'],
+      ["addons", "// Opt-in add-ons such as Ponytail; disable or adjust roles as needed."],
+      ["logs", "// Per-change log retention and secret redaction."],
+      [
+        "artifacts",
+        '// Per-change records. "local" keeps them in .factory/; "git" commits them under',
+      ],
+      [
+        "security",
+        '// Agent shells and gates run in an OS sandbox where available ("auto"; macOS sandbox-exec).',
+      ],
+      ["codeMode", "// Opt-in opencode Code Mode (the `execute` tool) for eligible agents."],
+      [
+        "websearch",
+        '// Web search provider for agents ("random" reuses an available provider) or false to disable it.',
+      ],
+      ["release", "// Detect release-please, goreleaser, changesets and forge CI (read-only)."],
     ] as const) {
       const index = lines.findIndex((line) => line.trimStart().startsWith(`"${key}":`));
       expect(index).toBeGreaterThan(0);
-      expect(lines[index - 1]?.trim()).toBe(comment);
+      expect(lines[index - 1]?.trimStart().startsWith("//")).toBe(true);
+      expect(out).toContain(comment);
     }
   });
 
@@ -444,6 +482,8 @@ describe("config completion", () => {
     expect(config.contracts).toHaveLength(1);
     expect(config.contracts[0]?.path).toBe("api/openapi.yaml");
     expect(config.agents[0]).toMatchObject({ id: "review-helper", prompt: "custom prompt" });
+    expect(config.routing).toEqual([{ paths: ["src/**"], agent: "review-helper" }]);
+    expect(config.parallel.maxAgents).toBe(9);
     expect(config.workflow.reviewRounds).toBe(3);
     expect(config.workflow.quick.enabled).toBe(false);
     expect(config.unmanaged).toEqual(["custom/file.txt"]);
@@ -540,21 +580,48 @@ describe("config completion", () => {
   // scenario: inserted keys match schema defaults
   test("inserted keys match schema defaults", () => {
     const out = completeConfigText(PARTIAL_CONFIG);
-    const config = parseConfigText(out, "factory.config.jsonc");
+    const config = loadText(out);
     const defaults = FactoryConfig.parse({
       schemaVersion: 4,
       layout: "single",
       repos: [{ name: "app", path: ".", languages: ["typescript"] }],
       models: MODELS,
     });
-    expect(config.crossRepoArtifacts).toEqual(defaults.crossRepoArtifacts);
-    expect(config.openspec).toEqual(defaults.openspec);
+    for (const key of [
+      "skills",
+      "mcp",
+      "crossRepoArtifacts",
+      "openspec",
+      "runtime",
+      "tokens",
+      "addons",
+      "logs",
+      "artifacts",
+      "graph",
+      "security",
+      "codeMode",
+      "websearch",
+      "release",
+    ] as const) {
+      expect(config[key]).toEqual(defaults[key]);
+    }
     expect(config.models.roles).toEqual(defaults.models.roles);
     expect(config.models.repos).toEqual(defaults.models.repos);
     expect(config.models.agents).toEqual(defaults.models.agents);
     expect(config.models.fallback).toEqual(defaults.models.fallback);
     expect(config.instructions.repos).toEqual(defaults.instructions.repos);
+    expect(config.gates.scripts).toEqual(defaults.gates.scripts);
+    expect(config.gates.extra).toEqual(defaults.gates.extra);
+    expect(config.parallel.maxGateProcesses).toEqual(defaults.parallel.maxGateProcesses);
+    expect(config.parallel.withinRepo).toEqual(defaults.parallel.withinRepo);
+    expect(config.commits.subjectMaxLength).toEqual(defaults.commits.subjectMaxLength);
+    expect(config.commits.scopes).toEqual(defaults.commits.scopes);
     expect(config.commits.sign).toEqual(defaults.commits.sign);
+    expect(config.workflow.refine).toEqual(defaults.workflow.refine);
+    expect(config.workflow.clarifyRounds).toEqual(defaults.workflow.clarifyRounds);
+    expect(config.workflow.rewords).toEqual(defaults.workflow.rewords);
+    expect(config.workflow.clarifyTimeoutMinutes).toEqual(defaults.workflow.clarifyTimeoutMinutes);
+    expect(config.workflow.quick.branchPrefix).toEqual(defaults.workflow.quick.branchPrefix);
     expect(out).toContain('"$schema": "./.opencode/schemas/factory.config.schema.json"');
     expect(config.$schema).toBe("./.opencode/schemas/factory.config.schema.json");
   });
