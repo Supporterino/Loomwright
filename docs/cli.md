@@ -47,7 +47,11 @@ Installs or refreshes the factory. `--plan` prints what the command would create
    - If a tool is missing or unsupported, print its install command. The command exits with 4.
    - If an existing `factory.config.jsonc` enables a feature that needs a newer version, raise opencode's floor: `mcp.roles` needs 2.2.0, and the error names it.
 2. Detect the workspace, existing `opencode.json` instructions and generated contracts.
-3. If there is no `factory.config.jsonc`, write it with `runtime.kind` set to the default `"opencode"`.
+3. Write `factory.config.jsonc`. If there is none, write it with `runtime.kind` set to the
+   default `"opencode"`. If one exists, complete it on every run: add missing keys, blocks and
+   comments, and keep existing values and comments. `--plan` reports
+   `would write factory.config.jsonc` when the config is new or completion changes its text,
+   and writes nothing.
 4. On the first install, archive replaced custom agents, commands and skills under `.factory/legacy/<timestamp>/`. OpenSpec's `opsx-*`/`openspec-*` files stay.
 5. Render the managed files:
    - agents, standards and schemas;
@@ -107,7 +111,10 @@ loomwright update [--dry-run] [--tools] [--restore] [--force] [--allow-downgrade
 ```
 
 Upgrades an installed workspace to the factory version you run. It makes one local commit, `chore(factory): update to vX.Y.Z`. It prints the plan first; `--dry-run` stops there.
-- It migrates `factory.config.jsonc` through each pending `schemaVersion` step and keeps comments.
+- It migrates `factory.config.jsonc` through each pending `schemaVersion` step, then completes
+  it. Completion adds missing keys, blocks and comments even when no migration runs and keeps
+  existing values and comments. The plan and `--dry-run` report `update: factory.config.jsonc`
+  when the config changes.
 - It re-renders managed files:
   - It replaces files you did not edit.
   - It merges files you edited three-way with the previous template as the base.
@@ -118,7 +125,7 @@ Upgrades an installed workspace to the factory version you run. It makes one loc
 - `--tools` regenerates OpenSpec's opencode commands and skills, merges them like other managed files, and rebuilds the graph when its format changed or a Graphify release other than the installed one built the graph. A plain `update` only warns.
   - The tool version ranges in the lock always follow the factory version: they are its requirements, not a choice. The opencode floor is the higher of the base floor and the enabled features' floors (`mcp.roles` → 2.2.0).
   - If the installed opencode is below that floor, the command prints a warning naming the feature; `update` continues and writes the new floor.
-- `--dry-run --json` lists the planned paths and actions, not the rendered contents.
+- `--dry-run --json` lists the planned paths and actions, not the rendered contents. It includes `factory.config.jsonc` when the config changes.
 
 It needs a clean AI repo. If a change is active, queued or paused with tasks, `update` refuses. `--force` updates anyway, and those changes keep the agent and gate definitions from their approval. `update` never commits onto a `change/<id>` branch, even with `--force`. Switch the AI repo to your base branch first (`git switch main`); `resume` switches back, and the change keeps its definitions.
 
@@ -130,7 +137,7 @@ The command backs up every file it may touch to `.factory/backups/<timestamp>/` 
 loomwright rollback
 ```
 
-Restores the files of the latest update from its backup, including the previous lock and config. It commits `chore(factory): roll back update to vX.Y.Z`. It also undoes an update that stopped on conflicts.
+Restores the files of the latest update from its backup, including the previous lock and `factory.config.jsonc`. It restores the previous config when `update` completed or migrated it. It commits `chore(factory): roll back update to vX.Y.Z`. It also undoes an update that stopped on conflicts.
 
 ## doctor
 

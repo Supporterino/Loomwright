@@ -13,13 +13,15 @@ every flag and command.
 3. If you need to undo the update, run `bunx @loomwright/cli@<new> rollback`.
 
 `update` changes the workspace in these ways:
-- It migrates `factory.config.jsonc` through each pending `schemaVersion` step and keeps
-  comments.
+- It migrates `factory.config.jsonc` through each pending `schemaVersion` step, then completes
+  it. Completion adds missing keys, blocks and comments even when no migration runs, and keeps
+  your existing values and comments.
 - It replaces managed files you did not edit and merges files you edited three-way.
 - It keeps deleted files deleted unless you pass `--restore`.
 - It skips paths in `unmanaged`.
 - It re-installs git hooks and warns when detection differs from the config.
-- It backs up every file it may touch to `.factory/backups/<timestamp>/` before it writes.
+- It backs up every file it may touch, including `factory.config.jsonc`, to
+  `.factory/backups/<timestamp>/` before it writes.
 
 If a merge conflict occurs, the files contain conflict markers and the command commits
 nothing. It exits with code 4. Resolve the conflict and commit the result, or run
@@ -30,7 +32,8 @@ refuses unless you pass `--force`. It never commits onto a `change/<id>` branch.
 `--tools` to refresh OpenSpec's files and rebuild the graph when its format changed.
 
 `rollback` restores the files of the latest update from its backup, including the previous
-lock and config. It commits `chore(factory): roll back update to vX.Y.Z`. It also undoes an
+lock and `factory.config.jsonc`. It restores the previous config when `update` completed or
+migrated it. It commits `chore(factory): roll back update to vX.Y.Z`. It also undoes an
 update that stopped on conflicts.
 
 ## Move to another machine

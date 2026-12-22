@@ -10,6 +10,10 @@ current. The current config format is `schemaVersion` `4`.
 For the update flags and the full update behavior, see the CLI reference in
 [../cli.md#update](../cli.md#update).
 
+`init` and `update` write the complete `factory.config.jsonc`. They add missing keys, blocks and
+comments while they keep your existing values and comments. Repeated runs on a complete config
+are idempotent and change nothing.
+
 ## Keys and defaults
 
 The defaults in this table match `packages/core/src/config/schema.ts`.
@@ -57,7 +61,9 @@ The defaults in this table match `packages/core/src/config/schema.ts`.
 ## Update and unmanaged rules
 
 1. Run `loomwright update` after you install a new Loomwright version. The update migrates
-   `factory.config.jsonc` through each pending `schemaVersion` step and keeps your comments.
+   `factory.config.jsonc` through each pending `schemaVersion` step, then completes it with
+   missing keys, blocks and comments, and keeps your comments and existing values.
+   Repeated runs on a complete config are idempotent.
 2. List the managed files that you own completely in `unmanaged`. If a path is in
    `unmanaged`, `update` never touches it.
 3. Edit agents under `.opencode/agents/` and standards under `.opencode/standards/` when you

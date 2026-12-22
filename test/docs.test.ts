@@ -1322,6 +1322,71 @@ describe("documentation", () => {
       expect(before, term).toContain(term);
   });
 
+  // scenario: docs tests cover config completion
+  test("the guides and CLI reference document config completion", () => {
+    const config = read("docs/guide/configuration.md");
+    for (const term of [
+      "`init` and `update` write the complete `factory.config.jsonc`",
+      "missing keys",
+      "comments",
+      "existing values and comments",
+      "idempotent",
+    ])
+      expect(config, term).toContain(term);
+    expect(config).toContain("keeps your comments");
+
+    const update = read("docs/guide/update.md");
+    for (const term of [
+      "missing keys",
+      "comments",
+      "even when no migration runs",
+      "existing values and comments",
+      "backs up every file it may touch, including `factory.config.jsonc`",
+      "previous\nlock and `factory.config.jsonc`",
+      "restores the previous config",
+    ])
+      expect(update, term).toContain(term);
+
+    const cli = read("docs/cli.md");
+    const init = cli.split("## init")[1]?.split("\n## ")[0] ?? "";
+    for (const term of [
+      "complete it on every run",
+      "missing keys",
+      "comments",
+      "existing values and comments",
+      "would write factory.config.jsonc",
+    ])
+      expect(init, term).toContain(term);
+
+    const rest = cli.split("## update")[1] ?? "";
+    const updateSection = rest.split("\n## ")[0] ?? "";
+    for (const term of [
+      "migrates `factory.config.jsonc`",
+      "missing keys, blocks and comments",
+      "even when no migration runs",
+      "existing values and comments",
+      "update: factory.config.jsonc",
+    ])
+      expect(updateSection, term).toContain(term);
+
+    const rollbackSection = rest.split("## rollback")[1]?.split("\n## ")[0] ?? "";
+    for (const term of [
+      "previous lock and `factory.config.jsonc`",
+      "restores the previous config",
+      "completed or migrated it",
+    ])
+      expect(rollbackSection, term).toContain(term);
+  });
+
+  // scenario: the changeset records a minor bump
+  test("the config completion changeset is a minor bump", () => {
+    const text = read(".changeset", "render-complete-config.md");
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+    expect(frontmatter).toContain('"@loomwright/cli": minor');
+    for (const term of ["factory.config.jsonc", "`init`", "`update`"])
+      expect(text, term).toContain(term);
+  });
+
   // scenario: runtime adapter terms and anchors are preserved
   test("rendering stays opencode-specific for now", () => {
     const adr = read("docs/decisions/0063-agent-runtime-port.md");
