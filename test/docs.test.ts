@@ -811,12 +811,8 @@ describe("documentation", () => {
     expect(readme).toContain("codeMode.enabled");
     expect(readme).toContain("false");
 
-    // packages/cli/README.md is a build copy of README.md made by prepare-package.ts.
-    const packageReadmePath = join(ROOT, "packages", "cli", "README.md");
-    const packageReadme = existsSync(packageReadmePath)
-      ? readFileSync(packageReadmePath, "utf8")
-      : readme;
-    const row = packageReadme.split("\n").find((line) => line.includes("codeMode.enabled"));
+    // packages/cli/README.md is a build-time copy produced from README.md by prepare-package.ts.
+    const row = readme.split("\n").find((line) => line.includes("codeMode.enabled"));
     expect(row).toBeDefined();
     expect(row).toContain("codeMode.enabled");
     expect(row).toContain("false");
@@ -2606,7 +2602,12 @@ describe("guide change flow", () => {
     const changed = git("diff", "--name-only", base, tip)
       .split("\n")
       .filter(Boolean)
-      .filter((file) => !file.startsWith("openspec/"))
+      .filter(
+        (file) =>
+          !file.startsWith(`openspec/changes/${changeId}/`) &&
+          !file.startsWith("openspec/changes/archive/") &&
+          !file.startsWith("openspec/specs/"),
+      )
       .filter((file) => !file.startsWith("factory-records/"))
       .sort();
     expect(changed.length).toBeGreaterThan(0);
