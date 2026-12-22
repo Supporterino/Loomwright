@@ -44,6 +44,7 @@ describe("release-readiness", () => {
     expect(readme.toLowerCase()).not.toContain(OLD_REPO);
   });
 
+  // scenario: release test reads the moved page
   test("link present and prose shortened", () => {
     const releasing = section(read("docs", "releasing.md"), "# Releasing");
     expect(releasing).toContain("releasing-checklist.md");
@@ -73,6 +74,7 @@ describe("release-readiness", () => {
     }
   });
 
+  // scenario: release test reads the moved page
   test("README release steps are linked", () => {
     expect(checklist).toContain("releasing.md#releasing");
     expect(checklist).not.toContain("../README.md#releasing");

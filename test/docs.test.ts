@@ -1649,6 +1649,45 @@ describe("docs site", () => {
     expect(index).toContain("https://github.com/Supporterino/Loomwright");
   });
 
+  // scenario: nav and indexes link the moved pages
+  test("nav and indexes link the moved pages", () => {
+    const toml = read("zensical.toml");
+    const nav = navText(toml);
+    const update = nav.indexOf("guide/update.md");
+    const troubleshooting = nav.indexOf("guide/troubleshooting.md");
+    expect(update).toBeGreaterThanOrEqual(0);
+    expect(troubleshooting).toBeGreaterThan(update);
+    expect(troubleshooting).toBeLessThan(nav.indexOf('"Reference"'));
+    const writingStyle = nav.indexOf("writing-style.md");
+    const development = nav.indexOf("development.md");
+    const profile = nav.indexOf("adding-a-language-profile.md");
+    const releasing = nav.indexOf("releasing.md");
+    expect(writingStyle).toBeGreaterThanOrEqual(0);
+    expect(development).toBeGreaterThan(writingStyle);
+    expect(profile).toBeGreaterThan(development);
+    expect(releasing).toBeGreaterThan(profile);
+    for (const path of navPaths(toml)) {
+      expect(existsSync(join(ROOT, "docs", path)), path).toBe(true);
+    }
+  });
+
+  // scenario: landing page, guide index and checklist link the moved pages
+  test("landing page, guide index and checklist link the moved pages", () => {
+    const index = read("docs/index.md");
+    for (const path of [
+      "guide/troubleshooting.md",
+      "development.md",
+      "adding-a-language-profile.md",
+      "releasing.md",
+    ])
+      expect(index, path).toContain(`](${path})`);
+    const guide = read("docs/guide/index.md");
+    expect(guide).toContain("](troubleshooting.md)");
+    const checklist = read("docs/releasing-checklist.md");
+    expect(checklist).toContain("releasing.md#releasing");
+    expect(checklist).not.toContain("../README.md#releasing");
+  });
+
   test("STE rules are documented", () => {
     const style = read("docs/writing-style.md").toLowerCase();
     for (const term of [
@@ -2258,5 +2297,138 @@ describe("guide change flow", () => {
           expect(existsSync(join(ROOT, "docs/guide", path)), `${file}: ${target}`).toBe(true);
       }
     }
+  });
+
+  // scenario: troubleshooting content moves
+  test("troubleshooting content moves", () => {
+    const page = read("docs/guide/troubleshooting.md");
+    for (const term of [
+      "schemaVersion",
+      "is not available to opencode",
+      "no format gate",
+      "gate is not check-only",
+      "the spec changed after approval",
+      "The change paused",
+      "is the active change",
+      "stopped with conflicts",
+      "Ponytail add-on files were modified",
+      "pre-push hook",
+      "Tauri",
+      "Operation not permitted",
+      "you changed how your work is checked",
+      "submodule is missing or empty",
+      "signing error",
+      "re-read the same files",
+      ".factory/logs/<id>/",
+      ".factory/runs/<id>.json",
+      "../cli.md",
+    ])
+      expect(page, term).toContain(term);
+  });
+
+  // scenario: troubleshooting page meets the guide rules
+  test("troubleshooting page meets the guide rules", () => {
+    const page = read("docs/guide/troubleshooting.md");
+    expect(page).toMatch(/^1\. /m);
+    expect(page).toContain("../cli.md");
+    expect(page).not.toMatch(/^\s*(?:\$ )?ai-factory\b/m);
+    for (const match of page.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+      const target = match[1];
+      if (target === undefined || target.startsWith("http")) continue;
+      const path = target.split("#")[0];
+      if (path !== undefined) expect(existsSync(join(ROOT, "docs/guide", path)), target).toBe(true);
+    }
+  });
+
+  // scenario: development content moves
+  test("development content moves", () => {
+    const page = read("docs/development.md");
+    for (const term of [
+      "bun install",
+      "bun run check",
+      "bun run build",
+      "bun run changeset",
+      "AI_FACTORY_E2E=1 bun test packages/cli/test/opencode-runtime.e2e.test.ts",
+      "bun scripts/e2e-transcript.ts single",
+      "packages/cli/dist/cli.js",
+      "packages/protocol",
+      "packages/core",
+      "packages/cli",
+      "docs/e2e/",
+      "ADR-0023",
+      "Ubuntu and macOS",
+      "Node 20.3, 22 and 24",
+      "2.1.2 and 2.2.0",
+    ])
+      expect(page, term).toContain(term);
+    expect(page).not.toMatch(/`(?:src|test)\//);
+  });
+
+  // scenario: language profile steps move
+  test("language profile steps move", () => {
+    const page = read("docs/adding-a-language-profile.md");
+    for (const term of [
+      "`LANGUAGES` in `packages/core/src/config/schema.ts`",
+      "`packages/core/src/detect/languages.ts`",
+      "`templates/standards/<id>.md`",
+      "`PROFILES` in `packages/core/src/profiles/index.ts`",
+      "`cacheEnv` in `packages/core/src/gates/install.ts`",
+      "<!-- Sources: [key] Title — URL -->",
+      "## Summary",
+      "<!-- factory -->",
+      "`packages/core/test/detect-units.test.ts`",
+      "`packages/core/test/gates-resolve.test.ts`",
+      "bun run changeset",
+      "loomwright update",
+      "loomwright detect --apply",
+    ])
+      expect(page, term).toContain(term);
+    expect(page).not.toMatch(/`(?:src|test)\//);
+  });
+
+  // scenario: releasing content moves
+  test("releasing content moves", () => {
+    const page = read("docs/releasing.md");
+    expect(page.startsWith("# Releasing\n")).toBe(true);
+    for (const term of [
+      "1. Create `release/vX.Y.Z`",
+      "bun run release:version",
+      "packages/cli/CHANGELOG.md",
+      "packages/core/src/version.ts",
+      "bun run check",
+      "5. Merge the PR",
+      "releasing-checklist.md",
+      "RELEASE_ENABLED",
+      "ADR-0029",
+      "Node 24",
+      "Node >=20.3",
+    ])
+      expect(page, term).toContain(term);
+    expect(page).not.toContain("after publishing 0.2.0");
+  });
+
+  // scenario: docs tests repoint the moved assertions
+  test("docs tests repoint the moved assertions", () => {
+    const source = read("test", "docs.test.ts");
+    const cut = source.indexOf('test("docs tests repoint the moved assertions"');
+    expect(cut).toBeGreaterThan(0);
+    const before = source.slice(0, cut);
+    for (const term of [
+      'test("the README header carries the brand"',
+      'test("README commands use the new package and binary"',
+      'test("README keeps the landing content"',
+      'test("README links the documentation site"',
+      'read("docs/guide/configuration.md")',
+      'read("docs/guide/troubleshooting.md")',
+      'read("docs/guide/refinement-and-quick-tasks.md")',
+      'read("docs/guide/change-flow.md")',
+      'read("docs/tui.md")',
+      'read("docs/development.md")',
+      'read("docs/adding-a-language-profile.md")',
+      'read("docs/releasing.md")',
+      "expect(pages.length).toBe(8)",
+      'expect(pages).toContain("docs/guide/troubleshooting.md")',
+    ])
+      expect(before, term).toContain(term);
   });
 });
