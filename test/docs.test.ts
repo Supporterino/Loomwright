@@ -1324,6 +1324,7 @@ describe("documentation", () => {
 
   // scenario: docs tests cover config completion
   test("the guides and CLI reference document config completion", () => {
+    // scenario: configuration page documents completion
     const config = read("docs/guide/configuration.md");
     for (const term of [
       "`init` and `update` write the complete `factory.config.jsonc`",
@@ -1335,6 +1336,7 @@ describe("documentation", () => {
       expect(config, term).toContain(term);
     expect(config).toContain("keeps your comments");
 
+    // scenario: update page documents completion and rollback
     const update = read("docs/guide/update.md");
     for (const term of [
       "missing keys",
@@ -1347,6 +1349,7 @@ describe("documentation", () => {
     ])
       expect(update, term).toContain(term);
 
+    // scenario: CLI reference documents init completion
     const cli = read("docs/cli.md");
     const init = cli.split("## init")[1]?.split("\n## ")[0] ?? "";
     for (const term of [
@@ -1358,6 +1361,7 @@ describe("documentation", () => {
     ])
       expect(init, term).toContain(term);
 
+    // scenario: CLI reference documents update and rollback completion
     const rest = cli.split("## update")[1] ?? "";
     const updateSection = rest.split("\n## ")[0] ?? "";
     for (const term of [

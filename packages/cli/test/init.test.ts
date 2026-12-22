@@ -393,6 +393,7 @@ describe("init: single repo", () => {
     expect(forced.out).toContain("overwritten (--force): .graphifyignore");
   });
 
+  // scenario: fresh init writes the complete config
   test("writes the complete config on a fresh workspace", async () => {
     expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
     const text = read(fx.root, "factory.config.jsonc");
@@ -470,6 +471,7 @@ describe("init: single repo", () => {
     expect(await gitOut(fx.root, "status", "--porcelain")).toBe("");
   });
 
+  // scenario: init plan reports a pending config completion
   test("init --plan reports a pending config completion and writes nothing", async () => {
     expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
     writeFileSync(join(fx.root, "factory.config.jsonc"), PARTIAL_CONFIG);
@@ -481,6 +483,7 @@ describe("init: single repo", () => {
     expect(read(fx.root, "factory.config.jsonc")).toBe(before);
   });
 
+  // scenario: init plan stays quiet for a complete config
   test("init --plan stays quiet for a complete config", async () => {
     expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
     const before = read(fx.root, "factory.config.jsonc");
