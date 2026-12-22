@@ -1055,7 +1055,8 @@ describe("documentation", () => {
     const gatesRow = config.split("\n").find((l) => l.startsWith("| `gates.*`"));
     expect(gatesRow).toBeDefined();
     expect(gatesRow).toContain("gates.overrides.<repo>.<gate>");
-    expect(gatesRow).toContain("wins over scripts and profile defaults");
+    expect(gatesRow).toContain("replaces the script lookup");
+    expect(gatesRow).toContain("write-mode script warning is skipped for that pair");
 
     const troubleshooting = read("docs/guide/troubleshooting.md");
     const doctorRow = troubleshooting
