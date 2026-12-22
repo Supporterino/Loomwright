@@ -154,6 +154,8 @@ ${contracts}
   "graph": { "exclude": ${json(DEFAULT_GRAPH_EXCLUDE)} },
   // Agent shells and gates run in an OS sandbox where available ("auto"; macOS sandbox-exec).
   "security": { "sandbox": "auto" },
+  // Opt-in opencode Code Mode (the \`execute\` tool) for eligible agents.
+  "codeMode": { "enabled": false },
   // Web search provider for agents ("random" reuses an available provider) or false to disable it.
   "websearch": { "provider": "random" },
   // Task commits: "conventional" or "gitmoji"; subjectMaxLength caps the subject; scopes prefixes the repo name.

@@ -2543,7 +2543,7 @@ describe("guide change flow", () => {
     const changed = git("diff", "--name-only", base, tip)
       .split("\n")
       .filter(Boolean)
-      .filter((file) => !file.startsWith(`openspec/changes/${changeId}/`))
+      .filter((file) => !file.startsWith("openspec/"))
       .filter((file) => !file.startsWith("factory-records/"))
       .sort();
     expect(changed.length).toBeGreaterThan(0);

@@ -4,11 +4,21 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendJsonc, parseJsonc, setJsonc } from "@loomwright/core/config/jsonc";
 import { parseConfigText } from "@loomwright/core/config/load";
-import { FactoryConfig, type FactoryConfigInput, modelFor } from "@loomwright/core/config/schema";
+import { renderInitialConfig } from "@loomwright/core/config/render";
+import {
+  CONFIG_SCHEMA_VERSION,
+  FactoryConfig,
+  type FactoryConfigInput,
+  modelFor,
+} from "@loomwright/core/config/schema";
+import type { Detection } from "@loomwright/core/detect/workspace";
 import { ConfigError } from "@loomwright/core/errors";
+import { MIGRATIONS } from "@loomwright/core/migrations/index";
+import { OPENCODE_FEATURES } from "@loomwright/core/runtime/adapters/opencode/features";
 import { FACTORY_VERSION, PACKAGE_NAME, runVersion } from "@loomwright/core/version";
-import { PONYTAIL } from "@loomwright/core/versions";
+import { OPENCODE, PONYTAIL } from "@loomwright/core/versions";
 import { PROTOCOL_VERSION } from "@loomwright/protocol";
+import { z } from "zod";
 import { cli } from "./helpers.ts";
 
 const MODELS = {
@@ -145,6 +155,76 @@ describe("FactoryConfig schema", () => {
         repos: [{ name: "app", path: ".", role: "orchestration", languages: [] }],
       }),
     ).toEqual(['repos: single layout has no "orchestration" repo']);
+  });
+});
+
+describe("codeMode config", () => {
+  const detection: Detection = {
+    layout: "single",
+    repos: [
+      {
+        name: "app",
+        path: ".",
+        role: "code",
+        languages: ["typescript"],
+        initialized: true,
+      },
+    ],
+    contracts: [],
+    instructions: { workspace: [], repos: {} },
+    e2e: [],
+    tasks: [],
+    notes: [],
+  };
+
+  test("default is disabled", () => {
+    const cfg = FactoryConfig.parse(submodules());
+    expect(cfg.codeMode).toEqual({ enabled: false });
+  });
+
+  test("enabled loads", () => {
+    const cfg = FactoryConfig.parse({ ...submodules(), codeMode: { enabled: true } });
+    expect(cfg.codeMode.enabled).toBe(true);
+  });
+
+  test("unknown keys and wrong types are rejected", () => {
+    expect(issues({ ...submodules(), codeMode: { enabled: true, extra: 1 } })[0]).toStartWith(
+      "codeMode",
+    );
+    expect(issues({ ...submodules(), codeMode: { enabled: "yes" } })[0]).toStartWith(
+      "codeMode.enabled",
+    );
+  });
+
+  test("initial config and schema expose the key", () => {
+    const text = renderInitialConfig(detection);
+    expect(text).toContain('"codeMode": { "enabled": false }');
+
+    const schema: unknown = z.toJSONSchema(FactoryConfig, {
+      target: "draft-2020-12",
+      io: "input",
+    });
+    expect(schema).toMatchObject({
+      properties: {
+        codeMode: {
+          properties: {
+            enabled: { type: "boolean", default: false },
+          },
+        },
+      },
+    });
+  });
+
+  test("no schema bump and no floor change", () => {
+    expect(CONFIG_SCHEMA_VERSION).toBe(4);
+    expect(MIGRATIONS.map((m) => [m.from, m.to])).toEqual([
+      [1, 2],
+      [2, 3],
+      [3, 4],
+    ]);
+    expect(OPENCODE.min).toBe("2.1.2");
+    expect(OPENCODE.maxExclusive).toBe("3.0.0");
+    expect(Object.keys(OPENCODE_FEATURES)).toEqual(["mcp.roles"]);
   });
 });
 

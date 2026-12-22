@@ -321,6 +321,11 @@ const SecurityConfig = z.strictObject({
   sandbox: z.enum(["auto", "off"]).default("auto"),
 });
 
+/** Opt-in opencode Code Mode (the `execute` tool) for eligible agents. */
+const CodeModeConfig = z.strictObject({
+  enabled: z.boolean().default(false),
+});
+
 const WebSearchConfig = z.union([
   z.literal(false),
   z.strictObject({
@@ -427,6 +432,7 @@ const FactoryConfigBase = z.strictObject({
   artifacts: ArtifactsConfig.prefault({}),
   graph: GraphConfig.prefault({}),
   security: SecurityConfig.prefault({}),
+  codeMode: CodeModeConfig.prefault({}),
   websearch: WebSearchConfig.default({ provider: "random" }),
   commits: CommitsConfig.prefault({}),
   workflow: WorkflowConfig.prefault({}),
