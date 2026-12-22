@@ -236,6 +236,11 @@ function guard(workspace: string, event: ToolEvent): { ctx: SessionContext; note
         );
       return { ctx };
     }
+    case "execute":
+      // opencode fires execute.before for each nested Code Mode tool call (CodeModeTool
+      // routes every call through beforeExecute), so the outer allow cannot skip the
+      // checks above; each nested call arrives as its own event.
+      return { ctx };
     default:
       return { ctx };
   }

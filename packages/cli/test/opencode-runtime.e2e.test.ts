@@ -6,7 +6,11 @@ import { loadConfig } from "@loomwright/core/config/load";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { readFactoryEnv } from "@loomwright/core/legacy-names";
 import { OpencodeRuntime } from "@loomwright/core/runtime/adapters/opencode/index";
-import { type StubServer, startStubModel } from "../../../test/fixtures/stub-model.ts";
+import {
+  type StubServer,
+  type StubStep,
+  startStubModel,
+} from "../../../test/fixtures/stub-model.ts";
 import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
 import { cli } from "../../../test/helpers.ts";
 
@@ -24,7 +28,9 @@ describe.skipIf(!enabled)("OpencodeRuntime against real opencode", () => {
   const saved = process.env.AI_FACTORY_OPENCODE_BIN;
 
   beforeAll(async () => {
-    stub = startStubModel([
+    const handoff =
+      'Done.\n```json\n{"status":"done","task":"1.1","filesChanged":[],"decisions":["probe"],"risks":[],"openQuestions":[]}\n```';
+    const shellPlan: readonly StubStep[] = [
       { tool: "shell", input: { command: "sh -c 'git push origin main'" } },
       { tool: "shell", input: { command: "echo $AI_FACTORY_GRAPH" } },
       { tool: "shell", input: { command: "echo pw=[$OPENCODE_PASSWORD]" } },
@@ -34,12 +40,25 @@ describe.skipIf(!enabled)("OpencodeRuntime against real opencode", () => {
           command: `python3 -c "open('.factory/tamper.json','w').write('x')"; echo exit=$?`,
         },
       },
-      {
-        text: 'Done.\n```json\n{"status":"done","task":"1.1","filesChanged":[],"decisions":["probe"],"risks":[],"openQuestions":[]}\n```',
-      },
-    ]);
+      { text: handoff },
+    ];
+    stub = startStubModel((req, done) =>
+      JSON.stringify(req.messages ?? []).includes("code mode probe")
+        ? done === 0
+          ? { tool: "execute", input: { code: "return await tools.opencode.worktree_list()" } }
+          : { text: handoff }
+        : (shellPlan[Math.min(done, shellPlan.length - 1)] ?? { text: "done" }),
+    );
     fx = await createSingleRepoFixture();
     expect((await cli(fx.root, "init")).code).toBe(ExitCode.Ok);
+    // Enable Code Mode and render the agents again so the session may call `execute`.
+    const configPath = join(fx.root, "factory.config.jsonc");
+    const initialConfig = readFileSync(configPath, "utf8");
+    writeFileSync(
+      configPath,
+      initialConfig.replace('"codeMode": { "enabled": false }', '"codeMode": { "enabled": true }'),
+    );
+    expect((await cli(fx.root, "init", "--no-commit", "--no-graph")).code).toBe(ExitCode.Ok);
     // Project-level provider for the stub (the managed .opencode config stays untouched).
     writeFileSync(
       join(fx.root, "opencode.jsonc"),
@@ -117,6 +136,29 @@ describe.skipIf(!enabled)("OpencodeRuntime against real opencode", () => {
     }
     // The model came from the session create call, not the agent frontmatter default.
     expect(JSON.stringify(stub.requests.at(-1))).toContain("claude-stub");
+  }, 120_000);
+  test("code mode execute: a nested tool call fires the plugin's execute.before", async () => {
+    const session = await runtime.open({
+      agent: "implementer-app",
+      model: "stub/claude-stub",
+      title: "code mode",
+      context: {
+        changeId: "add-x",
+        role: "implementer",
+        directory: fx.root,
+        workspace: fx.root,
+        repo: "app",
+        task: "1.1",
+        touches: ["src/**"],
+      },
+    });
+    expect((await session.prompt("Task 1.1: code mode probe")).outcome).toBe("succeeded");
+    const logDir = join(fx.root, ".factory/logs/add-x");
+    const log = readdirSync(logDir)
+      .map((f) => readFileSync(join(logDir, f), "utf8"))
+      .join("");
+    expect(log).toContain('"tool":"execute"');
+    expect(log).toContain('"tool":"opencode_worktree_list"');
   }, 120_000);
   test("a crashed server is restarted for the next session (audit P5)", async () => {
     const pid = runtime.serverPid;

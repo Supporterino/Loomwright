@@ -437,9 +437,12 @@ describe("plugin guards", () => {
     ).toContain("outside your directory");
   });
 
-  test("code mode execute: an allowed call still guards each nested tool call", async () => {
-    // opencode's CodeModeTool wraps every nested tool call with tool.execute.before
-    // (Tool.snapshot's beforeExecute), so the outer `execute` allow cannot skip the guard.
+  test("code mode execute: the outer call is allowed and nested tool events are guarded", async () => {
+    // This suite invokes the hook directly, so it fires the nested events itself. The
+    // opt-in real-opencode E2E test drives an execute call that makes a nested tool call
+    // and sees execute.before for it; opencode 2.1.2, 2.2.0 and 2.4.3 route every
+    // CodeModeTool call through beforeExecute, so the outer `execute` allow cannot skip
+    // the guard.
     const code = [
       "await tools.shell({ command: 'git push origin HEAD' })",
       "await tools.edit({ path: 'factory.config.jsonc', oldString: 'a', newString: 'b' })",
