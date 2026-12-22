@@ -65,12 +65,6 @@ function read(...parts: string[]): string {
   return readFileSync(join(ROOT, ...parts), "utf8");
 }
 
-// shortcut: docs/architecture.md lands in task 1.1; drop this guard when task 1.4 repoints
-// these reads to the moved page.
-function architecturePage(): string | undefined {
-  return existsSync(join(ROOT, "docs/architecture.md")) ? read("docs/architecture.md") : undefined;
-}
-
 function filesUnder(dir: string): string[] {
   return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
     const path = `${dir}/${entry.name}`;
@@ -348,20 +342,19 @@ describe("documentation", () => {
   });
 
   test("the architecture and plan name Loomwright", () => {
-    const architecture = architecturePage();
-    if (architecture !== undefined) {
-      expect(architecture.split("\n").slice(0, 5).join("\n")).toContain("Loomwright is a CLI");
-      expect(architecture).toContain("subgraph cli[Loomwright CLI]");
-    }
+    const architecture = read("docs/architecture.md");
+    expect(architecture.split("\n").slice(0, 5).join("\n")).toContain("Loomwright is a CLI");
+    expect(architecture).toContain("subgraph cli[Loomwright CLI]");
     expect(read("docs/plan.md").startsWith("# Loomwright v1 build plan")).toBe(true);
   });
 
   // scenario: root ARCHITECTURE.md redirects to the docs page
   test("root ARCHITECTURE.md redirects to the docs page", () => {
     const redirect = read("ARCHITECTURE.md");
-    expect(redirect).toContain("docs/architecture.md");
+    expect(redirect).toContain("](docs/architecture.md)");
     expect(redirect).not.toContain("## Components");
     expect(redirect).not.toContain("subgraph cli[Loomwright CLI]");
+    expect(redirect).not.toContain("flowchart LR");
   });
 
   test("current-facing docs use the new paths", () => {
@@ -375,16 +368,14 @@ describe("documentation", () => {
     expect(readme).not.toMatch(/`src\//);
     expect(readme).not.toMatch(/`test\//);
 
-    const architecture = architecturePage();
-    if (architecture !== undefined) {
-      expect(architecture).toContain("packages/cli/src/");
-      expect(architecture).toContain("packages/cli/dist/cli.js");
-      expect(architecture).toContain("packages/core/src/pipeline/");
-      expect(architecture).toContain("packages/core/src/plugin/entry.ts");
-      expect(architecture).toContain("packages/core/src/migrations/NNN-*.ts");
-      expect(architecture).toContain("cli → core → protocol");
-      expect(architecture).not.toMatch(/`src\//);
-    }
+    const architecture = read("docs/architecture.md");
+    expect(architecture).toContain("packages/cli/src/");
+    expect(architecture).toContain("packages/cli/dist/cli.js");
+    expect(architecture).toContain("packages/core/src/pipeline/");
+    expect(architecture).toContain("packages/core/src/plugin/entry.ts");
+    expect(architecture).toContain("packages/core/src/migrations/NNN-*.ts");
+    expect(architecture).toContain("cli → core → protocol");
+    expect(architecture).not.toMatch(/`src\//);
 
     expect(read("docs/cli.md")).toContain("packages/core/src/exit-codes.ts");
 
@@ -793,14 +784,12 @@ describe("documentation", () => {
   });
 
   test("the architecture and README mention the event stream", () => {
-    const architecture = architecturePage();
-    if (architecture !== undefined) {
-      expect(architecture).toContain(".factory/events/");
-      expect(architecture).toContain(".factory/events/<id>.jsonl");
-      expect(architecture).toContain(".factory/commands/");
-      expect(architecture).toContain("live-driver");
-      expect(architecture).toContain("packages/core/src/events/");
-    }
+    const architecture = read("docs/architecture.md");
+    expect(architecture).toContain(".factory/events/");
+    expect(architecture).toContain(".factory/events/<id>.jsonl");
+    expect(architecture).toContain(".factory/commands/");
+    expect(architecture).toContain("live-driver");
+    expect(architecture).toContain("packages/core/src/events/");
     expect(read("README.md")).toContain("loomwright events");
   });
 
@@ -830,11 +819,9 @@ describe("documentation", () => {
     expect(plan).toContain("`.opencode/plugins/factory.js`");
     expect(plan).toContain("`bun scripts/build-plugin.ts`");
 
-    const architecture = architecturePage();
-    if (architecture !== undefined) {
-      expect(architecture).toContain("packages/core/src/plugin/entry.ts");
-      expect(architecture).toContain("`.opencode/plugins/factory.js`");
-    }
+    const architecture = read("docs/architecture.md");
+    expect(architecture).toContain("packages/core/src/plugin/entry.ts");
+    expect(architecture).toContain("`.opencode/plugins/factory.js`");
 
     const bundle = read("templates/plugin/factory-plugin.txt");
     expect(bundle).toContain("generated from packages/core/src/plugin/entry.ts");
@@ -1308,6 +1295,7 @@ describe("docs site", () => {
       "guide/configuration.md",
       "guide/update.md",
       '"Reference"',
+      "architecture.md",
       "cli.md",
       "tui.md",
       "events.md",
@@ -1354,6 +1342,7 @@ describe("docs site", () => {
     const index = read("docs/index.md");
     for (const path of [
       "guide/index.md",
+      "architecture.md",
       "cli.md",
       "tui.md",
       "events.md",
@@ -1552,6 +1541,7 @@ describe("docs site", () => {
   // scenario: relative links still resolve
   test("reference pages: relative links still resolve", () => {
     const expectedTargets: Readonly<Record<string, readonly string[]>> = {
+      "docs/architecture.md": ["../CHANGELOG.md", "cli.md", "decisions/"],
       "docs/cli.md": [
         "../CHANGELOG.md",
         "#operator-commits-on-a-change-branch",
@@ -1637,6 +1627,25 @@ describe("docs site", () => {
       'expect(cli).toContain(\n  "a multi-line argument",\n)',
       "expect(section).not.toMatch(/`src\\//)",
       "expect(nested()).toBe(`value`)",
+    ]);
+  });
+
+  // scenario: only docs, site config and tests change
+  test("move-architecture-page touches only the allowed docs, site config and test files", () => {
+    const changeId = "move-architecture-page";
+    const base = changeBase(changeId);
+    const tip = changeTip(changeId);
+    const changed = git("diff", "--name-only", base, tip)
+      .split("\n")
+      .filter(Boolean)
+      .filter((file) => !file.startsWith("openspec/") && !file.startsWith("factory-records/"))
+      .sort();
+    expect(changed).toEqual([
+      "ARCHITECTURE.md",
+      "docs/architecture.md",
+      "docs/index.md",
+      "test/docs.test.ts",
+      "zensical.toml",
     ]);
   });
 });
