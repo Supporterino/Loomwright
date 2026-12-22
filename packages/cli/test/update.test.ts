@@ -211,6 +211,43 @@ describe(`update from a ${SNAPSHOT.version} install`, () => {
     expect(await gitOut(root, "status", "--porcelain")).toBe("");
   });
 
+  // scenario: migration and completion happen in one update
+  test("migration and completion happen in one update", async () => {
+    edit("factory.config.jsonc", (t) => `// team note: agreed models\n${t}`);
+    await commit("chore: customise the config");
+
+    const dry = await cli(root, "update", "--dry-run");
+    expect(dry.code).toBe(ExitCode.Ok);
+    expect(dry.out).toContain(
+      "config migrations: 001-graph-exclude-defaults, 002-config-v3, 003-artifacts",
+    );
+    expect(dry.out).toContain("update: factory.config.jsonc");
+
+    const run = await cli(root, "update");
+    expect(run.err).toBe("");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(run.out).toContain(
+      "config migrations: 001-graph-exclude-defaults, 002-config-v3, 003-artifacts",
+    );
+    expect(run.out).toContain("update: factory.config.jsonc");
+    expect(await gitOut(root, "show", "--name-only", "--format=", "HEAD")).toContain(
+      "factory.config.jsonc",
+    );
+
+    const text = read("factory.config.jsonc");
+    const config = loadConfig(root).config;
+    expect(config.schemaVersion).toBe(4);
+    expect(config.crossRepoArtifacts).toEqual([]);
+    expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
+    expect(config.models.roles).toEqual({});
+    expect(config.models.fallback).toEqual([]);
+    expect(config.instructions.repos).toEqual({});
+    expect(config.commits.sign).toBe("inherit");
+    expect(text).toContain("// team note: agreed models");
+    expect(text).toContain("// Build outputs one repo produces that other repos consume.");
+    expect(config.graph.exclude).toContain("**/vendor/**");
+  });
+
   test("a conflicting edit gets markers, nothing is committed, rollback restores", async () => {
     edit(".opencode/agents/implementer-app.md", (t) =>
       t.replace(
@@ -598,5 +635,166 @@ describe("update from a 1.0.0 install migrates the managed blocks", () => {
     expect(text).not.toContain(OLD_START);
     expect(text).not.toContain(OLD_END);
     expect(text).toContain('--graph "$LOOMWRIGHT_GRAPH"');
+  });
+});
+
+describe("update completes the migrated config", () => {
+  const PARTIAL_CONFIG = `// custom header
+{
+  "schemaVersion": 4,
+  "layout": "single",
+  "repos": [
+    { "name": "app", "path": ".", "languages": ["typescript", "react"], "defaultBranch": "main" }
+  ],
+  // team models
+  "models": {
+    "orchestrator": "custom/orch",
+    "architect": "custom/arch",
+    "reviewer": "custom/rev",
+    "implementer": "custom/impl",
+    "tester": "custom/test",
+    "explorer": "custom/explore"
+  },
+  "instructions": {
+    "workspace": ["docs/team.md"]
+  },
+  "gates": {
+    "maxRetries": 5,
+    "overrides": {
+      "app": { "test": "bun test custom" }
+    }
+  },
+  "contracts": [],
+  "agents": [],
+  "routing": [],
+  // team note
+  "parallel": { "maxAgents": 9 },
+  "commits": {
+    "style": "gitmoji"
+  },
+  "workflow": {
+    "reviewRounds": 3,
+    "quick": { "enabled": false }
+  },
+  "unmanaged": ["custom/file.txt"]
+}
+`;
+
+  const fixtures: Fixture[] = [];
+  afterEach(() => {
+    for (const fixture of fixtures.splice(0)) fixture.cleanup();
+  });
+
+  /** A current install whose config was replaced by a partial v4 config with custom values. */
+  async function partialConfigWorkspace(): Promise<Fixture> {
+    const fixture = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    fixtures.push(fixture);
+    writeFileSync(join(fixture.root, "factory.config.jsonc"), PARTIAL_CONFIG);
+    await fixtureGit(fixture.root, "add", "-A");
+    await fixtureGit(fixture.root, "commit", "-q", "-m", "chore: partial config");
+    return fixture;
+  }
+
+  // scenario: update completes a current config with no migration
+  test("update completes a current config with no migration", async () => {
+    const fixture = await partialConfigWorkspace();
+    const run = await cli(fixture.root, "update");
+    expect(run.err).toBe("");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(run.out).toContain("config migrations: none");
+    expect(run.out).toContain("update: factory.config.jsonc");
+    expect(await gitOut(fixture.root, "log", "-1", "--format=%s")).toBe(
+      `chore(factory): update to v${FACTORY_VERSION}`,
+    );
+    expect(await gitOut(fixture.root, "show", "--name-only", "--format=", "HEAD")).toContain(
+      "factory.config.jsonc",
+    );
+    expect(await gitOut(fixture.root, "status", "--porcelain")).toBe("");
+
+    const text = readFileSync(join(fixture.root, "factory.config.jsonc"), "utf8");
+    const config = loadConfig(fixture.root).config;
+    expect(config.schemaVersion).toBe(4);
+    expect(config.crossRepoArtifacts).toEqual([]);
+    expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
+    expect(config.models.roles).toEqual({});
+    expect(config.models.repos).toEqual({});
+    expect(config.models.agents).toEqual({});
+    expect(config.models.fallback).toEqual([]);
+    expect(config.instructions.repos).toEqual({});
+    expect(config.commits.sign).toBe("inherit");
+    // Custom values, comments and arrays survive; missing comments are added.
+    expect(config.models.orchestrator).toBe("custom/orch");
+    expect(config.gates.maxRetries).toBe(5);
+    expect(config.gates.overrides).toEqual({ app: { test: "bun test custom" } });
+    expect(config.workflow.reviewRounds).toBe(3);
+    expect(config.workflow.quick.enabled).toBe(false);
+    expect(config.unmanaged).toEqual(["custom/file.txt"]);
+    expect(text).toContain("// custom header");
+    expect(text).toContain("// team models");
+    expect(text).toContain("// team note");
+    expect(text).toContain("// Build outputs one repo produces that other repos consume.");
+    expect(text).toContain("// `openspec validate` warnings that must not block a run.");
+    expect(text).toContain('"languages": ["typescript", "react"]');
+    expect(text).toContain('"unmanaged": ["custom/file.txt"]');
+  });
+
+  // scenario: dry-run reports the config update without writing
+  test("dry-run reports the config update without writing", async () => {
+    const fixture = await partialConfigWorkspace();
+    const configPath = join(fixture.root, "factory.config.jsonc");
+    const before = readFileSync(configPath, "utf8");
+    const head = await gitOut(fixture.root, "rev-parse", "HEAD");
+
+    const dry = await cli(fixture.root, "update", "--dry-run");
+    expect(dry.code).toBe(ExitCode.Ok);
+    expect(dry.out).toContain("update: factory.config.jsonc");
+    expect(readFileSync(configPath, "utf8")).toBe(before);
+    expect(await gitOut(fixture.root, "rev-parse", "HEAD")).toBe(head);
+    expect(await gitOut(fixture.root, "status", "--porcelain")).toBe("");
+
+    const json = await cli(fixture.root, "update", "--dry-run", "--json");
+    expect(json.code).toBe(ExitCode.Ok);
+    const plan = JSON.parse(json.out) as {
+      changes: { path: string; action: string }[];
+      touched: string[];
+    };
+    expect(plan.changes).toContainEqual({ path: "factory.config.jsonc", action: "update" });
+    expect(plan.touched).toContain("factory.config.jsonc");
+    expect(json.out).not.toContain("$schema");
+    expect(json.out).not.toContain("crossRepoArtifacts");
+    expect(json.out).not.toContain("// custom header");
+    expect(readFileSync(configPath, "utf8")).toBe(before);
+  });
+
+  // scenario: rollback restores the pre-update config
+  test("rollback restores the pre-update config", async () => {
+    const fixture = await partialConfigWorkspace();
+    const configPath = join(fixture.root, "factory.config.jsonc");
+    const before = readFileSync(configPath, "utf8");
+
+    const run = await cli(fixture.root, "update");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(readFileSync(configPath, "utf8")).not.toBe(before);
+
+    const rollback = await cli(fixture.root, "rollback");
+    expect(rollback.code).toBe(ExitCode.Ok);
+    expect(readFileSync(configPath, "utf8")).toBe(before);
+    expect(await gitOut(fixture.root, "status", "--porcelain")).toBe("");
+  });
+
+  // scenario: update on a complete config is a no-op
+  test("update on a complete config is a no-op", async () => {
+    const fixture = await partialConfigWorkspace();
+    const configPath = join(fixture.root, "factory.config.jsonc");
+    expect((await cli(fixture.root, "update")).code).toBe(ExitCode.Ok);
+
+    const completed = readFileSync(configPath, "utf8");
+    const head = await gitOut(fixture.root, "rev-parse", "HEAD");
+    const second = await cli(fixture.root, "update");
+    expect(second.code).toBe(ExitCode.Ok);
+    expect(second.out).toContain("already up to date");
+    expect(await gitOut(fixture.root, "rev-parse", "HEAD")).toBe(head);
+    expect(readFileSync(configPath, "utf8")).toBe(completed);
+    expect(await gitOut(fixture.root, "status", "--porcelain")).toBe("");
   });
 });

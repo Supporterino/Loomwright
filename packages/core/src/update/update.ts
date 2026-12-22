@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseConfigText } from "../config/load.ts";
+import { completeConfigText } from "../config/render.ts";
 import { CONFIG_FILE, type FactoryConfig } from "../config/schema.ts";
 import { diffDetection, formatChange } from "../detect/diff.ts";
 import { detectWorkspace } from "../detect/workspace.ts";
@@ -92,17 +93,18 @@ export async function planUpdate(
 ): Promise<UpdatePlan> {
   const original = readFileSync(join(root, CONFIG_FILE), "utf8");
   const migration = migrateConfigText(original);
-  const config = parseConfigText(migration.text, CONFIG_FILE);
+  const finalText = completeConfigText(migration.text);
+  const config = parseConfigText(finalText, CONFIG_FILE);
   const plan = planWorkspace(root, config, {
     ...(options.restore ? { restore: true } : {}),
     ...(options.toolFiles !== undefined ? { tools: options.toolFiles } : {}),
     merge: true,
   });
-  const changes = plan.filter((c) => WRITES.has(c.action));
+  const changes: PlannedChange[] = plan.filter((c) => WRITES.has(c.action));
+  if (finalText !== original) changes.push({ path: CONFIG_FILE, action: "update" });
 
   const touched = new Set<string>(changes.map((c) => c.path));
   touched.add(LOCK_FILE);
-  if (migration.applied.length > 0) touched.add(CONFIG_FILE);
   // `openspec init` refreshes its own opencode files.
   if (options.tools) {
     for (const dir of [".opencode/commands", ".opencode/skills"]) touched.add(dir);
@@ -127,7 +129,7 @@ export async function planUpdate(
   return {
     fromVersion: lock.factoryVersion,
     toVersion: FACTORY_VERSION,
-    configText: migration.text,
+    configText: finalText,
     config,
     migrations: migration.applied,
     changes,
