@@ -805,8 +805,8 @@ describe("documentation", () => {
     expect(codeModeRow).toContain("false");
   });
 
-  // scenario: READMEs mention the key and default
-  test("READMEs mention the code mode key and default", () => {
+  // scenario: README mentions the key and default
+  test("README mentions the code mode key and default", () => {
     const readme = read("README.md");
     expect(readme).toContain("codeMode.enabled");
     expect(readme).toContain("false");
