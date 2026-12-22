@@ -21,6 +21,7 @@ nav = [
     "guide/update.md",
   ] },
   { "Reference" = [
+    "architecture.md",
     "cli.md",
     "tui.md",
     "events.md",

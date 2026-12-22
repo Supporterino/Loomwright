@@ -4,6 +4,7 @@ Loomwright is a local software factory. It writes a spec, waits for approval, im
 
 ## Documentation
 
+- [Architecture](architecture.md)
 - [User guide](guide/index.md)
 - [CLI reference](cli.md)
 - [Terminal UI](tui.md)
