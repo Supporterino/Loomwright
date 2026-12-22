@@ -503,7 +503,7 @@ The suite SHALL contain golden event sequences for `single` and `submodules` wit
 
 ### Requirement: Documentation records the format and the decision
 
-`docs/events.md` SHALL document the event format, reader semantics, command inbox and additive evolution checklist. ADR-0046 and ADR-0050 SHALL record the decisions described in the scenarios and be listed in `docs/decisions/README.md`. `docs/architecture.md` and `README.md` SHALL carry the references described in the scenarios. The ADRs and `docs/decisions/` MUST NOT contain the capitalised product name.
+`docs/events.md` SHALL document the event format, reader semantics, command inbox and additive evolution checklist. ADR-0046 and ADR-0050 SHALL record the decisions described in the scenarios and be listed in `docs/decisions/README.md`. `docs/architecture.md` and `docs/guide/change-flow.md` SHALL carry the references described in the scenarios. The ADRs and `docs/decisions/` MUST NOT contain the capitalised product name.
 
 #### Scenario: the event docs cover the contract
 
@@ -526,10 +526,10 @@ The suite SHALL contain golden event sequences for `single` and `submodules` wit
 
 #### Scenario: the architecture and README mention the stream
 
-- **WHEN** `docs/architecture.md` and `README.md` are read
+- **WHEN** `docs/architecture.md` and `docs/guide/change-flow.md` are read
 - **THEN** the file table lists `.factory/events/<id>.jsonl` and the module table lists the event module
 - **AND** the `.factory/commands/<id>/` row names the live-driver answer path
-- **AND** the README mentions `loomwright events`
+- **AND** `docs/guide/change-flow.md` mentions `loomwright events`
 
 ### Requirement: Protected files and out-of-scope work are reported
 

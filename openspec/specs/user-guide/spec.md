@@ -8,15 +8,12 @@ TBD - created by archiving change write-ste-user-guide. Update Purpose after arc
 
 ### Requirement: Guide entry page
 
-`docs/guide/index.md` SHALL give a one-page overview of Loomwright, name the audience
-(new users) and link with relative paths to `install.md`, `workspaces.md`, `change-flow.md`,
-`refinement-and-quick-tasks.md`, `configuration.md` and `update.md`. It SHALL link to
-`../cli.md` for the command reference.
+`docs/guide/index.md` SHALL give a one-page overview of Loomwright, name the audience (new users) and link with relative paths to `install.md`, `workspaces.md`, `change-flow.md`, `refinement-and-quick-tasks.md`, `configuration.md`, `update.md` and `troubleshooting.md`. It SHALL link to `../cli.md` for the command reference.
 
 #### Scenario: the entry page links every guide page
 
 - **WHEN** `docs/guide/index.md` is read
-- **THEN** it links to `install.md`, `workspaces.md`, `change-flow.md`, `refinement-and-quick-tasks.md`, `configuration.md` and `update.md` with relative links
+- **THEN** it links to `install.md`, `workspaces.md`, `change-flow.md`, `refinement-and-quick-tasks.md`, `configuration.md`, `update.md` and `troubleshooting.md` with relative links
 - **AND** it names the audience and links to `../cli.md`
 
 ### Requirement: Install page covers requirements and setup
@@ -136,11 +133,7 @@ state that spec approval remains the only hard gate.
 
 ### Requirement: Configuration page lists every key and default
 
-`docs/guide/configuration.md` SHALL list every `factory.config.jsonc` key from the
-`README.md` Configuration reference with its default. The defaults SHALL match
-`packages/core/src/config/schema.ts`. It SHALL explain the JSONC editing and update rules:
-the editor schema at `.opencode/schemas/factory.config.schema.json`, comment-preserving
-`update` migrations and `unmanaged` files.
+`docs/guide/configuration.md` SHALL list every `factory.config.jsonc` key with its default. The defaults SHALL match `packages/core/src/config/schema.ts`. It SHALL explain the JSONC editing and update rules: the editor schema at `.opencode/schemas/factory.config.schema.json`, comment-preserving `update` migrations and `unmanaged` files.
 
 #### Scenario: every README key appears with its default
 
@@ -152,17 +145,13 @@ the editor schema at `.opencode/schemas/factory.config.schema.json`, comment-pre
 
 ### Requirement: Configuration page covers keys the README table omits
 
-`docs/guide/configuration.md` SHALL include the schema keys that the `README.md` table omits:
-`workflow.rewords` (default `false`), `commits.sign` (default `"inherit"`),
-`crossRepoArtifacts[]` (default `[]`), `openspec.nonBlockingWarnings` (default `[]`),
-`gates.extra[].cwd` (default `"."`) and `gates.extra[].repos`. It SHALL note that the README
-table omits them.
+`docs/guide/configuration.md` SHALL list `workflow.rewords` (default `false`), `commits.sign` (default `"inherit"`), `crossRepoArtifacts[]` (default `[]`), `openspec.nonBlockingWarnings` (default `[]`), `gates.extra[].cwd` (default `"."`) and `gates.extra[].repos` in its main keys table. It MUST NOT carry a note that the `README.md` table omits these keys.
 
 #### Scenario: omitted keys are documented and the mismatch is noted
 
 - **WHEN** `docs/guide/configuration.md` is read
-- **THEN** it contains `workflow.rewords` with `false`, `commits.sign` with `"inherit"`, `crossRepoArtifacts` with `[]`, `openspec.nonBlockingWarnings` with `[]`, `gates.extra[].cwd` with `"."` and `gates.extra[].repos`
-- **AND** a note says the README configuration table omits them
+- **THEN** the main keys table has rows for `workflow.rewords`, `commits.sign`, `crossRepoArtifacts[]`, `openspec.nonBlockingWarnings`, `gates.extra[].cwd` and `gates.extra[].repos` with their defaults
+- **AND** the page does not say that the `README.md` configuration table omits these keys
 
 ### Requirement: Update page covers update, rollback and moving machines
 

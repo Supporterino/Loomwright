@@ -224,17 +224,16 @@ again.
 - **THEN** the question is returned as still to ask
 
 ### Requirement: Docs and ADR record the waiting behaviour
-`docs/events.md` SHALL document the pending status, upsert replay and waiting heartbeat.
-`docs/cli.md` SHALL document the waiting heartbeat, `workflow.clarifyTimeoutMinutes`, the status
-awaiting line and Ctrl-C guidance. `docs/tui.md` SHALL document pending records and inbox answers
-unblocking a live wait. `README.md` SHALL list the config key. ADR
-`0062-clarify-waiting-state.md` SHALL be indexed in `docs/decisions/README.md`; a changeset SHALL
-be added.
+
+`docs/events.md`, `docs/cli.md` and `docs/tui.md` SHALL keep their waiting-state documentation. `docs/guide/refinement-and-quick-tasks.md` SHALL document the waiting state and `docs/guide/configuration.md` SHALL list the config key. ADR `0062-clarify-waiting-state.md` SHALL be indexed in `docs/decisions/README.md`; a changeset SHALL be added.
 
 #### Scenario: The docs describe the waiting state
-- **WHEN** `docs/events.md`, `docs/cli.md`, `docs/tui.md` and `README.md` are read
-- **THEN** they contain `pending`, `waiting for your answer`, `clarifyTimeoutMinutes`, `answer in loomwright tui (Q)` and the awaiting-question behaviour
+
+- **WHEN** `docs/events.md`, `docs/cli.md`, `docs/tui.md` and `docs/guide/refinement-and-quick-tasks.md` are read
+- **THEN** those pages contain `pending`, `waiting for your answer`, `clarifyTimeoutMinutes` and `answer in loomwright tui (Q)`
+- **AND** the `workflow` row in `docs/guide/configuration.md` contains `clarifyTimeoutMinutes` and `0`
 
 #### Scenario: ADR-0062 is valid and indexed
+
 - **WHEN** `docs/decisions/0062-clarify-waiting-state.md` and the decisions index are read
 - **THEN** the ADR has Context, Decision and Consequences and the index has its row

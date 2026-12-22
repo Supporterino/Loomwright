@@ -23,7 +23,7 @@ The README CI badge image SHALL be `https://github.com/Supporterino/Loomwright/a
 
 ### Requirement: First-publish checklist
 
-`docs/releasing-checklist.md` SHALL list the first-publish steps as a numbered list in the order shown in the scenarios. It SHALL also link the regular release steps in the README.
+`docs/releasing-checklist.md` SHALL list the first-publish steps as a numbered list in the order shown in the scenarios. It SHALL also link the regular release steps in `docs/releasing.md` at `releasing.md#releasing`.
 
 #### Scenario: steps appear in order
 
@@ -39,7 +39,7 @@ The README CI badge image SHALL be `https://github.com/Supporterino/Loomwright/a
 #### Scenario: README release steps are linked
 
 - **WHEN** `docs/releasing-checklist.md` is read
-- **THEN** it links the README "Releasing" section
+- **THEN** it links `releasing.md#releasing`
 
 #### Scenario: trusted-publisher details are exact
 
@@ -49,14 +49,14 @@ The README CI badge image SHALL be `https://github.com/Supporterino/Loomwright/a
 
 ### Requirement: README release section links the checklist
 
-The README "Releasing" section SHALL link `docs/releasing-checklist.md` and SHALL keep the numbered regular-release steps. The first-publish prose paragraph SHALL be replaced by one or two sentences and the link. It MUST still name `RELEASE_ENABLED` and ADR-0029.
+`docs/releasing.md` SHALL link `releasing-checklist.md` and SHALL keep the numbered regular-release steps. The first-publish prose paragraph SHALL be one or two sentences and the link. It MUST name `RELEASE_ENABLED` and ADR-0029.
 
 #### Scenario: link present and prose shortened
 
-- **WHEN** the `### Releasing` section of `README.md` is read
-- **THEN** it contains `docs/releasing-checklist.md`
-- **AND** it contains `RELEASE_ENABLED`
+- **WHEN** the `# Releasing` section of `docs/releasing.md` is read
+- **THEN** it contains `releasing-checklist.md`, `RELEASE_ENABLED` and `ADR-0029`
 - **AND** it no longer contains `after publishing 0.2.0`
+- **AND** it contains `1. Create \`release/vX.Y.Z\`` and `5. Merge the PR`
 
 ### Requirement: Patch changeset announces the deprecations
 

@@ -222,7 +222,7 @@ scripts `format:check`, `lint`, `typecheck` and `test` SHALL keep their exact co
 
 ### Requirement: Tests and documentation follow the packages
 
-Tests SHALL live under `packages/core/test` or `packages/cli/test` according to the code they test. Repo-level suites, `test/setup.ts`, `test/helpers.ts` and `test/fixtures/**` SHALL stay at the root; end-to-end fixtures stay shared. The README, `docs/architecture.md`, `docs/cli.md`, `docs/plan.md` and ADR-0043 SHALL use the new package paths. Historical material MUST keep its existing text.
+Tests SHALL live under `packages/core/test` or `packages/cli/test`; repo-level suites, `test/setup.ts`, `test/helpers.ts` and `test/fixtures/**` SHALL stay at the root; end-to-end fixtures stay shared. `docs/architecture.md`, `docs/cli.md`, `docs/plan.md`, `docs/development.md`, `docs/adding-a-language-profile.md`, `docs/releasing.md` and ADR-0043 SHALL use the new package paths. Historical material MUST keep its existing text.
 
 #### Scenario: moved tests sit with their package
 
@@ -240,9 +240,9 @@ Tests SHALL live under `packages/core/test` or `packages/cli/test` according to 
 
 #### Scenario: current-facing docs use the new paths
 
-- **WHEN** `README.md`, `docs/architecture.md`, `docs/cli.md` and `docs/plan.md` are read
+- **WHEN** `README.md`, `docs/architecture.md`, `docs/cli.md`, `docs/plan.md`, `docs/development.md`, `docs/adding-a-language-profile.md` and `docs/releasing.md` are read
 - **THEN** they name `packages/core/src`, `packages/cli/src` and `packages/protocol` where they name source paths
-- **AND** the README "Development" and "Adding a language profile" paths and the `docs/architecture.md` "Where" column use the new paths
+- **AND** the `docs/development.md`, `docs/adding-a-language-profile.md` and `docs/releasing.md` paths and the `docs/architecture.md` "Where" column use the new paths
 - **AND** the README brand header, the `docs/architecture.md` opening and the CLI reference's first paragraphs still pass their existing tests
 
 #### Scenario: ADR-0043 records the layout and the rule

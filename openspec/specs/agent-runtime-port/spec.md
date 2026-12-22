@@ -319,12 +319,12 @@ ADR `docs/decisions/0063-agent-runtime-port.md` SHALL record the port and capabi
 
 ### Requirement: Config key documentation is updated
 
-`README.md` and `docs/cli.md` SHALL document `runtime.kind` with its default `"opencode"`; `docs/cli.md` SHALL mention it without documenting a CLI surface change.
+`docs/guide/configuration.md` and `docs/cli.md` SHALL document `runtime.kind` with its default `"opencode"`; `docs/cli.md` SHALL mention it without documenting a CLI surface change.
 
 #### Scenario: config key docs are updated
 
-- **WHEN** `README.md` and `docs/cli.md` are read
-- **THEN** the `runtime` config row documents `runtime.kind` with default `"opencode"`
+- **WHEN** `docs/guide/configuration.md` and `docs/cli.md` are read
+- **THEN** the `runtime` config row in `docs/guide/configuration.md` documents `runtime.kind` with default `"opencode"`
 - **AND** `docs/cli.md` mentions `runtime.kind` without documenting a CLI surface change
 
 ### Requirement: The internal refactor ships a patch changeset
