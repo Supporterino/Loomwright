@@ -34,13 +34,14 @@
 - `typed-event-stream`: the README event mention moves to `docs/guide/change-flow.md`.
 - `monorepo-layout`: the package-path documentation lives in `docs/development.md`, `docs/adding-a-language-profile.md` and `docs/releasing.md`.
 - `agent-runtime-port`: `runtime.kind` is documented in `docs/guide/configuration.md` instead of the README.
+- `architecture-page`: the docs-test guard allows README assertions that moved to the new docs pages to be repointed and named in its retired list while every other assertion stays.
 
 ## Impact
 
 - Repo: `loomwright` only.
 - Docs: `README.md` becomes a landing page; new `docs/guide/troubleshooting.md`, `docs/development.md`, `docs/adding-a-language-profile.md` and `docs/releasing.md`; `docs/guide/configuration.md`, `docs/guide/index.md`, `docs/index.md` and `docs/releasing-checklist.md` change.
 - Site config: `zensical.toml` nav gains the new pages.
-- Specs: new `readme-slimming`; modified `docs-site`, `user-guide`, `documentation`, `release-readiness`, `gate-diagnostics`, `clarify-waiting-state`, `factory-tui`, `typed-event-stream`, `monorepo-layout` and `agent-runtime-port`.
+- Specs: new `readme-slimming`; modified `docs-site`, `user-guide`, `documentation`, `release-readiness`, `gate-diagnostics`, `clarify-waiting-state`, `factory-tui`, `typed-event-stream`, `monorepo-layout`, `agent-runtime-port` and `architecture-page`.
 - Tests: `test/docs.test.ts` and `test/rename-cleanup-docs.test.ts` repoint moved assertions to the new pages.
 - APIs/contracts: none; no config schema, CLI, event or Helm change.
 - Data: none. Docs and tests only; no product source, package manifest, lockfile or changeset.

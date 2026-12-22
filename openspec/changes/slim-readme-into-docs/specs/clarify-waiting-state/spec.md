@@ -6,8 +6,8 @@
 
 #### Scenario: The docs describe the waiting state
 
-- **WHEN** `docs/events.md`, `docs/cli.md`, `docs/tui.md`, `docs/guide/refinement-and-quick-tasks.md` and `docs/guide/configuration.md` are read
-- **THEN** the pages contain `pending`, `waiting for your answer`, `clarifyTimeoutMinutes` and `answer in loomwright tui (Q)`
+- **WHEN** `docs/events.md`, `docs/cli.md`, `docs/tui.md` and `docs/guide/refinement-and-quick-tasks.md` are read
+- **THEN** those pages contain `pending`, `waiting for your answer`, `clarifyTimeoutMinutes` and `answer in loomwright tui (Q)`
 - **AND** the `workflow` row in `docs/guide/configuration.md` contains `clarifyTimeoutMinutes` and `0`
 
 #### Scenario: ADR-0062 is valid and indexed

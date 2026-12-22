@@ -20,9 +20,11 @@ README omission it notes; only the stale note is wrong.
    capability owns the landing page, the moved pages, the nav and cross-link changes, the
    repointed tests and the scope limit. The modified specs (`docs-site`, `user-guide`,
    `documentation`, `release-readiness`, `gate-diagnostics`, `clarify-waiting-state`,
-   `factory-tui`, `typed-event-stream`, `monorepo-layout` and `agent-runtime-port`) keep their
-   requirement names and update the paths and pages. Rejected: leaving those specs pointing at
-   README sections that no longer exist.
+   `factory-tui`, `typed-event-stream`, `monorepo-layout`, `agent-runtime-port` and
+   `architecture-page`) keep their requirement names and update the paths and pages.
+   `architecture-page` also allows README assertions that moved to the new docs pages to be
+   repointed and named in the guard's retired list, while every other existing assertion stays.
+   Rejected: leaving those specs pointing at README sections that no longer exist.
 2. **Keep the version placeholder `<new>` literal.** The quickstart keeps
    `bunx @loomwright/cli@<new> update` and `bunx @loomwright/cli@<new> rollback` exactly as the
    guide's `docs/guide/update.md` and the request show it. The README is static Markdown and the
@@ -89,6 +91,10 @@ None. No API schema, event, Helm values or config key changes.
 - **Test anchors are broad.** `test/docs.test.ts` pins many exact strings. Run
   `bun test test/docs.test.ts test/rename-cleanup-docs.test.ts` after the move; the tasks list
   each assertion family that moves.
+- **Architecture guard retired list.** The `move-architecture-page` guard in `test/docs.test.ts`
+  names README assertions that moved to the new docs pages. The `architecture-page` delta allows
+  this only for moved README assertions; every other previously existing assertion stays present
+  in the test.
 - **Literal `<new>` placeholder.** The quickstart shows the literal placeholder, matching the
   guide and tests; readers substitute their target version. A future tooling change could render
   the version, but that is out of scope here.
