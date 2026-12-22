@@ -18,8 +18,13 @@ import {
 } from "../../../test/fixtures/scripted-runtime.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
 import { Pipeline } from "../src/pipeline/context.ts";
-import { agentRules, customAgentRules } from "../src/policy/permissions.ts";
-import { renderWorkspace } from "../src/render/workspace.ts";
+import {
+  agentRules,
+  customAgentRules,
+  type PermissionRule,
+  ruleEffect,
+} from "../src/policy/permissions.ts";
+import { renderWorkspace, workspaceTestGlobs } from "../src/render/workspace.ts";
 import { OpencodeRuntime, splitModel } from "../src/runtime/adapters/opencode/index.ts";
 import { limited, RATE_LIMITED, RateLimiter } from "../src/runtime/rate-limit.ts";
 import {
@@ -483,6 +488,340 @@ describe("AgentRuntime port", () => {
             effect: "allow",
           });
         }
+      }
+      p.progress.stop();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("scenario: session permissions match rendered frontmatter", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-code-mode-"));
+    try {
+      const cfg = FactoryConfig.parse({
+        schemaVersion: 4,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: MODEL,
+          architect: MODEL,
+          reviewer: MODEL,
+          implementer: MODEL,
+          tester: MODEL,
+          explorer: MODEL,
+        },
+        codeMode: { enabled: true },
+        agents: [
+          {
+            id: "web-ui",
+            phase: "implementer",
+            description: "Web UI specialist",
+            prompt: "Build the UI.",
+            edits: ["src/ui/**"],
+            shell: ["bun test*"],
+            skills: ["design-system"],
+            web: true,
+            mcp: ["mantine_*"],
+          },
+          {
+            id: "plain-ui",
+            phase: "implementer",
+            description: "Offline UI specialist",
+            prompt: "Build the UI offline.",
+            edits: ["src/plain/**"],
+            web: false,
+          },
+        ],
+        runtime: { kind: "opencode", turnTimeoutMinutes: 4 },
+      });
+      const files = renderWorkspace(cfg);
+      const calls = [
+        {
+          agent: "orchestrator",
+          role: "orchestrator",
+          modelRole: "orchestrator",
+          skills: [],
+          mcpGrants: [],
+          execute: "deny",
+        },
+        {
+          agent: "architect",
+          role: "architect",
+          modelRole: "architect",
+          skills: [],
+          mcpGrants: [],
+          execute: "allow",
+        },
+        {
+          agent: "explorer",
+          role: "explorer",
+          modelRole: "explorer",
+          skills: [],
+          mcpGrants: [],
+          execute: "allow",
+        },
+        {
+          agent: "reviewer",
+          role: "reviewer",
+          modelRole: "reviewer",
+          skills: [],
+          mcpGrants: [],
+          execute: "allow",
+        },
+        {
+          agent: "contract-reviewer",
+          role: "contract-reviewer",
+          modelRole: "contractReviewer",
+          skills: [],
+          mcpGrants: [],
+          execute: "allow",
+        },
+        {
+          agent: "tester",
+          role: "tester",
+          modelRole: "tester",
+          skills: [],
+          mcpGrants: [],
+          execute: "allow",
+        },
+        {
+          agent: "implementer-app",
+          role: "implementer",
+          modelRole: "implementer",
+          skills: [],
+          mcpGrants: [],
+          execute: "allow",
+        },
+        {
+          agent: "web-ui",
+          role: "implementer",
+          modelRole: "implementer",
+          skills: ["design-system"],
+          mcpGrants: ["mantine_*"],
+          execute: "allow",
+        },
+        {
+          agent: "plain-ui",
+          role: "implementer",
+          modelRole: "implementer",
+          skills: [],
+          mcpGrants: [],
+          execute: "deny",
+        },
+      ] as const;
+      const runtime = new StubRuntime(() => ({ handoff: { task: "1.1" } }));
+      const p = new Pipeline(root, cfg, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        heartbeatMs: 0,
+      });
+      for (const call of calls) {
+        const before = runtime.calls.length;
+        await p.call({
+          changeId: "intake",
+          agent: call.agent,
+          role: call.role,
+          modelRole: call.modelRole,
+          context: {
+            directory: root,
+            workspace: root,
+            repo: "app",
+            task: "1.1",
+            touches: ["src/**"],
+          },
+          title: call.agent,
+          step: "1.1",
+          prompt: "Task 1.1",
+        });
+        const spec = runtime.calls[before]?.spec;
+        const rendered =
+          files.find((file) => file.path === `.opencode/agents/${call.agent}.md`)?.content ?? "";
+        const front = parseYaml(rendered.split("---\n")[1] ?? "") as {
+          permissions: PermissionRule[];
+        };
+        expect(spec?.permissions).toEqual(front.permissions);
+        expect(ruleEffect(front.permissions, "execute", "*")).toBe(call.execute);
+        expect(ruleEffect(spec?.permissions ?? [], "execute", "*")).toBe(
+          ruleEffect(front.permissions, "execute", "*"),
+        );
+        expect(spec?.skills).toEqual([...call.skills]);
+        expect(spec?.mcpGrants).toEqual([...call.mcpGrants]);
+      }
+      p.progress.stop();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("scenario: disabled rendered and session permissions are unchanged", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-code-mode-off-"));
+    try {
+      const cfg = FactoryConfig.parse({
+        schemaVersion: 4,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: MODEL,
+          architect: MODEL,
+          reviewer: MODEL,
+          implementer: MODEL,
+          tester: MODEL,
+          explorer: MODEL,
+        },
+        codeMode: { enabled: false },
+        agents: [
+          {
+            id: "web-ui",
+            phase: "implementer",
+            description: "Web UI specialist",
+            prompt: "Build the UI.",
+            edits: ["src/ui/**"],
+            shell: ["bun test*"],
+            skills: ["design-system"],
+            web: true,
+            mcp: ["mantine_*"],
+          },
+        ],
+        runtime: { kind: "opencode", turnTimeoutMinutes: 4 },
+      });
+      const files = renderWorkspace(cfg);
+      const calls = [
+        { agent: "orchestrator", role: "orchestrator", modelRole: "orchestrator" },
+        { agent: "architect", role: "architect", modelRole: "architect" },
+        { agent: "explorer", role: "explorer", modelRole: "explorer" },
+        { agent: "reviewer", role: "reviewer", modelRole: "reviewer" },
+        { agent: "contract-reviewer", role: "contract-reviewer", modelRole: "contractReviewer" },
+        { agent: "tester", role: "tester", modelRole: "tester" },
+        { agent: "implementer-app", role: "implementer", modelRole: "implementer" },
+        { agent: "web-ui", role: "implementer", modelRole: "implementer" },
+      ] as const;
+      const custom = cfg.agents[0];
+      if (custom === undefined) throw new Error("expected the web-ui custom agent");
+      const runtime = new StubRuntime(() => ({ handoff: { task: "1.1" } }));
+      const p = new Pipeline(root, cfg, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        heartbeatMs: 0,
+      });
+      for (const call of calls) {
+        const before = runtime.calls.length;
+        await p.call({
+          changeId: "intake",
+          agent: call.agent,
+          role: call.role,
+          modelRole: call.modelRole,
+          context: {
+            directory: root,
+            workspace: root,
+            repo: "app",
+            task: "1.1",
+            touches: ["src/**"],
+          },
+          title: call.agent,
+          step: "1.1",
+          prompt: "Task 1.1",
+        });
+        const spec = runtime.calls[before]?.spec;
+        const rendered =
+          files.find((file) => file.path === `.opencode/agents/${call.agent}.md`)?.content ?? "";
+        const front = parseYaml(rendered.split("---\n")[1] ?? "") as {
+          permissions: PermissionRule[];
+        };
+        const expected =
+          call.agent === "web-ui"
+            ? customAgentRules(custom.phase, {
+                edits: custom.edits,
+                shell: custom.shell,
+                skills: custom.skills.length > 0,
+                web: custom.web,
+                mcp: custom.mcp,
+              })
+            : agentRules(
+                call.role,
+                call.role === "tester" ? workspaceTestGlobs(cfg) : [],
+                call.role === "orchestrator" ? {} : { web: true },
+              );
+        expect(front.permissions).toEqual(expected);
+        expect(spec?.permissions).toEqual(expected);
+        expect(ruleEffect(front.permissions, "execute", "*")).toBe("deny");
+        expect(ruleEffect(spec?.permissions ?? [], "execute", "*")).toBe("deny");
+      }
+      p.progress.stop();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("scenario: disabled rendered and session permissions are unchanged when codeMode is omitted", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loomwright-code-mode-default-"));
+    try {
+      const cfg = FactoryConfig.parse({
+        schemaVersion: 4,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: MODEL,
+          architect: MODEL,
+          reviewer: MODEL,
+          implementer: MODEL,
+          tester: MODEL,
+          explorer: MODEL,
+        },
+        agents: [
+          {
+            id: "web-ui",
+            phase: "implementer",
+            description: "Web UI specialist",
+            prompt: "Build the UI.",
+            web: true,
+          },
+        ],
+        runtime: { kind: "opencode", turnTimeoutMinutes: 4 },
+      });
+      expect(cfg.codeMode).toEqual({ enabled: false });
+      const files = renderWorkspace(cfg);
+      const calls = [
+        { agent: "orchestrator", role: "orchestrator", modelRole: "orchestrator" },
+        { agent: "architect", role: "architect", modelRole: "architect" },
+        { agent: "implementer-app", role: "implementer", modelRole: "implementer" },
+        { agent: "web-ui", role: "implementer", modelRole: "implementer" },
+      ] as const;
+      const runtime = new StubRuntime(() => ({ handoff: { task: "1.1" } }));
+      const p = new Pipeline(root, cfg, {
+        runtime,
+        out: () => {},
+        signal: new AbortController().signal,
+        heartbeatMs: 0,
+      });
+      for (const call of calls) {
+        const before = runtime.calls.length;
+        await p.call({
+          changeId: "intake",
+          agent: call.agent,
+          role: call.role,
+          modelRole: call.modelRole,
+          context: {
+            directory: root,
+            workspace: root,
+            repo: "app",
+            task: "1.1",
+            touches: ["src/**"],
+          },
+          title: call.agent,
+          step: "1.1",
+          prompt: "Task 1.1",
+        });
+        const spec = runtime.calls[before]?.spec;
+        const rendered =
+          files.find((file) => file.path === `.opencode/agents/${call.agent}.md`)?.content ?? "";
+        const front = parseYaml(rendered.split("---\n")[1] ?? "") as {
+          permissions: PermissionRule[];
+        };
+        expect(spec?.permissions).toEqual(front.permissions);
+        expect(ruleEffect(front.permissions, "execute", "*")).toBe("deny");
+        expect(ruleEffect(spec?.permissions ?? [], "execute", "*")).toBe("deny");
       }
       p.progress.stop();
     } finally {

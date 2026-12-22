@@ -2,15 +2,33 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { fixtureGit } from "../../../test/fixtures/workspaces.ts";
 import { gitOut } from "../../../test/helpers.ts";
 import { renderInitialConfig } from "../src/config/render.ts";
-import { FactoryConfig, type FactoryConfigInput, modelFor } from "../src/config/schema.ts";
+import {
+  FactoryConfig,
+  type FactoryConfigInput,
+  modelFor,
+  type Role,
+} from "../src/config/schema.ts";
 import { detectContracts } from "../src/detect/contracts.ts";
 import { listFiles } from "../src/detect/walk.ts";
 import type { Detection } from "../src/detect/workspace.ts";
 import { refineRequest, requestSlug } from "../src/pipeline/refine.ts";
-import { renderWorkspace } from "../src/render/workspace.ts";
+import {
+  type AgentRole,
+  agentRules,
+  customAgentRules,
+  type PermissionRule,
+  ruleEffect,
+} from "../src/policy/permissions.ts";
+import {
+  customAgentAccess,
+  renderWorkspace,
+  roleAccess,
+  workspaceTestGlobs,
+} from "../src/render/workspace.ts";
 import { agentForTask } from "../src/tasks/routing.ts";
 import { archiveLegacySetups } from "../src/workspace/legacy.ts";
 
@@ -290,6 +308,168 @@ describe("v3 context config", () => {
     });
     expect(agentForTask(cfg, "app", ["src/ui/Button.tsx"]).agent).toBe("ui");
     expect(agentForTask(cfg, "app", ["src/domain/price.ts"]).agent).toBe("implementer-app");
+  });
+});
+
+describe("code mode rendered permissions", () => {
+  const safeRoles: readonly AgentRole[] = [
+    "architect",
+    "explorer",
+    "reviewer",
+    "contract-reviewer",
+    "tester",
+    "implementer",
+  ];
+  const allRoles: readonly AgentRole[] = ["orchestrator", ...safeRoles];
+  const modelRole: Record<AgentRole, Role> = {
+    orchestrator: "orchestrator",
+    architect: "architect",
+    explorer: "explorer",
+    reviewer: "reviewer",
+    "contract-reviewer": "contractReviewer",
+    tester: "tester",
+    implementer: "implementer",
+  };
+
+  function permissionsFromContent(content: string): readonly PermissionRule[] {
+    const parsed = parseYaml(content.split("---\n")[1] ?? "") as {
+      permissions?: PermissionRule[];
+    };
+    return parsed.permissions ?? [];
+  }
+
+  function frontmatterPermissions(cfg: FactoryConfig, path: string): readonly PermissionRule[] {
+    const content = renderWorkspace(cfg).find((file) => file.path === path)?.content ?? "";
+    return permissionsFromContent(content);
+  }
+
+  function agentPath(role: AgentRole): string {
+    return `.opencode/agents/${role === "implementer" ? "implementer-app" : role}.md`;
+  }
+
+  function assertDisabled(cfg: FactoryConfig, custom: FactoryConfig["agents"][number]): void {
+    for (const role of allRoles) {
+      const access = roleAccess(cfg, role, modelRole[role]);
+      const expected = agentRules(
+        role,
+        role === "tester" ? workspaceTestGlobs(cfg) : [],
+        role === "orchestrator" ? {} : { web: true },
+      );
+      expect(access.permissions).toEqual(expected);
+      expect(ruleEffect(access.permissions, "execute", "*")).toBe("deny");
+      const rendered = frontmatterPermissions(cfg, agentPath(role));
+      expect(rendered).toEqual(access.permissions);
+      expect(ruleEffect(rendered, "execute", "*")).toBe("deny");
+    }
+    const access = customAgentAccess(custom, cfg.codeMode.enabled);
+    const expected = customAgentRules(custom.phase, {
+      edits: custom.edits,
+      shell: custom.shell,
+      skills: custom.skills.length > 0,
+      web: custom.web,
+      mcp: custom.mcp,
+    });
+    expect(access.permissions).toEqual(expected);
+    expect(ruleEffect(access.permissions, "execute", "*")).toBe("deny");
+    const rendered = frontmatterPermissions(cfg, `.opencode/agents/${custom.id}.md`);
+    expect(rendered).toEqual(access.permissions);
+    expect(ruleEffect(rendered, "execute", "*")).toBe("deny");
+    for (const file of renderWorkspace(cfg)) {
+      if (!file.path.startsWith(".opencode/agents/")) continue;
+      expect(ruleEffect(permissionsFromContent(file.content), "execute", "*")).toBe("deny");
+    }
+  }
+
+  test("scenario: enabled rendered agents allow execute", () => {
+    const cfg = config({ codeMode: { enabled: true } });
+    for (const role of safeRoles) {
+      const permissions = frontmatterPermissions(cfg, agentPath(role));
+      expect(ruleEffect(permissions, "execute", "*")).toBe("allow");
+    }
+    expect(ruleEffect(frontmatterPermissions(cfg, agentPath("orchestrator")), "execute", "*")).toBe(
+      "deny",
+    );
+  });
+
+  test("scenario: enabled custom agents follow web access", () => {
+    const cfg = config({
+      codeMode: { enabled: true },
+      agents: [
+        {
+          id: "webby",
+          phase: "implementer",
+          description: "Web implementer",
+          prompt: "Build the web UI.",
+          web: true,
+        },
+        {
+          id: "noweb",
+          phase: "implementer",
+          description: "Offline implementer",
+          prompt: "Build the offline UI.",
+          web: false,
+        },
+      ],
+    });
+    expect(
+      ruleEffect(frontmatterPermissions(cfg, ".opencode/agents/webby.md"), "execute", "*"),
+    ).toBe("allow");
+    expect(
+      ruleEffect(frontmatterPermissions(cfg, ".opencode/agents/noweb.md"), "execute", "*"),
+    ).toBe("deny");
+    const web = cfg.agents.find((agent) => agent.id === "webby");
+    const noWeb = cfg.agents.find((agent) => agent.id === "noweb");
+    if (web === undefined || noWeb === undefined) throw new Error("missing custom agents");
+    expect(
+      ruleEffect(customAgentAccess(web, cfg.codeMode.enabled).permissions, "execute", "*"),
+    ).toBe("allow");
+    expect(
+      ruleEffect(customAgentAccess(noWeb, cfg.codeMode.enabled).permissions, "execute", "*"),
+    ).toBe("deny");
+  });
+
+  test("scenario: disabled rendered and session permissions are unchanged", () => {
+    const cfg = config({
+      codeMode: { enabled: false },
+      agents: [
+        {
+          id: "webby",
+          phase: "implementer",
+          description: "Web implementer",
+          prompt: "Build the web UI.",
+          edits: ["src/ui/**"],
+          shell: ["bun test*"],
+          skills: ["design-system"],
+          web: true,
+          mcp: ["mantine_*"],
+        },
+      ],
+    });
+    const custom = cfg.agents[0];
+    if (custom === undefined) throw new Error("expected the webby custom agent");
+    assertDisabled(cfg, custom);
+  });
+
+  test("scenario: disabled rendered and session permissions are unchanged when codeMode is omitted", () => {
+    expect(config().codeMode).toEqual({ enabled: false });
+    const cfg = config({
+      agents: [
+        {
+          id: "webby",
+          phase: "implementer",
+          description: "Web implementer",
+          prompt: "Build the web UI.",
+          edits: ["src/ui/**"],
+          shell: ["bun test*"],
+          skills: ["design-system"],
+          web: true,
+          mcp: ["mantine_*"],
+        },
+      ],
+    });
+    const custom = cfg.agents[0];
+    if (custom === undefined) throw new Error("expected the webby custom agent");
+    assertDisabled(cfg, custom);
   });
 });
 
