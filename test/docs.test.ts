@@ -679,16 +679,24 @@ describe("documentation", () => {
     expect(read("docs/decisions/README.md")).toContain("| [0045](0045-opencode-feature-floors.md)");
   });
 
+  // scenario: the ADR is valid and indexed
   test("ADR-0046 records the event stream", () => {
     const adr = read("docs/decisions/0046-typed-event-stream.md");
     expect(adr.startsWith("# 0046 — ")).toBe(true);
     expect(adr).toContain("## Context");
     expect(adr).toContain("## Decision");
     expect(adr).toContain("## Consequences");
+    expect(adr).toContain("JSONL");
+    expect(adr).toContain("`seq` is allocated in the driving process");
+    expect(adr).toContain("The protocol is versioned (`PROTOCOL_VERSION = 1`)");
+    expect(adr).toContain("There is one writer");
+    expect(adr).toContain("minimal file inbox");
+    expect(adr).toContain("(`answer`, `pause`)");
     expect(adr).not.toContain("Loomwright");
     expect(read("docs/decisions/README.md")).toContain("| [0046](0046-typed-event-stream.md)");
   });
 
+  // scenario: the ADR is valid and indexed
   test("ADR-0050 records the immediate answer path", () => {
     const adr = read("docs/decisions/0050-answer-without-driver.md");
     expect(adr.startsWith("# 0050 — ")).toBe(true);
@@ -696,6 +704,10 @@ describe("documentation", () => {
     expect(adr).toContain("## Decision");
     expect(adr).toContain("## Consequences");
     expect(adr).toContain("ADR-0046");
+    expect(adr).toContain("This ADR extends ADR-0046");
+    expect(adr).toContain(
+      "With no live driver the writing process persists the answer immediately",
+    );
     expect(adr).toContain("a live follower drops the late duplicate");
     expect(adr).not.toContain("Loomwright");
     expect(read("docs/decisions/README.md")).toContain("| [0050](0050-answer-without-driver.md)");
@@ -774,6 +786,7 @@ describe("documentation", () => {
       expect(bench, term).toContain(term);
   });
 
+  // scenario: README lists the config key
   test("README lists the config key for commit subjects", () => {
     const config = read("docs/guide/configuration.md");
     const commitsRow = config.split("\n").find((line) => line.startsWith("| `commits."));
@@ -782,6 +795,7 @@ describe("documentation", () => {
     expect(commitsRow).toContain("72");
   });
 
+  // scenario: ADR-0061 is indexed
   test("ADR-0061 is indexed and records the subject rules", () => {
     const adr = read("docs/decisions/0061-task-commit-subjects.md");
     expect(adr.startsWith("# 0061 — ")).toBe(true);
@@ -798,6 +812,12 @@ describe("documentation", () => {
     expect(cli).toContain("default `72`");
     expect(cli).toContain("full title is placed in the commit body");
     expect(cli).toContain("fix(<path>):");
+    expect(cli).toContain("strips a known Conventional Commit prefix");
+    expect(cli).toContain("An area or package prefix (`<area>: <text>`) becomes the scope");
+    expect(cli).toContain("fix(<path>): <first clause>");
+    expect(cli).toContain(
+      "The full finding (severity, what, problem, fix, impact, location) goes in the commit body",
+    );
   });
 
   // scenario: event stream facts and anchors are preserved
@@ -942,6 +962,7 @@ describe("documentation", () => {
   });
 
   // scenario: event stream facts and anchors are preserved
+  // scenario: the event docs cover the contract
   test("docs/events.md covers the contract", () => {
     const events = read("docs/events.md");
     for (const topic of [
@@ -974,6 +995,25 @@ describe("documentation", () => {
     expect(events).toContain("the one exception: that missing-run case keeps the inbox write");
     expect(events).toContain("leaves the file");
     expect(read("docs/cli.md")).toContain("docs/events.md");
+
+    // The contract clauses the scenario names.
+    expect(events).toContain("six-field envelope");
+    expect(events).toContain("## The sequence rule");
+    expect(events).toContain("## The event families");
+    expect(events).toContain("## The 8 KiB cap and truncation references");
+    expect(events).toContain("## Redaction");
+    expect(events).toContain("## The single writer");
+    expect(events).toContain("## Reader semantics");
+    expect(events).toContain("The reader ignores a trailing partial line.");
+    expect(events).toContain("duplicates are not gaps");
+    expect(events).toContain("## The command inbox");
+    expect(events).toContain("`pause` stays an inbox request consumed at a safe point.");
+    expect(events).toContain("## The additive evolution checklist");
+    expect(events).toContain("## The two consumers");
+    expect(events).toContain("`loomwright events <runId> --json`");
+    expect(events).toContain("`loomwright status <runId> --watch`");
+    expect(events).toContain("With no live driver, the writing process writes the answer directly");
+    expect(events).toContain("keeps the inbox write and leaves the file");
   });
 
   // scenario: deprecation rows and sections are preserved
@@ -998,6 +1038,7 @@ describe("documentation", () => {
   });
 
   // scenario: event stream and plugin anchors are preserved
+  // scenario: the architecture and README mention the stream
   test("the architecture and README mention the event stream", () => {
     const architecture = read("docs/architecture.md");
     expect(architecture).toContain(".factory/events/");
@@ -1006,6 +1047,19 @@ describe("documentation", () => {
     expect(architecture).toContain("live-driver");
     expect(architecture).toContain("packages/core/src/events/");
     expect(read("docs/guide/change-flow.md")).toContain("loomwright events");
+
+    // The file table and module table name the stream and its writer path.
+    const lines = architecture.split("\n");
+    const eventsFileRow = lines.find((line) => line.startsWith("| `.factory/events/<id>.jsonl`"));
+    expect(eventsFileRow).toBeDefined();
+    expect(eventsFileRow).toContain("typed `RunEvent` stream");
+    const eventsModuleRow = lines.find((line) => line.startsWith("| Events"));
+    expect(eventsModuleRow).toBeDefined();
+    expect(eventsModuleRow).toContain("packages/core/src/events/");
+    const commandsRow = lines.find((line) => line.startsWith("| `.factory/commands/<id>/`"));
+    expect(commandsRow).toBeDefined();
+    expect(commandsRow).toContain("live-driver");
+    expect(commandsRow).toContain("`answer`");
   });
 
   test("the docs describe the 2.x range and the mcp.roles floor", () => {
@@ -1416,6 +1470,28 @@ describe("terminal UI documentation", () => {
     expect(tui).toContain("detached CLI children");
     expect(tui).toContain("in-process");
 
+    // The scenario's flow and rule clauses.
+    expect(tui).toContain("Press `Tab` to switch between text mode and file mode.");
+    expect(tui).toContain("The UI persists an answer immediately when no driver owns the run.");
+    expect(tui).toContain("The panel lists every spec finding 1-based");
+    expect(tui).toContain("Confirming launches the reword child detached");
+    expect(tui).toContain("When a line's event names a `.factory/logs/` file");
+    expect(tui).toContain("The UI never opens the file.");
+    expect(tui).toContain("A task's scope is its own step lines only.");
+    expect(tui).toContain("collapses the overlay to the coral banner");
+    expect(tui).toContain("removes the run's worktrees and run state");
+    expect(tui).toContain("landing pushes nothing");
+    expect(tui).toContain("loomwright tui [--replay <file>] [--once] [--ascii]");
+    expect(tui).toContain(
+      "Every state carries a glyph and a label and never relies on colour alone.",
+    );
+    expect(tui).toContain("Nothing paints a background.");
+    expect(tui).toContain("The UI writes no colour outside the token module.");
+    expect(tui).toContain(
+      "`--replay` renders a recorded stream through the same tree and view-model as a live run",
+    );
+    expect(tui).toContain("The UI never claims the answer was applied");
+
     const readme = read("README.md");
     expect(readme).not.toContain("## Watching and driving from the terminal");
 
@@ -1427,6 +1503,15 @@ describe("terminal UI documentation", () => {
     expect(cli).toContain("in-process");
     expect(cli).toContain("`l`");
     expect(cli).toContain("docs/tui.md");
+
+    const architectureDocs = read("docs/architecture.md");
+    const tuiRow = architectureDocs.split("\n").find((line) => line.startsWith("| TUI"));
+    expect(tuiRow).toBeDefined();
+    expect(tuiRow).toContain("packages/tui/src/");
+
+    const events = read("docs/events.md");
+    const approvalFamily = events.split("### approval")[1]?.split("\n### ")[0] ?? "";
+    expect(approvalFamily).toContain("approval.pending");
   });
 
   test("the size is measured, not estimated, and the ADR is valid and indexed", () => {
@@ -1437,7 +1522,13 @@ describe("terminal UI documentation", () => {
     expect(adr).toContain("## Consequences");
     expect(adr).toContain("Ink **6.4.0**");
     expect(adr).toContain("React **19.3.1**");
+    expect(adr).toContain("A second lazy bundle");
+    expect(adr).toContain("Detached children");
+    expect(adr).toContain("Approval is an overlay driven by the run phase");
     expect(adr).toContain("approval.pending");
+    expect(adr).toContain("`--replay <file>` renders a recorded JSONL event stream");
+    expect(adr).toContain("`l` lands a `done` run only");
+    expect(adr.replace(/\s+/g, " ")).toContain("merge happens locally and nothing is pushed");
     expect(adr).toContain("--replay");
     expect(adr).not.toContain("about 1 MB");
     expect(adr).toMatch(/\d{1,3}(,\d{3})* bytes/);
@@ -1452,6 +1543,9 @@ describe("terminal UI documentation", () => {
     expect(next).toContain("## Consequences");
     expect(next).toContain("Ink 6.4.0");
     expect(next).toContain("React 19.3.1");
+    expect(next).toContain("Scroll is view state.");
+    expect(next).toContain("One scope derivation.");
+    expect(next).toContain("The approval overlay collapses to its coral banner");
     expect(next).not.toContain("[");
     expect(next).not.toContain("Loomwright");
 
@@ -2422,13 +2516,64 @@ describe("guide change flow", () => {
       'read("docs/guide/troubleshooting.md")',
       'read("docs/guide/refinement-and-quick-tasks.md")',
       'read("docs/guide/change-flow.md")',
+      'expect(read("docs/guide/change-flow.md")).toContain("loomwright events")',
+      'read("docs/events.md")',
+      'read("docs/guide/install.md")',
+      'expect(doctorRow).toContain("replaces the script lookup")',
+      'expect(workflowRow).toContain("clarifyTimeoutMinutes")',
       'read("docs/tui.md")',
+      'expect(read("docs/tui.md")).toContain("Toggle the rewords mode for the selected run")',
       'read("docs/development.md")',
       'read("docs/adding-a-language-profile.md")',
       'read("docs/releasing.md")',
+      'expect(development).toContain("packages/protocol")',
+      'expect(profile).toContain("packages/core/src/config/schema.ts")',
+      'expect(releasing).toContain("packages/cli/CHANGELOG.md")',
       "expect(pages.length).toBe(8)",
       'expect(pages).toContain("docs/guide/troubleshooting.md")',
     ])
       expect(before, term).toContain(term);
+  });
+
+  // scenario: only docs, site config and tests change
+  test("only docs, site config and tests change", () => {
+    const changeId = "slim-readme-into-docs";
+    const base = changeBase(changeId);
+    const tip = changeTip(changeId);
+    const changed = git("diff", "--name-only", base, tip)
+      .split("\n")
+      .filter(Boolean)
+      .filter((file) => !file.startsWith(`openspec/changes/${changeId}/`))
+      .filter((file) => !file.startsWith("factory-records/"))
+      .sort();
+    expect(changed.length).toBeGreaterThan(0);
+    for (const file of changed) {
+      const allowed =
+        file === "README.md" ||
+        file === "zensical.toml" ||
+        file === "test/docs.test.ts" ||
+        file === "test/rename-cleanup-docs.test.ts" ||
+        file.startsWith("docs/");
+      expect(allowed, file).toBe(true);
+    }
+    for (const untouched of [
+      "docs/cli.md",
+      "docs/tui.md",
+      "docs/events.md",
+      "docs/deprecations.md",
+      "docs/runtime-adapters.md",
+      "ARCHITECTURE.md",
+    ]) {
+      expect(changed, untouched).not.toContain(untouched);
+    }
+    for (const prefix of ["docs/decisions/", "packages/", "templates/", ".changeset/"]) {
+      expect(
+        changed.filter((file) => file.startsWith(prefix)),
+        prefix,
+      ).toEqual([]);
+    }
+    expect(
+      changed.filter((file) => file === "package.json" || file.endsWith("/package.json")),
+    ).toEqual([]);
   });
 });
