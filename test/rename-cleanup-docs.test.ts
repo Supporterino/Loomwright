@@ -74,7 +74,8 @@ describe("release-readiness", () => {
   });
 
   test("README release steps are linked", () => {
-    expect(checklist).toContain("../README.md#releasing");
+    expect(checklist).toContain("releasing.md#releasing");
+    expect(checklist).not.toContain("../README.md#releasing");
   });
 
   test("trusted-publisher details are exact", () => {
