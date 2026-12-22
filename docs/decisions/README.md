@@ -67,3 +67,4 @@ Short ADRs for every choice the build prompt did not lock. Format: Context / Dec
 | [0061](0061-task-commit-subjects.md)            | Task commit subjects: prefix parsing, length cap and finding fixes   |
 | [0062](0062-clarify-waiting-state.md)           | Clarify waiting state: waiting heartbeat, pending questions, timeout |
 | [0063](0063-agent-runtime-port.md)              | Agent runtime port and capability model                              |
+| [0064](0064-code-mode.md)                       | Opt-in opencode Code Mode                                            |

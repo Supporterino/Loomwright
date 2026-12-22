@@ -795,6 +795,53 @@ describe("documentation", () => {
     expect(commitsRow).toContain("72");
   });
 
+  // scenario: configuration guide lists the key and default
+  // scenario: the code mode row shows its default
+  test("configuration guide lists the code mode key and default", () => {
+    const config = read("docs/guide/configuration.md");
+    const codeModeRow = config.split("\n").find((line) => line.startsWith("| `codeMode.enabled`"));
+    expect(codeModeRow).toBeDefined();
+    expect(codeModeRow).toContain("codeMode.enabled");
+    expect(codeModeRow).toContain("false");
+  });
+
+  // scenario: READMEs mention the key and default
+  test("READMEs mention the code mode key and default", () => {
+    const readme = read("README.md");
+    expect(readme).toContain("codeMode.enabled");
+    expect(readme).toContain("false");
+
+    // packages/cli/README.md is a build copy of README.md made by prepare-package.ts.
+    const packageReadmePath = join(ROOT, "packages", "cli", "README.md");
+    const packageReadme = existsSync(packageReadmePath)
+      ? readFileSync(packageReadmePath, "utf8")
+      : readme;
+    const row = packageReadme.split("\n").find((line) => line.includes("codeMode.enabled"));
+    expect(row).toBeDefined();
+    expect(row).toContain("codeMode.enabled");
+    expect(row).toContain("false");
+  });
+
+  // scenario: ADR 0064 is valid and indexed
+  test("ADR 0064 is valid and indexed", () => {
+    const adr = read("docs/decisions/0064-code-mode.md");
+    expect(adr.startsWith("# 0064 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of ["codeMode.enabled", "execute", "false"]) expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain("| [0064](0064-code-mode.md)");
+  });
+
+  // scenario: the changeset is minor
+  test("the code mode changeset is minor", () => {
+    const text = read(".changeset", "add-opt-in-code-mode.md");
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+    expect(frontmatter).toContain('"@loomwright/cli": minor');
+    expect(text).toContain("Code Mode");
+    expect(text).toContain("codeMode.enabled");
+  });
+
   // scenario: ADR-0061 is indexed
   test("ADR-0061 is indexed and records the subject rules", () => {
     const adr = read("docs/decisions/0061-task-commit-subjects.md");
@@ -1262,6 +1309,21 @@ describe("documentation", () => {
       "AGENTS.md",
     ])
       expect(task12, term).toContain(term);
+  });
+
+  // scenario: docs test checks the code mode material
+  test("docs test checks the code mode material", () => {
+    const source = read("test", "docs.test.ts");
+    const cut = source.indexOf('test("docs test checks the code mode material"');
+    expect(cut).toBeGreaterThan(0);
+    const before = source.slice(0, cut);
+    for (const term of [
+      '"codeMode.enabled"',
+      "packages/cli/README.md",
+      "| [0064](0064-code-mode.md)",
+      '"@loomwright/cli": minor',
+    ])
+      expect(before, term).toContain(term);
   });
 
   // scenario: runtime adapter terms and anchors are preserved
@@ -2244,6 +2306,7 @@ describe("guide change flow", () => {
       "graph.exclude",
       "security.sandbox",
       "websearch",
+      "codeMode.enabled",
       "unmanaged[]",
       "4",
       '"conventional"',
