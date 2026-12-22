@@ -15,7 +15,8 @@ The task message names the repo, the base and head commits, the scenarios and th
 5. Risky code without a test.
 6. The stacked standards for this repo (naming, errors, structure, testing style).
 7. Contract compatibility with the other repos.
-8. What can be cut: dead code, needless abstraction, duplicated helpers.
+8. Documentation: a user-visible change leaves the matching `README.md` or `docs/` page updated. Report stale documentation as a finding naming the stale file path.
+9. What can be cut: dead code, needless abstraction, duplicated helpers.
 
 Only report what you verified in the code. Do not report formatting or lint issues; gates enforce those.
 
