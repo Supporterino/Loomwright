@@ -2,6 +2,18 @@
 
 All notable changes per release. `loomwright update` applies them to an installed workspace (see [docs/cli.md](docs/cli.md#update)).
 
+## 1.9.0
+
+### Minor Changes
+
+- 94abca3: Add opt-in opencode Code Mode behind `codeMode.enabled` (default `false`) for safe built-in roles and `web: true` custom agents.
+- 1cdcc29: Render and complete the full `factory.config.jsonc` on `init` and `update`, adding missing keys, blocks and comments while keeping existing values and comments.
+
+### Patch Changes
+
+- 6f6437e: Internal agent runtime port and opencode adapter refactor with no feature change.
+- 8e5e5d4: Agent prompts and rendered workspace rules now require updating matching documentation when a change affects user-visible behaviour: the architect includes docs files in task touches, the implementer updates them or blocks when they lie outside `touches`, and the reviewer reports stale docs.
+
 ## 1.8.0
 
 ### Minor Changes
