@@ -1077,6 +1077,48 @@ describe("documentation", () => {
       expect(body, term).toContain(term);
   });
 
+  // scenario: rendered and protected files are unchanged
+  test("rendered and protected files are unchanged by the docs-upkeep change", () => {
+    const changeId = "require-docs-updates-in-agents";
+    const base = changeBase(changeId);
+    const tip = changeTip(changeId);
+    const changed = git("diff", "--name-only", base, tip)
+      .split("\n")
+      .filter(Boolean)
+      .filter((file) => !file.startsWith(`openspec/changes/${changeId}/`));
+    expect(changed.length).toBeGreaterThan(0);
+    expect(changed).not.toContain("AGENTS.md");
+    expect(changed.filter((file) => file.startsWith(".opencode/"))).toEqual([]);
+    expect(
+      changed.filter(
+        (file) =>
+          file.startsWith("packages/core/src/plugin/") ||
+          file.startsWith("packages/core/src/policy/"),
+      ),
+    ).toEqual([]);
+  });
+
+  // scenario: change report names the regeneration follow-up
+  test("the docs-upkeep change report names the regeneration follow-up", () => {
+    const active = "openspec/changes/require-docs-updates-in-agents";
+    const changeDir = existsSync(join(ROOT, active))
+      ? active
+      : (readdirSync(join(ROOT, "openspec/changes/archive"))
+          .filter((name) => name.endsWith("-require-docs-updates-in-agents"))
+          .map((name) => `openspec/changes/archive/${name}`)[0] ?? active);
+    const design = read(changeDir, "design.md");
+    for (const term of [
+      "change report names the human follow-up",
+      "after landing",
+      "bun run build",
+      "loomwright update",
+      "base branch",
+      ".opencode/agents/*.md",
+      "AGENTS.md",
+    ])
+      expect(design, term).toContain(term);
+  });
+
   // scenario: runtime adapter terms and anchors are preserved
   test("rendering stays opencode-specific for now", () => {
     const adr = read("docs/decisions/0063-agent-runtime-port.md");
