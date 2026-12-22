@@ -97,10 +97,10 @@ Root `ARCHITECTURE.md` SHALL be a short redirect that links to `docs/architectur
 
 ### Requirement: Architecture move scope
 
-The change SHALL edit `ARCHITECTURE.md`, `docs/architecture.md`, `zensical.toml`, `docs/index.md` and `test/docs.test.ts` only; `README.md` changes only under the slim-README link rule. It MUST NOT edit `docs/decisions/`, `docs/research/`, `docs/audit/`, `docs/e2e/`, `AGENTS.md`, `.opencode/`, product source, package manifests or changesets.
+The change SHALL edit `ARCHITECTURE.md`, `docs/architecture.md`, `zensical.toml`, `docs/index.md` and `test/docs.test.ts` only; `README.md` changes only under the slim-README link rule. It MUST NOT edit `docs/decisions/`, `docs/research/`, `docs/audit/`, `docs/e2e/`, `AGENTS.md`, `.opencode/`, product source, package manifests or changesets. Outside `openspec/changes/move-architecture-page/` and `factory-records/`, the diff SHALL contain only those edited files.
 
 #### Scenario: only docs, site config and tests change
 
 - **WHEN** the change diff is read
-- **THEN** it contains only `ARCHITECTURE.md`, `docs/architecture.md`, `zensical.toml`, `docs/index.md`, `test/docs.test.ts` and, if the slim rule applies, `README.md`
+- **THEN** outside `openspec/changes/move-architecture-page/` and `factory-records/` it contains only `ARCHITECTURE.md`, `docs/architecture.md`, `zensical.toml`, `docs/index.md`, `test/docs.test.ts` and, if the slim rule applies, `README.md`
 - **AND** no ADR, research, audit, E2E doc, `AGENTS.md`, `.opencode/`, source file, package manifest or changeset changes

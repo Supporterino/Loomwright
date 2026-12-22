@@ -10,13 +10,14 @@ page that list the reference pages.
 
 ## Decisions
 
-1. **Add an `architecture-page` capability; modify `docs-site` and `documentation`.** The new
+1. **Add an `architecture-page` capability; modify `docs-site`, `documentation`,
+   `typed-event-stream`, `monorepo-layout`, `factory-tui` and `reference-pages`.** The new
    capability covers the moved page, its style, preserved facts and anchors, the root redirect,
    the README link rule and the scope limit. `docs-site` changes its Reference nav and landing
    page requirements; `documentation` changes its current-facing docs requirement to name
-   `docs/architecture.md`. Rejected: leaving the existing specs to drift, or rewriting long
-   `typed-event-stream` and `monorepo-layout` requirements here; both still name root
-   `ARCHITECTURE.md` and stay out of scope.
+   `docs/architecture.md`; the four other specs change their root `ARCHITECTURE.md` references
+   to `docs/architecture.md` so they do not expect content at the redirect. Rejected: leaving
+   the existing specs to drift, which would make the spec suite contradict itself.
 2. **Move the content and rewrite prose only.** `docs/architecture.md` keeps every table,
    command block, Mermaid diagram source, state machine and path byte-identical except for the
    three link targets. The rewrite follows `docs/writing-style.md` and leaves every technical
@@ -58,8 +59,9 @@ None. No API schema, event, Helm values or config key changes.
   introduce a backticked `src/` path. Run `bun test test/docs.test.ts` after the move.
 - **STE compliance is review-checked.** No linter enforces active voice or sentence length;
   the reviewer compares `docs/architecture.md` with `docs/writing-style.md`.
-- **Stale specs stay.** `typed-event-stream` and `monorepo-layout` still name root
-  `ARCHITECTURE.md`; changing them is outside this change.
+- **Other root-path references stay.** Historical docs under `docs/decisions/`,
+  `docs/research/`, `docs/audit/` and `docs/e2e/` keep their `ARCHITECTURE.md` references;
+  the four affected capability specs now point at `docs/architecture.md` instead.
 - **Stale architecture claims stay.** The rewrite does not fix factual drift; record any
   mismatch found in the change report.
 - **README slim rule is an assumption.** The README is not slim today, so no README edit is
