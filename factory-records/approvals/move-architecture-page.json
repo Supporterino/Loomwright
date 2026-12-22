@@ -1,0 +1,15 @@
+{
+  "changeId": "move-architecture-page",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "b4cddbf1924672ac7b74a3819b87b7f410d3e36b",
+  "hash": "7cd7e3f11e94c2a271f13c209132ba482068bedd16a1ae653792e0ed0b9f4915",
+  "approvedAt": "2026-12-22T09:25:58.186Z",
+  "history": [
+    {
+      "hash": "3146b46ac0ff85b570fd12a9819909fe3c2bd1328110cdcfadc1e067a80df35c",
+      "specCommit": "84f3a0a58a94af57d0e111a05a19aaf4e2625cb4",
+      "at": "2026-12-22T08:55:25.250Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
