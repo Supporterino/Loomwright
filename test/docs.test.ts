@@ -830,12 +830,16 @@ describe("documentation", () => {
   });
 
   // scenario: the changeset is minor
-  test("the code mode changeset is minor", () => {
-    const text = read(".changeset", "add-opt-in-code-mode.md");
-    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
-    expect(frontmatter).toContain('"@loomwright/cli": minor');
-    expect(text).toContain("Code Mode");
-    expect(text).toContain("codeMode.enabled");
+  test("the code mode release is minor", () => {
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.9.0");
+    const end = changelog.indexOf("## 1.8.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
+    expect(minor).toContain("Code Mode");
+    expect(minor).toContain("codeMode.enabled");
   });
 
   // scenario: ADR-0061 is indexed
@@ -1229,22 +1233,27 @@ describe("documentation", () => {
     expect(cli).toContain('"opencode"');
   });
 
-  test("the changeset exists and is a patch", () => {
-    const text = read(".changeset", "introduce-agent-runtime-port.md");
-    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
-    expect(frontmatter).toContain('"@loomwright/cli": patch');
-    expect(text.toLowerCase()).toContain("runtime");
-    expect(text.toLowerCase()).toContain("port");
-    expect(text.toLowerCase()).toContain("adapter");
-    expect(text.toLowerCase()).toContain("refactor");
+  test("the runtime port release is a patch", () => {
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.9.0");
+    const end = changelog.indexOf("## 1.8.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const patch = section.split("### Patch Changes")[1] ?? "";
+    expect(patch).toContain("Internal agent runtime port");
+    expect(patch.toLowerCase()).toContain("opencode adapter");
+    expect(patch.toLowerCase()).toContain("refactor");
   });
 
   // scenario: changeset marks the CLI as patch
-  test("the docs-upkeep changeset exists and is a patch", () => {
-    const text = read(".changeset", "require-docs-updates-in-agents.md");
-    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
-    expect(frontmatter).toContain('"@loomwright/cli": patch');
-    const body = text.toLowerCase();
+  test("the docs-upkeep release is a patch", () => {
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.9.0");
+    const end = changelog.indexOf("## 1.8.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const patch = section.split("### Patch Changes")[1] ?? "";
+    const body = patch.toLowerCase();
     for (const term of ["documentation", "implementer", "reviewer", "architect"])
       expect(body, term).toContain(term);
   });
@@ -1317,7 +1326,7 @@ describe("documentation", () => {
       '"codeMode.enabled"',
       "packages/cli/README.md",
       "| [0064](0064-code-mode.md)",
-      '"@loomwright/cli": minor',
+      '"the code mode release is minor"',
     ])
       expect(before, term).toContain(term);
   });
@@ -1384,12 +1393,16 @@ describe("documentation", () => {
   });
 
   // scenario: the changeset records a minor bump
-  test("the config completion changeset is a minor bump", () => {
-    const text = read(".changeset", "render-complete-config.md");
-    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
-    expect(frontmatter).toContain('"@loomwright/cli": minor');
+  test("the config completion release is a minor bump", () => {
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.9.0");
+    const end = changelog.indexOf("## 1.8.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
     for (const term of ["factory.config.jsonc", "`init`", "`update`"])
-      expect(text, term).toContain(term);
+      expect(minor, term).toContain(term);
   });
 
   // scenario: runtime adapter terms and anchors are preserved
@@ -2215,7 +2228,13 @@ describe("docs site", () => {
       'expect(readme).toContain("in-process")',
       'expect(readme).toContain("`l`")',
       'expect(readme).toContain("docs/tui.md")',
+      "expect(frontmatter).toContain('\"@loomwright/cli\": patch')",
+      'expect(text.toLowerCase()).toContain("runtime")',
+      'expect(text.toLowerCase()).toContain("port")',
+      'expect(text.toLowerCase()).toContain("adapter")',
+      'expect(text.toLowerCase()).toContain("refactor")',
     ]);
+    const renamedTests = new Set(['  test("the changeset exists and is a patch", () => {']);
     for (const expression of expectExpressions(beforeSource)) {
       if (afterSource.includes(expression)) continue;
       if (retired.has(expression)) continue;
@@ -2228,7 +2247,8 @@ describe("docs site", () => {
       expect(afterSource).toContain('expect(redirect).toContain("](docs/architecture.md)")');
     }
     for (const line of beforeSource.split("\n")) {
-      if (line.startsWith('  test("')) expect(afterSource, line).toContain(line);
+      if (line.startsWith('  test("') && !renamedTests.has(line))
+        expect(afterSource, line).toContain(line);
     }
     expect(afterSource).toContain('expect(plan).toContain("`bun scripts/build-plugin.ts`")');
     expect(afterSource).toContain('read("docs/architecture.md")');
