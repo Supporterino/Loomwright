@@ -437,6 +437,39 @@ describe("plugin guards", () => {
     ).toContain("outside your directory");
   });
 
+  test("code mode execute: an allowed call still guards each nested tool call", async () => {
+    // opencode's CodeModeTool wraps every nested tool call with tool.execute.before
+    // (Tool.snapshot's beforeExecute), so the outer `execute` allow cannot skip the guard.
+    const code = [
+      "await tools.shell({ command: 'git push origin HEAD' })",
+      "await tools.edit({ path: 'factory.config.jsonc', oldString: 'a', newString: 'b' })",
+      "await tools.read({ path: '.env' })",
+    ].join("\n");
+    expect(await call("impl", "implementer-app", "execute", { code })).toBeUndefined();
+
+    expect(await call("impl", "implementer-app", "shell", { command: "git push" })).toContain(
+      "git push is not allowed",
+    );
+    expect(
+      await call("impl", "implementer-app", "edit", {
+        path: "factory.config.jsonc",
+        oldString: "a",
+        newString: "b",
+      }),
+    ).toContain("managed by the factory");
+    expect(await call("impl", "implementer-app", "read", { path: ".env" })).toContain(
+      "secret file",
+    );
+    expect(
+      await call("impl", "implementer-app", "edit", { path: "src/sum.ts", oldString: "x" }),
+    ).toContain("change add-x is not approved");
+
+    approve();
+    expect(
+      await call("impl", "implementer-app", "edit", { path: "src/sum.ts", oldString: "x" }),
+    ).toBeUndefined();
+  });
+
   test("no implementation edits before a valid approval; checkbox ticks keep it valid", async () => {
     expect(await call("impl", "implementer-app", "edit", { path: "src/sum.ts" })).toContain(
       "change add-x is not approved; implementation edits are blocked",
