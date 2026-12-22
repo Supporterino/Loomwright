@@ -1067,6 +1067,16 @@ describe("documentation", () => {
     expect(text.toLowerCase()).toContain("refactor");
   });
 
+  // scenario: changeset marks the CLI as patch
+  test("the docs-upkeep changeset exists and is a patch", () => {
+    const text = read(".changeset", "require-docs-updates-in-agents.md");
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+    expect(frontmatter).toContain('"@loomwright/cli": patch');
+    const body = text.toLowerCase();
+    for (const term of ["documentation", "implementer", "reviewer", "architect"])
+      expect(body, term).toContain(term);
+  });
+
   // scenario: runtime adapter terms and anchors are preserved
   test("rendering stays opencode-specific for now", () => {
     const adr = read("docs/decisions/0063-agent-runtime-port.md");
