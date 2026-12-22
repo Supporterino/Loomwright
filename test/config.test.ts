@@ -228,6 +228,101 @@ describe("codeMode config", () => {
   });
 });
 
+describe("canonical full config rendering", () => {
+  const detection: Detection = {
+    layout: "single",
+    repos: [
+      {
+        name: "app",
+        path: ".",
+        role: "code",
+        languages: ["typescript"],
+        initialized: true,
+      },
+    ],
+    contracts: [],
+    instructions: { workspace: [], repos: {} },
+    e2e: [],
+    tasks: [],
+    notes: [],
+  };
+
+  // scenario: fresh render contains every block and default
+  test("fresh render contains every block and default", () => {
+    const text = renderInitialConfig(detection);
+    expect(text).toStartWith("// Loomwright workspace config.");
+
+    const config = parseConfigText(text, "factory.config.jsonc");
+    expect(config.schemaVersion).toBe(4);
+    expect(config.crossRepoArtifacts).toEqual([]);
+    expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
+    expect(config.models.roles).toEqual({});
+    expect(config.models.repos).toEqual({});
+    expect(config.models.agents).toEqual({});
+    expect(config.models.fallback).toEqual([]);
+    expect(config.instructions).toEqual({ workspace: [], repos: {} });
+    expect(config.commits.sign).toBe("inherit");
+    expect(text).toContain('"crossRepoArtifacts": []');
+    expect(text).toContain('"nonBlockingWarnings": []');
+  });
+
+  // scenario: blocks that need explanation get a comment
+  test("blocks that need explanation get a comment", () => {
+    const text = renderInitialConfig(detection);
+    const lines = text.split("\n");
+    for (const key of [
+      "parallel",
+      "tokens",
+      "addons",
+      "logs",
+      "runtime",
+      "crossRepoArtifacts",
+      "openspec",
+    ]) {
+      const index = lines.findIndex((line) => line.trimStart().startsWith(`"${key}":`));
+      expect(index).toBeGreaterThan(0);
+      expect(lines[index - 1]?.trimStart().startsWith("//")).toBe(true);
+    }
+
+    expect(text).toStartWith("// Loomwright workspace config.");
+    for (const comment of [
+      '// Repos are matched by path. "languages" selects the stacked standards per implementer.',
+      '// opencode model ids ("provider/model") per role. contractReviewer defaults to reviewer.',
+      '// "roles", "repos" and "agents" can override these; the flat entries stay the fallback.',
+      "// Project bars injected into every session. Add docs/security.md, docs/go.md, etc.",
+      "// Skills the agents should load first, from .opencode/skills or a custom source.",
+      '// MCP tool action patterns per role (e.g. "reviewer": ["mantine_*"]).',
+      "// Optional specialist agents and task routing by touched paths.",
+      "// Gate type -> script/target name looked up in package.json, Makefile, justfile, Taskfile.",
+      "// Repo name -> gate type -> literal command; wins over scripts and profile defaults.",
+      "// Detected stack gates: iOS compile and generated-artifact drift. Edit or remove freely.",
+      "// Proposed by detection: confirm providers and consumers.",
+      '// Per-change records. "local" keeps them in .factory/; "git" commits them under',
+      '// Agent shells and gates run in an OS sandbox where available ("auto"; macOS sandbox-exec).',
+      "// Opt-in opencode Code Mode (the `execute` tool) for eligible agents.",
+      '// Web search provider for agents ("random" reuses an available provider) or false to disable it.',
+      '// Task commits: "conventional" or "gitmoji"; subjectMaxLength caps the subject; scopes prefixes the repo name.',
+      "// Agent-raised clarification during design, the reviewer loop and the no-spec quick task.",
+      "// reviewRounds > 1 re-reviews every touched repo after a fix round until a pass is clean.",
+      "// Detect release-please, goreleaser, changesets and forge CI (read-only).",
+      "// Managed files the factory must never overwrite (workspace-relative paths).",
+    ]) {
+      expect(text).toContain(comment);
+    }
+  });
+
+  // scenario: existing one-line assertions still hold
+  test("existing one-line assertions still hold", () => {
+    const lines = renderInitialConfig(detection).split("\n");
+    const runtimeLine = lines.find((line) => line.includes('"runtime":'));
+    expect(runtimeLine).toContain('"runtime": { "kind": "opencode", "turnTimeoutMinutes": 60 }');
+    const workflowLine = lines.find((line) => line.includes('"workflow":'));
+    expect(workflowLine).toContain('"clarifyTimeoutMinutes": 0');
+    const commitsLine = lines.find((line) => line.includes('"commits":'));
+    expect(commitsLine).toContain('"subjectMaxLength": 72');
+  });
+});
+
 describe("JSONC config text", () => {
   const TEXT = `{
   // Layout of the workspace
