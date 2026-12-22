@@ -12,6 +12,7 @@ This guide is for new users. Read the pages in order, or start with the task you
 - [Refinement and quick tasks](refinement-and-quick-tasks.md)
 - [Configuration](configuration.md)
 - [Update Loomwright](update.md)
+- [Troubleshooting](troubleshooting.md)
 
 ## Reference
 

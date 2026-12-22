@@ -19,6 +19,7 @@ nav = [
     "guide/refinement-and-quick-tasks.md",
     "guide/configuration.md",
     "guide/update.md",
+    "guide/troubleshooting.md",
   ] },
   { "Reference" = [
     "architecture.md",
@@ -30,6 +31,9 @@ nav = [
   ] },
   { "Development" = [
     "writing-style.md",
+    "development.md",
+    "adding-a-language-profile.md",
+    "releasing.md",
     "releasing-checklist.md",
     "bench/README.md",
   ] },
