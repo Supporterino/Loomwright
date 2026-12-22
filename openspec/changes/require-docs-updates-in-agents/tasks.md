@@ -5,7 +5,7 @@
   - repo: loomwright
   - deps: none
   - touches: packages/core/src/render/workspace.ts, templates/agents/implementer.md, templates/agents/reviewer.md, templates/agents/architect.md, packages/core/test/render.test.ts
-- [ ] 1.2 Add a patch changeset for `@loomwright/cli` under `.changeset/` summarizing the documentation-upkeep agent rules, with `"@loomwright/cli": patch` in its frontmatter
+- [ ] 1.2 Add a patch changeset for `@loomwright/cli` under `.changeset/` summarizing the documentation-upkeep agent rules, with `"@loomwright/cli": patch` in its frontmatter, and add its changeset scenario test in `test/docs.test.ts`
   - repo: loomwright
   - deps: none
-  - touches: .changeset/require-docs-updates-in-agents.md
+  - touches: .changeset/require-docs-updates-in-agents.md, test/docs.test.ts
