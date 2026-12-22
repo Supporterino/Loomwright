@@ -5,7 +5,11 @@
   - repo: loomwright
   - deps: none
   - touches: packages/core/src/render/workspace.ts, templates/agents/implementer.md, templates/agents/reviewer.md, templates/agents/architect.md, packages/core/test/render.test.ts
-- [ ] 1.2 Add a patch changeset for `@loomwright/cli` under `.changeset/` summarizing the documentation-upkeep agent rules, with `"@loomwright/cli": patch` in its frontmatter, and add its changeset scenario test in `test/docs.test.ts`
+- [ ] 1.2 Add a patch changeset for `@loomwright/cli` under `.changeset/` summarizing the documentation-upkeep agent rules, with `"@loomwright/cli": patch` in its frontmatter, add its changeset scenario test in `test/docs.test.ts`, and record in its handoff `risks` that after landing a human runs `bun run build` and `loomwright update` on the base branch to regenerate `.opencode/agents/*.md` and the managed `AGENTS.md` block
   - repo: loomwright
   - deps: none
   - touches: .changeset/require-docs-updates-in-agents.md, test/docs.test.ts
+- [ ] 1.3 Update the change-report scenario test in `test/docs.test.ts` to assert that task 1.2 in `tasks.md` instructs its handoff `risks` to name the post-landing follow-up (`bun run build` and `loomwright update` on the base branch to regenerate `.opencode/agents/*.md` and the `AGENTS.md` block), instead of only checking `design.md` wording; keep the scenario test name
+  - repo: loomwright
+  - deps: none
+  - touches: test/docs.test.ts

@@ -42,7 +42,8 @@ are rendered, protected files and cannot be edited by this change.
    `packages/core/src/plugin/**` and `packages/core/src/policy/**`, which are not
    touched) stay unchanged. The change report names the human follow-up: after landing,
    run `bun run build` and `loomwright update` on the base branch to regenerate
-   `.opencode/agents/*.md` and the managed `AGENTS.md` block.
+   `.opencode/agents/*.md` and the managed `AGENTS.md` block. Task 1.2 records this
+   follow-up in its handoff `risks`, which `close()` harvests into the report.
 
 ## Contract changes
 
