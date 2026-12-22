@@ -124,7 +124,7 @@ between `docs/cli.md`, `docs/tui.md`, `docs/events.md`, `docs/deprecations.md`,
 The change SHALL edit only the six reference pages and add relative-link assertions plus the
 scenario tests or tags for the other requirements to `test/docs.test.ts`; this test edit is in
 scope. It SHALL NOT weaken existing assertions or edit
-`README.md`, `ARCHITECTURE.md`, `docs/plan.md`, `docs/guide/`, `docs/decisions/`,
+`README.md`, `docs/architecture.md`, `docs/plan.md`, `docs/guide/`, `docs/decisions/`,
 `docs/research/`, `docs/audit/`, `docs/e2e/`, product source files, package manifests or
 changesets.
 

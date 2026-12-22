@@ -709,33 +709,25 @@ The replay fixture SHALL stay valid without a re-record unless the new layout ge
 
 ### Requirement: Documentation and the ADR record the UI
 
-`docs/tui.md` SHALL document the layout, the keys including `n`, the intake mode toggle, `a`, `A`,
-`w`, `R`, `r`, `x`, `t`, `l`, `Q`, `L`, `Tab`, `PgUp`/`PgDn`, `g`/`G`, `f`, `Ctrl-J`, `Esc`, `?` and
-`q`, the answer semantics, the findings and reword flow, the activity tail and its log references,
-the scoped log pane, the collapsed gate banner, the land confirmation and what land removes locally,
-the flags, the accessibility rules, the styling rules and the replay mode. `README.md` SHALL keep its
-section on watching, starting, approving and landing from the TUI, `docs/cli.md` its `tui` entry,
-and `ARCHITECTURE.md` the `packages/tui` row. ADR-0047 SHALL keep recording Ink with its pinned
-versions, the lazy second bundle, detached children, the phase-driven overlay, the additive
-`approval.pending` event, replay and the local land action; ADR-0048 SHALL record the scroll model,
-the scoped activity log and the collapsed overlay, with `## Context`, `## Decision` and
-`## Consequences`, and SHALL be listed in `docs/decisions/README.md`. `docs/events.md` SHALL keep
-documenting `approval.pending` in the approval family. The ADRs MUST NOT contain the capitalised
-product name, so the historical scan stays valid.
+`docs/tui.md` SHALL document the TUI layout, keys, intake toggle, answer semantics, findings and reword flow, activity tail, log pane, gate banner, land confirmation, flags, accessibility, styling and replay mode. `README.md`, `docs/cli.md`, `docs/architecture.md`, `docs/events.md` and ADRs 0047 and 0048 SHALL keep the UI documentation and decisions described in the scenarios.
 
 #### Scenario: the docs cover the UI
 
-- **WHEN** `docs/tui.md`, `README.md` and `docs/cli.md` are read
-- **THEN** they describe the views, the all-event tail, the scoped log, the findings and reword flow,
-  the keys including `L` and `w`, the flags and the honest answer semantics
-- **AND** `docs/cli.md` mentions `docs/tui.md`
+- **WHEN** `docs/tui.md`, `README.md`, `docs/cli.md`, `docs/architecture.md` and `docs/events.md` are read
+- **THEN** `docs/tui.md` documents the layout, the keys including `n`, `a`, `A`, `w`, `R`, `r`, `x`, `t`, `l`, `Q`, `L`, `Tab`, `PgUp`/`PgDn`, `g`/`G`, `f`, `Ctrl-J`, `Esc`, `?` and `q`, the intake mode toggle, the answer semantics, the findings and reword flow, the activity tail and its log references, the scoped log pane, the collapsed gate banner, the land confirmation and what land removes locally, the flags, the accessibility rules, the styling rules and the replay mode
+- **AND** they describe the views, the all-event tail, the scoped log, the findings and reword flow, the keys including `L` and `w`, the flags and the honest answer semantics
+- **AND** `README.md` keeps its section on watching, starting, approving and landing from the TUI
+- **AND** `docs/cli.md` keeps its `tui` entry and mentions `docs/tui.md`
+- **AND** `docs/architecture.md` keeps the `packages/tui` row
+- **AND** `docs/events.md` keeps documenting `approval.pending` in the approval family
 
 #### Scenario: the ADR is valid and indexed
 
 - **WHEN** `docs/decisions/0047-*.md`, `docs/decisions/0048-*.md` and the decisions index are read
-- **THEN** each ADR starts `# 00NN — `, has the three required sections and names the pinned framework
-  versions where it describes the framework
-- **AND** the index has a row for each
+- **THEN** each ADR starts `# 00NN — `, has `## Context`, `## Decision` and `## Consequences`, and is listed in `docs/decisions/README.md`
+- **AND** each ADR names the pinned framework versions where it describes the framework
+- **AND** ADR-0047 records Ink with its pinned versions, the lazy second bundle, detached children, the phase-driven overlay, the additive `approval.pending` event, replay and the local land action
+- **AND** ADR-0048 records the scroll model, the scoped activity log and the collapsed overlay
 - **AND** neither file contains the capitalised product name
 
 ### Requirement: The published package ships the UI lazily

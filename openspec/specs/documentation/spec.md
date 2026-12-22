@@ -23,7 +23,7 @@ TBD - created by archiving change rebrand-to-loomwright. Update Purpose after ar
 
 ### Requirement: Current-facing docs use Loomwright
 
-`ARCHITECTURE.md`, `docs/cli.md`, `docs/plan.md` and `docs/fleet-update.sh` SHALL name the product Loomwright and SHALL show `loomwright` in every command example.
+`docs/architecture.md`, `docs/cli.md`, `docs/plan.md` and `docs/fleet-update.sh` SHALL name the product Loomwright and SHALL show `loomwright` in every command example.
 
 #### Scenario: the CLI reference names the new package
 
@@ -33,7 +33,7 @@ TBD - created by archiving change rebrand-to-loomwright. Update Purpose after ar
 
 #### Scenario: the architecture and plan name Loomwright
 
-- **WHEN** `ARCHITECTURE.md` and `docs/plan.md` are read
+- **WHEN** `docs/architecture.md` and `docs/plan.md` are read
 - **THEN** the architecture intro names Loomwright and the diagram label is `Loomwright CLI`
 - **AND** `docs/plan.md` starts `# Loomwright v1 build plan`
 
