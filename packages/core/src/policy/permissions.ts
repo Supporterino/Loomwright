@@ -159,6 +159,8 @@ export interface AgentRuleOptions {
   readonly web?: boolean;
   /** Extra MCP tool action patterns (e.g. `mantine_*`). */
   readonly mcp?: readonly string[];
+  /** Allow the code-mode `execute` tool on safe built-in roles. */
+  readonly codeMode?: boolean;
 }
 
 export function agentRules(
@@ -181,6 +183,7 @@ export function agentRules(
         rule("edit", "openspec/changes/*", "allow"),
       );
       rules.push(...optionalTools(options));
+      if (options.codeMode === true) rules.push(rule("execute", "*", "allow"));
       // Context packs live under .factory/, which is protected for everyone else.
       return [...rules, ...alwaysDeny([".factory/context/*"])];
     case "reviewer":
@@ -195,6 +198,8 @@ export function agentRules(
       break;
   }
   rules.push(...optionalTools(options));
+  if (role !== "orchestrator" && options.codeMode === true)
+    rules.push(rule("execute", "*", "allow"));
   return [...rules, ...alwaysDeny()];
 }
 
@@ -207,6 +212,7 @@ export function customAgentRules(
     readonly skills?: boolean;
     readonly web?: boolean;
     readonly mcp?: readonly string[];
+    readonly codeMode?: boolean;
   },
 ): PermissionRule[] {
   const rules: PermissionRule[] = ACTIONS.map((a) => rule(a, "*", "deny"));
@@ -219,6 +225,8 @@ export function customAgentRules(
   rules.push(...allowAll("shell", options.shell ?? []));
   rules.push(...allowAll("edit", options.edits ?? []));
   rules.push(...optionalTools(options));
+  if (options.codeMode === true && options.web === true && phase !== "orchestrator")
+    rules.push(rule("execute", "*", "allow"));
   return [...rules, ...alwaysDeny()];
 }
 

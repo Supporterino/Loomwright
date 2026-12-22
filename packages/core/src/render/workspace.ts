@@ -199,12 +199,16 @@ export function roleAccess(
     ...(skills.length > 0 ? { skills: true } : {}),
     ...(role === "orchestrator" ? {} : { web: true }),
     ...(mcp === undefined ? {} : { mcp }),
+    codeMode: config.codeMode.enabled,
   });
   return { permissions, skills, mcpGrants: mcp ?? [] };
 }
 
 /** Access for an explicit custom agent: exactly the scope in its config. */
-export function customAgentAccess(agent: FactoryConfig["agents"][number]): AgentAccess {
+export function customAgentAccess(
+  agent: FactoryConfig["agents"][number],
+  codeMode = false,
+): AgentAccess {
   return {
     permissions: customAgentRules(agent.phase, {
       edits: agent.edits,
@@ -212,6 +216,7 @@ export function customAgentAccess(agent: FactoryConfig["agents"][number]): Agent
       skills: agent.skills.length > 0,
       web: agent.web,
       mcp: agent.mcp,
+      codeMode,
     }),
     skills: agent.skills,
     mcpGrants: agent.mcp,
@@ -319,7 +324,7 @@ function renderCustomAgent(
     (agent.promptFile !== undefined && root !== undefined
       ? readFileSync(join(root, agent.promptFile), "utf8")
       : `# Role: ${agent.id}\n\n${agent.description}`);
-  const access = customAgentAccess(agent);
+  const access = customAgentAccess(agent, config.codeMode.enabled);
   const skills = skillsSection(access.skills);
   const instructions = instructionsSection(config);
   return {

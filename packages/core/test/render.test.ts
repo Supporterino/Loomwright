@@ -3,13 +3,26 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { FactoryConfig, LANGUAGES } from "../src/config/schema.ts";
+import { FactoryConfig, LANGUAGES, type Role } from "../src/config/schema.ts";
 import { Handoff } from "../src/handoff/schema.ts";
 import type { LockEntry } from "../src/lock/lock.ts";
 import { planSync, sha256 } from "../src/managed/sync.ts";
-import { agentRules, PROTECTED_PATHS, ruleEffect } from "../src/policy/permissions.ts";
+import {
+  type AgentRole,
+  agentRules,
+  customAgentRules,
+  type PermissionRule,
+  PROTECTED_PATHS,
+  ruleEffect,
+} from "../src/policy/permissions.ts";
 import { PROFILES, profileSummary, profilesFor, renderStandard } from "../src/profiles/index.ts";
-import { LEGACY_BLOCK_MARKERS, renderWorkspace } from "../src/render/workspace.ts";
+import {
+  customAgentAccess,
+  LEGACY_BLOCK_MARKERS,
+  renderWorkspace,
+  roleAccess,
+  workspaceTestGlobs,
+} from "../src/render/workspace.ts";
 
 const M = "anthropic/claude-sonnet-5-5";
 const config = FactoryConfig.parse({
@@ -348,6 +361,214 @@ describe("permission rules", () => {
     expect(ruleEffect(tester, "edit", ".opencode/x.test.ts")).toBe("deny");
     expect(allows("explorer", "shell")).not.toContain("*");
     expect(allows("orchestrator", "read")).toEqual([]);
+  });
+});
+
+describe("code mode permission rules", () => {
+  const safeRoles: readonly AgentRole[] = [
+    "architect",
+    "explorer",
+    "reviewer",
+    "contract-reviewer",
+    "tester",
+    "implementer",
+  ];
+  const allRoles: readonly AgentRole[] = ["orchestrator", ...safeRoles];
+
+  function frontmatterPermissions(cfg: FactoryConfig, path: string): readonly PermissionRule[] {
+    const text = renderWorkspace(cfg).find((f) => f.path === path)?.content ?? "";
+    const parsed = parseYaml(text.split("---\n")[1] ?? "") as {
+      permissions: PermissionRule[];
+    };
+    return parsed.permissions;
+  }
+
+  function executeAllowIndex(rules: readonly PermissionRule[]): number {
+    return rules.findIndex(
+      (r) => r.action === "execute" && r.resource === "*" && r.effect === "allow",
+    );
+  }
+
+  function firstProtectedDenyIndex(rules: readonly PermissionRule[]): number {
+    return rules.findIndex(
+      (r) => r.action === "edit" && r.resource === "openspec/specs/*" && r.effect === "deny",
+    );
+  }
+
+  test("enabled non-orchestrator roles allow execute", () => {
+    // scenario: enabled non-orchestrator roles allow execute
+    for (const role of safeRoles) {
+      const rules = agentRules(role, [], { codeMode: true });
+      expect(ruleEffect(rules, "execute", "*")).toBe("allow");
+      const allowIndex = executeAllowIndex(rules);
+      expect(allowIndex).toBeGreaterThan(-1);
+      expect(allowIndex).toBeLessThan(firstProtectedDenyIndex(rules));
+    }
+  });
+
+  test("the orchestrator never gets execute", () => {
+    // scenario: the orchestrator never gets execute
+    expect(ruleEffect(agentRules("orchestrator", [], { codeMode: true }), "execute", "*")).toBe(
+      "deny",
+    );
+  });
+
+  test("disabled built-in rules are unchanged", () => {
+    // scenario: disabled built-in rules are unchanged
+    for (const role of allRoles) {
+      const base = agentRules(role, ["*.test.ts"]);
+      const disabled = agentRules(role, ["*.test.ts"], { codeMode: false });
+      expect(disabled).toEqual(base);
+      expect(ruleEffect(base, "execute", "*")).toBe("deny");
+      expect(ruleEffect(disabled, "execute", "*")).toBe("deny");
+    }
+  });
+
+  test("protected denies still follow the execute allow", () => {
+    // scenario: protected denies still follow the execute allow
+    const rules = agentRules("architect", [], { codeMode: true });
+    expect(rules.at(-1)).toEqual({ action: "external_directory", resource: "*", effect: "deny" });
+    expect(ruleEffect(rules, "edit", "openspec/specs/a/spec.md")).toBe("deny");
+    expect(ruleEffect(rules, "read", ".env")).toBe("deny");
+    expect(ruleEffect(rules, "execute", "*")).toBe("allow");
+  });
+
+  test("web-enabled custom agents allow execute", () => {
+    // scenario: web-enabled custom agents allow execute
+    const rules = customAgentRules("implementer", { codeMode: true, web: true });
+    expect(ruleEffect(rules, "execute", "*")).toBe("allow");
+    const allowIndex = executeAllowIndex(rules);
+    expect(allowIndex).toBeGreaterThan(-1);
+    expect(allowIndex).toBeLessThan(firstProtectedDenyIndex(rules));
+  });
+
+  test("web-disabled custom agents deny execute", () => {
+    // scenario: web-disabled custom agents deny execute
+    expect(
+      ruleEffect(customAgentRules("implementer", { codeMode: true, web: false }), "execute", "*"),
+    ).toBe("deny");
+  });
+
+  test("custom agents deny execute when code mode is disabled", () => {
+    // scenario: custom agents deny execute when code mode is disabled
+    const preChange = customAgentRules("implementer", { web: true });
+    const disabled = customAgentRules("implementer", { codeMode: false, web: true });
+    expect(disabled).toEqual(preChange);
+    expect(ruleEffect(disabled, "execute", "*")).toBe("deny");
+  });
+
+  test("custom orchestrator phase denies execute", () => {
+    // scenario: custom orchestrator phase denies execute
+    expect(
+      ruleEffect(customAgentRules("orchestrator", { codeMode: true, web: true }), "execute", "*"),
+    ).toBe("deny");
+  });
+
+  test("enabled rendered agents allow execute", () => {
+    // scenario: enabled rendered agents allow execute
+    const cfg = FactoryConfig.parse({ ...config, codeMode: { enabled: true } });
+    for (const path of [
+      ".opencode/agents/architect.md",
+      ".opencode/agents/explorer.md",
+      ".opencode/agents/reviewer.md",
+      ".opencode/agents/contract-reviewer.md",
+      ".opencode/agents/tester.md",
+      ".opencode/agents/implementer-web.md",
+    ]) {
+      expect(ruleEffect(frontmatterPermissions(cfg, path), "execute", "*")).toBe("allow");
+    }
+    expect(
+      ruleEffect(frontmatterPermissions(cfg, ".opencode/agents/orchestrator.md"), "execute", "*"),
+    ).toBe("deny");
+    expect(ruleEffect(roleAccess(cfg, "architect", "architect").permissions, "execute", "*")).toBe(
+      "allow",
+    );
+    expect(
+      ruleEffect(roleAccess(cfg, "orchestrator", "orchestrator").permissions, "execute", "*"),
+    ).toBe("deny");
+  });
+
+  test("enabled custom agents follow web access", () => {
+    // scenario: enabled custom agents follow web access
+    const webAgent = { id: "webby", phase: "implementer" as const, prompt: "Build.", web: true };
+    const noWebAgent = { id: "noweb", phase: "implementer" as const, prompt: "Build.", web: false };
+    const cfg = FactoryConfig.parse({
+      ...config,
+      codeMode: { enabled: true },
+      agents: [webAgent, noWebAgent],
+    });
+    expect(
+      ruleEffect(frontmatterPermissions(cfg, ".opencode/agents/webby.md"), "execute", "*"),
+    ).toBe("allow");
+    expect(
+      ruleEffect(frontmatterPermissions(cfg, ".opencode/agents/noweb.md"), "execute", "*"),
+    ).toBe("deny");
+    const parsedWeb = cfg.agents.find((agent) => agent.id === "webby");
+    const parsedNoWeb = cfg.agents.find((agent) => agent.id === "noweb");
+    if (parsedWeb === undefined || parsedNoWeb === undefined) throw new Error("missing agent");
+    expect(
+      ruleEffect(customAgentAccess(parsedWeb, cfg.codeMode.enabled).permissions, "execute", "*"),
+    ).toBe("allow");
+    expect(
+      ruleEffect(customAgentAccess(parsedNoWeb, cfg.codeMode.enabled).permissions, "execute", "*"),
+    ).toBe("deny");
+  });
+
+  test("disabled rendered and session permissions are unchanged", () => {
+    // scenario: disabled rendered and session permissions are unchanged
+    const custom = {
+      id: "webby",
+      phase: "implementer" as const,
+      prompt: "Build.",
+      web: true,
+      edits: ["src/a.ts"],
+      shell: ["bun test*"],
+      skills: ["s"],
+      mcp: ["m_*"],
+    };
+    const cfg = FactoryConfig.parse({
+      ...config,
+      codeMode: { enabled: false },
+      agents: [custom],
+    });
+    const modelRole: Record<AgentRole, Role> = {
+      orchestrator: "orchestrator",
+      architect: "architect",
+      explorer: "explorer",
+      reviewer: "reviewer",
+      "contract-reviewer": "contractReviewer",
+      tester: "tester",
+      implementer: "implementer",
+    };
+    for (const role of allRoles) {
+      const access = roleAccess(cfg, role, modelRole[role]);
+      const expected = agentRules(
+        role,
+        role === "tester" ? workspaceTestGlobs(cfg) : [],
+        role === "orchestrator" ? {} : { web: true },
+      );
+      expect(access.permissions).toEqual(expected);
+      expect(ruleEffect(access.permissions, "execute", "*")).toBe("deny");
+    }
+    const parsedCustom = cfg.agents.find((agent) => agent.id === "webby");
+    if (parsedCustom === undefined) throw new Error("missing agent");
+    const access = customAgentAccess(parsedCustom, cfg.codeMode.enabled);
+    const expectedCustom = customAgentRules(parsedCustom.phase, {
+      edits: parsedCustom.edits,
+      shell: parsedCustom.shell,
+      skills: parsedCustom.skills.length > 0,
+      web: parsedCustom.web,
+      mcp: parsedCustom.mcp,
+    });
+    expect(access.permissions).toEqual(expectedCustom);
+    expect(ruleEffect(access.permissions, "execute", "*")).toBe("deny");
+    for (const file of renderWorkspace(cfg)) {
+      if (!file.path.startsWith(".opencode/agents/")) continue;
+      const front = parseYaml(file.content.split("---\n")[1] ?? "") as {
+        permissions: PermissionRule[];
+      };
+      expect(ruleEffect(front.permissions, "execute", "*")).toBe("deny");
+    }
   });
 });
 

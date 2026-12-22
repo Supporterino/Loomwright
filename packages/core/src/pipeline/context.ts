@@ -92,7 +92,7 @@ function requestFields(
   const custom = config.agents.find((agent) => agent.id === call.agent);
   const access =
     custom !== undefined
-      ? customAgentAccess(custom)
+      ? customAgentAccess(custom, config.codeMode.enabled)
       : roleAccess(
           config,
           call.role,
