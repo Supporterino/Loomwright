@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendJsonc, parseJsonc, setJsonc } from "@loomwright/core/config/jsonc";
 import { parseConfigText } from "@loomwright/core/config/load";
-import { renderInitialConfig } from "@loomwright/core/config/render";
+import { completeConfigText, renderInitialConfig } from "@loomwright/core/config/render";
 import {
   CONFIG_SCHEMA_VERSION,
   FactoryConfig,
@@ -320,6 +320,243 @@ describe("canonical full config rendering", () => {
     expect(workflowLine).toContain('"clarifyTimeoutMinutes": 0');
     const commitsLine = lines.find((line) => line.includes('"commits":'));
     expect(commitsLine).toContain('"subjectMaxLength": 72');
+  });
+});
+
+describe("config completion", () => {
+  const detection: Detection = {
+    layout: "single",
+    repos: [
+      {
+        name: "app",
+        path: ".",
+        role: "code",
+        languages: ["typescript"],
+        initialized: true,
+      },
+    ],
+    contracts: [],
+    instructions: { workspace: [], repos: {} },
+    e2e: [],
+    tasks: [],
+    notes: [],
+  };
+
+  const PARTIAL_CONFIG = `// custom header
+{
+  "schemaVersion": 4,
+  "layout": "single",
+  "repos": [
+    { "name": "app", "path": ".", "languages": ["typescript", "react"], "defaultBranch": "main" }
+  ],
+  // team models
+  "models": {
+    "orchestrator": "custom/orch",
+    "architect": "custom/arch",
+    "reviewer": "custom/rev",
+    "implementer": "custom/impl",
+    "tester": "custom/test",
+    "explorer": "custom/explore"
+  },
+  "instructions": {
+    "workspace": ["docs/team.md"]
+  },
+  "gates": {
+    "maxRetries": 5,
+    "overrides": {
+      "app": { "test": "bun test custom" }
+    }
+  },
+  "contracts": [
+    { "kind": "openapi", "provider": "app", "path": "api/openapi.yaml", "consumers": [] }
+  ],
+  "agents": [
+    { "id": "review-helper", "phase": "reviewer", "prompt": "custom prompt" }
+  ],
+  "routing": [
+    { "paths": ["src/**"], "agent": "review-helper" }
+  ],
+  // team note
+  "parallel": { "maxAgents": 9 },
+  "commits": {
+    "style": "gitmoji"
+  },
+  "workflow": {
+    "reviewRounds": 3,
+    "quick": { "enabled": false }
+  },
+  "unmanaged": ["custom/file.txt"]
+}
+`;
+
+  // scenario: partial config gains missing blocks, nested defaults and comments
+  test("partial config gains missing blocks, nested defaults and comments", () => {
+    const out = completeConfigText(PARTIAL_CONFIG);
+    const config = parseConfigText(out, "factory.config.jsonc");
+    expect(config.schemaVersion).toBe(4);
+    expect(config.crossRepoArtifacts).toEqual([]);
+    expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
+    expect(config.models.roles).toEqual({});
+    expect(config.models.repos).toEqual({});
+    expect(config.models.agents).toEqual({});
+    expect(config.models.fallback).toEqual([]);
+    expect(config.instructions.repos).toEqual({});
+    expect(config.commits.sign).toBe("inherit");
+
+    const lines = out.split("\n");
+    for (const [key, comment] of [
+      ["crossRepoArtifacts", "// Build outputs one repo produces that other repos consume."],
+      ["openspec", "// `openspec validate` warnings that must not block a run."],
+    ] as const) {
+      const index = lines.findIndex((line) => line.trimStart().startsWith(`"${key}":`));
+      expect(index).toBeGreaterThan(0);
+      expect(lines[index - 1]?.trim()).toBe(comment);
+    }
+  });
+
+  // scenario: an existing block gains its missing comment
+  test("an existing block gains its missing comment", () => {
+    const canonical =
+      "// Parallelism caps: concurrent agents, gate processes and per-repo isolation.";
+    const out = completeConfigText(PARTIAL_CONFIG);
+    expect(out).toContain("// team note");
+    expect(out).toContain(canonical);
+    expect(out.split(canonical).length - 1).toBe(1);
+    const again = completeConfigText(out);
+    expect(again).toBe(out);
+    expect(again.split(canonical).length - 1).toBe(1);
+  });
+
+  // scenario: custom values, comments, order and arrays stay unchanged
+  test("custom values, comments, order and arrays stay unchanged", () => {
+    const out = completeConfigText(PARTIAL_CONFIG);
+    const config = parseConfigText(out, "factory.config.jsonc");
+    expect(config.models.orchestrator).toBe("custom/orch");
+    expect(config.repos[0]).toMatchObject({
+      name: "app",
+      path: ".",
+      languages: ["typescript", "react"],
+      defaultBranch: "main",
+    });
+    expect(config.instructions.workspace).toEqual(["docs/team.md"]);
+    expect(config.gates.maxRetries).toBe(5);
+    expect(config.gates.overrides).toEqual({ app: { test: "bun test custom" } });
+    expect(config.contracts).toHaveLength(1);
+    expect(config.contracts[0]?.path).toBe("api/openapi.yaml");
+    expect(config.agents[0]).toMatchObject({ id: "review-helper", prompt: "custom prompt" });
+    expect(config.workflow.reviewRounds).toBe(3);
+    expect(config.workflow.quick.enabled).toBe(false);
+    expect(config.unmanaged).toEqual(["custom/file.txt"]);
+    expect(out).toContain("// custom header");
+    expect(out).toContain("// team models");
+    expect(out).toContain("// team note");
+    expect(out).toContain('"languages": ["typescript", "react"]');
+    expect(out).toContain('"unmanaged": ["custom/file.txt"]');
+    expect(out).toContain('"prompt": "custom prompt"');
+    expect(out).not.toContain('"maxRetries": 3');
+    expect(out).not.toContain('"style": "conventional"');
+    expect(out).not.toContain('"maxAgents": 4');
+
+    const existingOrder = [
+      "schemaVersion",
+      "layout",
+      "repos",
+      "models",
+      "instructions",
+      "gates",
+      "contracts",
+      "agents",
+      "routing",
+      "parallel",
+      "commits",
+      "workflow",
+      "unmanaged",
+    ];
+    const parsedValue = parseJsonc(out).value;
+    const topLevelKeys =
+      typeof parsedValue === "object" && parsedValue !== null && !Array.isArray(parsedValue)
+        ? Object.keys(parsedValue)
+        : [];
+    expect(topLevelKeys.filter((key) => existingOrder.includes(key))).toEqual(existingOrder);
+  });
+
+  // scenario: missing nested keys are filled without touching siblings
+  test("missing nested keys are filled without touching siblings", () => {
+    const out = completeConfigText(PARTIAL_CONFIG);
+    const config = parseConfigText(out, "factory.config.jsonc");
+    expect(config.models.roles).toEqual({});
+    expect(config.models.repos).toEqual({});
+    expect(config.models.agents).toEqual({});
+    expect(config.models.fallback).toEqual([]);
+    expect(config.models.orchestrator).toBe("custom/orch");
+    expect(config.commits.style).toBe("gitmoji");
+    expect(config.commits.sign).toBe("inherit");
+    expect(config.commits.subjectMaxLength).toBe(72);
+    expect(config.instructions.workspace).toEqual(["docs/team.md"]);
+    expect(config.instructions.repos).toEqual({});
+    expect(config.gates.overrides).toEqual({ app: { test: "bun test custom" } });
+    expect(config.gates.maxRetries).toBe(5);
+    expect(out).toContain('"fallback": []');
+    expect(out).toContain('"sign": "inherit"');
+  });
+
+  // scenario: malformed input and missing schemaVersion are rejected
+  test("malformed input and missing schemaVersion are rejected", () => {
+    try {
+      completeConfigText('{\n  "schemaVersion": 4\n  "x": 1\n}');
+      throw new Error("expected a ConfigError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigError);
+      expect((err as ConfigError).details).toEqual(["3:3 CommaExpected"]);
+    }
+    for (const bad of ["{}", "[]", "null"]) {
+      expect(() => completeConfigText(bad)).toThrow(ConfigError);
+      expect(() => completeConfigText(bad)).toThrow(/schemaVersion/);
+    }
+  });
+
+  // scenario: completing twice changes nothing
+  test("completing twice changes nothing", () => {
+    const once = completeConfigText(PARTIAL_CONFIG);
+    expect(completeConfigText(once)).toBe(once);
+  });
+
+  // scenario: a rendered config is already complete
+  test("a rendered config is already complete", () => {
+    const rendered = renderInitialConfig(detection);
+    expect(completeConfigText(rendered)).toBe(rendered);
+  });
+
+  // scenario: schema and migration list are unchanged
+  test("schema and migration list are unchanged", () => {
+    expect(CONFIG_SCHEMA_VERSION).toBe(4);
+    expect(MIGRATIONS.map((m) => [m.from, m.to])).toEqual([
+      [1, 2],
+      [2, 3],
+      [3, 4],
+    ]);
+  });
+
+  // scenario: inserted keys match schema defaults
+  test("inserted keys match schema defaults", () => {
+    const out = completeConfigText(PARTIAL_CONFIG);
+    const config = parseConfigText(out, "factory.config.jsonc");
+    const defaults = FactoryConfig.parse({
+      schemaVersion: 4,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: MODELS,
+    });
+    expect(config.crossRepoArtifacts).toEqual(defaults.crossRepoArtifacts);
+    expect(config.openspec).toEqual(defaults.openspec);
+    expect(config.models.roles).toEqual(defaults.models.roles);
+    expect(config.models.repos).toEqual(defaults.models.repos);
+    expect(config.models.agents).toEqual(defaults.models.agents);
+    expect(config.models.fallback).toEqual(defaults.models.fallback);
+    expect(config.instructions.repos).toEqual(defaults.instructions.repos);
+    expect(config.commits.sign).toEqual(defaults.commits.sign);
+    expect(out).toContain('"$schema": "./.opencode/schemas/factory.config.schema.json"');
+    expect(config.$schema).toBe("./.opencode/schemas/factory.config.schema.json");
   });
 });
 

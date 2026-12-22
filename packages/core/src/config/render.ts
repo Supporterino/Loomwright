@@ -1,6 +1,8 @@
 import type { Detection } from "../detect/workspace.ts";
 import { toRepoConfig } from "../detect/workspace.ts";
+import { ConfigError } from "../errors.ts";
 import { PONYTAIL } from "../versions.ts";
+import { insertCommentAbove, insertJsonProperty, parseJsonc } from "./jsonc.ts";
 import { CONFIG_SCHEMA_VERSION, DEFAULT_GRAPH_EXCLUDE } from "./schema.ts";
 
 /** Default model per role: strong models plan and review, fast ones do the volume (§11). */
@@ -477,4 +479,69 @@ ${canonicalComment(canonical("release"))}  "release": ${canonicalText(canonical(
 ${canonicalComment(canonical("unmanaged"))}  "unmanaged": ${canonicalText(canonical("unmanaged"))}
 }
 `;
+}
+
+function hasAt(value: unknown, path: readonly string[]): boolean {
+  let current = value;
+  for (const key of path) {
+    if (!isRecord(current) || !Object.hasOwn(current, key)) return false;
+    current = current[key];
+  }
+  return true;
+}
+
+function valueAt(value: unknown, path: readonly string[]): unknown {
+  let current = value;
+  for (const key of path) {
+    if (!isRecord(current) || !Object.hasOwn(current, key)) return undefined;
+    current = current[key];
+  }
+  return current;
+}
+
+function completeBlock(text: string, parentPath: readonly string[], block: CanonicalBlock): string {
+  const path = [...parentPath, block.key];
+  const { value, errors } = parseJsonc(text);
+  if (errors.length > 0) {
+    throw new ConfigError("factory.config.jsonc is not valid JSONC", errors);
+  }
+  if (!isRecord(value)) return text;
+  if (!hasAt(value, path)) {
+    const defaultValue = defaultOf(block);
+    if (defaultValue === undefined) return text;
+    return insertJsonProperty(
+      text,
+      [...parentPath],
+      block.key,
+      inline(defaultValue),
+      block.comment ?? [],
+    );
+  }
+  let out = block.comment === undefined ? text : insertCommentAbove(text, path, block.comment);
+  const existing = valueAt(value, path);
+  if (isRecord(existing) && block.children !== undefined) {
+    for (const child of block.children) {
+      out = completeBlock(out, path, child);
+    }
+  }
+  return out;
+}
+
+/**
+ * Fills missing defaulted blocks, keys and canonical comments into existing JSONC config text
+ * without re-serializing it, so custom values, comments, order and arrays stay intact.
+ */
+export function completeConfigText(text: string): string {
+  const { value, errors } = parseJsonc(text);
+  if (errors.length > 0) {
+    throw new ConfigError("factory.config.jsonc is not valid JSONC", errors);
+  }
+  if (!isRecord(value) || typeof value.schemaVersion !== "number") {
+    throw new ConfigError("factory.config.jsonc has no schemaVersion");
+  }
+  let out = text;
+  for (const block of CANONICAL_CONFIG) {
+    out = completeBlock(out, [], block);
+  }
+  return out;
 }
