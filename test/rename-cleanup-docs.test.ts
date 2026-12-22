@@ -45,8 +45,8 @@ describe("release-readiness", () => {
   });
 
   test("link present and prose shortened", () => {
-    const releasing = section(readme, "### Releasing");
-    expect(releasing).toContain("docs/releasing-checklist.md");
+    const releasing = section(read("docs", "releasing.md"), "# Releasing");
+    expect(releasing).toContain("releasing-checklist.md");
     expect(releasing).toContain("RELEASE_ENABLED");
     expect(releasing).toContain("ADR-0029");
     expect(releasing).not.toContain("after publishing 0.2.0");
