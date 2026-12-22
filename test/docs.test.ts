@@ -556,16 +556,25 @@ describe("documentation", () => {
   // scenario: package paths and diagram label are preserved
   test("current-facing docs use the new paths", () => {
     const development = read("docs/development.md");
+    expect(development).toContain("packages/protocol");
+    expect(development).toContain("packages/core");
+    expect(development).toContain("packages/cli");
     expect(development).toContain("packages/cli/test/opencode-runtime.e2e.test.ts");
     expect(development).toContain("packages/cli/dist/cli.js");
-    expect(development).toContain("packages/protocol");
+    expect(development).not.toMatch(/`src\//);
+    expect(development).not.toMatch(/`test\//);
 
     const profile = read("docs/adding-a-language-profile.md");
     expect(profile).toContain("packages/core/src/config/schema.ts");
     expect(profile).toContain("packages/core/test/detect-units.test.ts");
+    expect(profile).not.toMatch(/`src\//);
+    expect(profile).not.toMatch(/`test\//);
 
-    if (existsSync(join(ROOT, "docs/releasing.md")))
-      expect(read("docs/releasing.md")).toContain("packages/core/src/version.ts");
+    const releasing = read("docs/releasing.md");
+    expect(releasing).toContain("packages/cli/CHANGELOG.md");
+    expect(releasing).toContain("packages/core/src/version.ts");
+    expect(releasing).not.toMatch(/`src\//);
+    expect(releasing).not.toMatch(/`test\//);
 
     const readme = read("README.md");
     expect(readme).not.toMatch(/`src\//);
@@ -796,10 +805,12 @@ describe("documentation", () => {
     const events = read("docs/events.md");
     const cli = read("docs/cli.md");
     const tui = read("docs/tui.md");
+    const refinement = read("docs/guide/refinement-and-quick-tasks.md");
     const docs: ReadonlyArray<readonly [file: string, text: string]> = [
       ["docs/events.md", events],
       ["docs/cli.md", cli],
       ["docs/tui.md", tui],
+      ["docs/guide/refinement-and-quick-tasks.md", refinement],
     ];
     for (const [file, text] of docs) {
       for (const term of [
@@ -1046,11 +1057,13 @@ describe("documentation", () => {
     expect(gatesRow).toContain("gates.overrides.<repo>.<gate>");
     expect(gatesRow).toContain("wins over scripts and profile defaults");
 
-    const cli = read("docs/cli.md");
-    const doctorBullet = cli.split("\n").find((l) => l.startsWith("- **Gates:**"));
-    expect(doctorBullet).toBeDefined();
-    expect(doctorBullet).toContain("skips the write-mode script warning");
-    expect(doctorBullet).toContain("replaces the script lookup");
+    const troubleshooting = read("docs/guide/troubleshooting.md");
+    const doctorRow = troubleshooting
+      .split("\n")
+      .find((l) => l.includes("`doctor` / `gate`: `no format gate`"));
+    expect(doctorRow).toBeDefined();
+    expect(doctorRow).toContain("replaces the script lookup");
+    expect(doctorRow).toContain("write-mode script warning");
   });
 
   test("the CLI reference describes the override precedence", () => {
@@ -1390,6 +1403,7 @@ describe("terminal UI documentation", () => {
       "## Replay",
     ])
       expect(tui).toContain(heading);
+    expect(tui).toContain("loomwright tui");
     expect(tui).toContain("recorded — applies at the next step");
     expect(tui).toContain("`l`");
     expect(tui).toContain("`L`");
@@ -1561,6 +1575,7 @@ describe("docs site", () => {
       "guide/refinement-and-quick-tasks.md",
       "guide/configuration.md",
       "guide/update.md",
+      "guide/troubleshooting.md",
       '"Reference"',
       "architecture.md",
       "cli.md",
@@ -1570,6 +1585,9 @@ describe("docs site", () => {
       "runtime-adapters.md",
       '"Development"',
       "writing-style.md",
+      "development.md",
+      "adding-a-language-profile.md",
+      "releasing.md",
       "releasing-checklist.md",
       "bench/README.md",
       '"Decisions"',
@@ -1610,6 +1628,7 @@ describe("docs site", () => {
     const index = read("docs/index.md");
     for (const path of [
       "guide/index.md",
+      "guide/troubleshooting.md",
       "architecture.md",
       "cli.md",
       "tui.md",
@@ -1617,6 +1636,9 @@ describe("docs site", () => {
       "deprecations.md",
       "runtime-adapters.md",
       "writing-style.md",
+      "development.md",
+      "adding-a-language-profile.md",
+      "releasing.md",
       "releasing-checklist.md",
       "bench/README.md",
       "decisions/README.md",
@@ -1982,6 +2004,7 @@ describe("guide change flow", () => {
       "refinement-and-quick-tasks.md",
       "configuration.md",
       "update.md",
+      "troubleshooting.md",
     ])
       expect(page, file).toContain(`](${file})`);
     expect(page).toContain("new users");
@@ -2118,7 +2141,9 @@ describe("guide change flow", () => {
       expect(line, key).toBeDefined();
       return line ?? "";
     };
+    expect(keyRow("workflow.*")).toContain("workflow.rewords");
     expect(keyRow("workflow.*")).toContain("rewords: false");
+    expect(keyRow("commits.*")).toContain("commits.sign");
     expect(keyRow("commits.*")).toContain('sign: "inherit"');
     expect(keyRow("crossRepoArtifacts[]")).toContain("`[]`");
     expect(keyRow("openspec.nonBlockingWarnings")).toContain("`[]`");
@@ -2217,6 +2242,7 @@ describe("guide change flow", () => {
   test("guide pages satisfy the style and link rules", () => {
     const pages = filesUnder("docs/guide");
     expect(pages.length).toBe(8);
+    expect(pages).toContain("docs/guide/troubleshooting.md");
     for (const file of pages) {
       const page = read(file);
       // The entry page is an overview, not a procedure.
