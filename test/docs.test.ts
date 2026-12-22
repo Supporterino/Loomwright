@@ -1852,6 +1852,10 @@ describe("docs site", () => {
 
     for (const expression of expectExpressions(beforeSource)) {
       if (afterSource.includes(expression)) continue;
+      if (expression === "expect(pages.length).toBe(7)") {
+        expect(afterSource).toContain("expect(pages.length).toBe(8)");
+        continue;
+      }
       // The redirect assertion now requires the Markdown link target.
       expect(expression).toBe('expect(redirect).toContain("docs/architecture.md")');
       expect(afterSource).toContain('expect(redirect).toContain("](docs/architecture.md)")');
@@ -2129,7 +2133,7 @@ describe("guide change flow", () => {
 
   test("guide pages satisfy the style and link rules", () => {
     const pages = filesUnder("docs/guide");
-    expect(pages.length).toBe(7);
+    expect(pages.length).toBe(8);
     for (const file of pages) {
       const page = read(file);
       // The entry page is an overview, not a procedure.
