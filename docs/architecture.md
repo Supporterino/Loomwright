@@ -1,6 +1,6 @@
 # Architecture
 
-Loomwright is a CLI. It turns a request into a spec, waits for one human approval, then implements, reviews and tests the change with opencode agents. Everything happens in local git. Nothing is pushed. This document covers how the parts fit together. The reasons behind each choice are in [docs/decisions/](decisions/). Command details are in [docs/cli.md](cli.md).
+Loomwright is a CLI. It turns a request into a spec, waits for one human approval, then implements, reviews and tests the change with opencode agents. Everything happens in local git. The factory never pushes. This document covers how the parts fit together. The reasons behind each choice are in [docs/decisions/](decisions/). Command details are in [docs/cli.md](cli.md).
 
 ## Components
 
@@ -99,7 +99,7 @@ While a prompt waits, the progress heartbeat shows `waiting for your answer` wit
 
 `status`, `status --json`, `events` and the TUI read the pending record. The TUI's `Q` selects the first pending record. While a live driver waits, it polls `.factory/commands/<id>/` and consumes a matching `answer` during the wait, leaving other commands for the next safe point.
 
-`workflow.clarifyTimeoutMinutes` (integer 0–1440, default 0 = disabled, per question) cancels a timed-out prompt, records the current and remaining questions `unanswered`, prints a `loomwright tui (Q)` hint and continues as `--no-interactive` does. When Ctrl-C interrupts a change-bound wait, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>`, settles pending questions to `unanswered` and stops resumable in the current phase (intake keeps the generic interrupt message). When `resume` picks up a run with a `pending` record left by a crash, it normalizes the record to `unanswered` and asks the question again.
+`workflow.clarifyTimeoutMinutes` (integer 0–1440, default 0 = disabled, per question) cancels a timed-out prompt. The CLI records the current and remaining questions `unanswered`, prints a `loomwright tui (Q)` hint and continues as `--no-interactive` does. When Ctrl-C interrupts a change-bound wait, the CLI prints `answer in loomwright tui (Q), then loomwright resume <id>`. It settles pending questions to `unanswered` and stops resumable in the current phase (intake keeps the generic interrupt message). When `resume` picks up a run with a `pending` record left by a crash, it normalizes the record to `unanswered` and asks the question again.
 
 `quick` is a separate, deliberately small path: a `task/<slug>` branch, one implementer session, the task gates, one reviewer pass, and one local commit. It does not create a run state, approval or OpenSpec change.
 
@@ -133,7 +133,7 @@ The diagram writes `awaiting-approval` as `awaiting_approval` and `full-suite` a
 
 After implementation starts, `reapprove` (hand edit) or `reword` (the architect applies review findings) accepts an intended spec edit. Both commands validate the change, commit `docs(spec): reword <id>`, re-stamp the approval with the new commit and hash, and keep the run's task progress. Review findings that point at the spec never become implementer tasks. They pause the change until one of those commands clears them.
 
-After a successful reword turn, the factory validates the change and sends any remaining `checkDesign` issues back to the same architect session, up to `gates.maxRetries` rounds, each issue verbatim and with extra guidance for scenario omissions. It commits and re-stamps only once the change validates, and it restores the folder byte-for-byte when the rounds run out.
+After a successful reword turn, the factory validates the change. It sends any remaining `checkDesign` issues back to the same architect session, up to `gates.maxRetries` rounds, each issue verbatim and with extra guidance for scenario omissions. Once the change validates, the factory commits and re-stamps it. When the rounds run out, it restores the folder byte-for-byte.
 
 `workflow.rewords` (default off) and a run's `RunState.rewords` make the mode opt-in. `run --rewords` / `resume --rewords` force it on for that run.
 
@@ -164,22 +164,22 @@ stateDiagram-v2
 
 A re-sync that commits clears `gatesPassed` on the consumer's unmerged tasks and drops its last full-suite summary. A step that fails pauses the run (exit 6) and spends no task budget. `resume` retries it before a dependent task starts. Before the full suite, `full-suite` re-runs every step against the current provider heads (the drift check). A consumer whose files moved gets a re-sync commit, an `artifact.drift` event and a warning.
 
-Each attempt in a kept task worktree starts by rebasing the task branch onto the current head of `change/<id>` (`git/task-rebase.ts`), because `retry` runs offline and an operator commit made meanwhile would otherwise be missing. The factory stashes uncommitted work with `-u` and restores it. On a conflict, the factory writes the stale work to `.factory/runs/<id>/stale/<task>-<attempt>.patch` and resets the worktree. The factory records the base in `task.started` and `task.rebased`.
+Each attempt in a kept task worktree starts by rebasing the task branch onto the current head of `change/<id>` (`git/task-rebase.ts`). The rebase picks up an operator commit made meanwhile, because `retry` runs offline. The factory stashes uncommitted work with `-u` and restores it. On a conflict, the factory writes the stale work to `.factory/runs/<id>/stale/<task>-<attempt>.patch` and resets the worktree. The factory records the base in `task.started` and `task.rebased`.
 
 When a factory commit, merge or rebase exceeds the commit timeout, it raises `CommitTimeoutError`. The scheduler treats it as a halt, like an unreachable server. The task returns to `pending` with its gate results kept and its budget untouched. The run pauses with the signing settings in the reason.
 
-`loomwright gates refresh <id>` rewrites the gate snapshot taken at approval from the current config. `resume` only warns when the two differ.
+`loomwright gates refresh <id>` rewrites the gate snapshot taken at approval from the current config. When the two differ, `resume` only warns.
 
 ## Enforcement matrix
 
 The layers run from the agent's side outward:
 - **Plugin.** It checks each tool call before it runs: a parsed shell blocklist, edit scopes and the approval hash. Its `shell create.before` hook lets only those approved commands spawn, scrubs credentials and wraps each shell in the sandbox.
 - **opencode permissions.** Static allow/deny rules per agent.
-- **OS sandbox.** macOS `sandbox-exec`. It governs whatever program a command starts, however it was written.
+- **OS sandbox.** macOS `sandbox-exec`. It governs every program a command starts, whatever form the command takes.
 - **CLI.** The post-session audit, gates, the approval check and owned state.
 - **git.** The agent environment rewrites every push URL, and the `pre-push` hook rejects agent pushes.
 
-The parser judges what a command _says_. The sandbox enforces what any program it starts may _do_. Therefore, where there is no sandbox (Linux today), a rule that only the parser covers is a best-effort rule. ADR-0018 and ADR-0026 have the details. The 2026-10-26 audit lists what was found and fixed.
+The parser judges what a command _says_. The sandbox enforces what any program it starts may _do_. Therefore, where there is no sandbox (Linux today), a rule that only the parser covers is a best-effort rule. ADR-0018 and ADR-0026 have the details. The 2026-10-26 audit lists the findings and their fixes.
 
 | Rule                                                                                                                          | Plugin                                                                                      | opencode permissions                   | OS sandbox (macOS)                                                                             | CLI                                                                                                        | git                                  |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------ |
@@ -205,7 +205,7 @@ The parser judges what a command _says_. The sandbox enforces what any program i
 - **Planted tools.** A tool an agent drops into `node_modules/.bin` can fake a gate result. It cannot push, read credentials or touch state outside its worktree.
 - **Reachable writes.** The factory does not block writes elsewhere under `$HOME` or into temp directories.
 - **Secret reads off macOS.** Without the sandbox, the checks cover globs, recursive searches and inline code by name and pattern only. They miss a program that builds a secret path at run time.
-- **Tokens in remote URLs.** A remote URL with an embedded token would still let a push through if an agent got past every other layer.
+- **Tokens in remote URLs.** If an agent gets past every other layer, a remote URL with an embedded token still lets a push through.
 
 ## Git model
 
@@ -268,8 +268,8 @@ The full-suite phase also installs the checkout it is about to gate (`p.repoDir(
 - **Read-only roles.** The orchestrator, explorer, reviewer and contract-reviewer only read. Every role except the orchestrator may use read-only web search/fetch. `mcp.roles` sets MCP access per role. The architect edits only the change folder and its context folder.
 - **Sessions.** Every agent call starts a fresh session in a known directory: a task worktree, a repo checkout or the root. The CLI writes a session context file first. The plugin refuses any factory agent that has none.
 - **Handoffs.** Agents end with a JSON handoff. The factory validates the handoff against `.opencode/schemas/handoff.schema.json`. An invalid handoff gets one repair turn.
-- **Token use.** Prompts put stable text first so it can be cached. The factory caps context packs at `contextPackMaxTokens` and compacts gate output. The factory reports usage per agent, task and change in `status` and in the final report, and never enforces it. `loomwright usage` scans every `.factory/usage/<id>.json` (changes, quick tasks, archived runs) for a workspace-wide report. `status` shows its one-line total. It is read-only and tolerates corrupt ledgers (ADR-0033).
-- **Progress.** Every agent call prints a start and end line. The scheduler emits task transitions. The runner adds gates and dependency installs. A 30-second heartbeat covers long turns and gates. While a clarify prompt waits, the heartbeat prints `waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>`, excludes the waiter from the `running N` total and repeats the capped question line. Tool calls stream with `--verbose`. `status --watch` reprints the DAG in a second terminal (ADR-0031).
+- **Token use.** Prompts put stable text first so the model cache can reuse it. The factory caps context packs at `contextPackMaxTokens` and compacts gate output. The factory reports usage per agent, task and change in `status` and in the final report, and never enforces it. `loomwright usage` scans every `.factory/usage/<id>.json` (changes, quick tasks, archived runs) for a workspace-wide report. `status` shows its one-line total. It is read-only and tolerates corrupt ledgers (ADR-0033).
+- **Progress.** Every agent call prints a start and end line. The scheduler emits task transitions. The runner adds gates and dependency installs. A 30-second heartbeat covers long turns and gates. While a clarify prompt waits, the heartbeat prints `waiting for your answer (<step>, <n> question[s]) · <wait elapsed> · <question first line>`. It excludes the waiter from the `running N` total and repeats the capped question line. Tool calls stream with `--verbose`. `status --watch` reprints the DAG in a second terminal (ADR-0031).
 - **Completion.** Each command declares its parse-args options, positionals and subcommands on the `Command` object. The same metadata feeds `parseCommandArgs` and a hidden `__complete` endpoint. `loomwright completion` prints thin bash, zsh and fish scripts that call it. Value providers read workspace state and config defensively, so completion never writes or fails loudly (ADR-0032).
 
 ## Updates
