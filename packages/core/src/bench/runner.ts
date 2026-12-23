@@ -376,7 +376,9 @@ export async function runAccept(
   const network = networkSetting();
   const image = process.env.AI_FACTORY_SANDBOX_IMAGE;
   const envImage = image === undefined || image === "" ? DEFAULT_CONTAINER_IMAGE : image;
-  const argv = ["sh", task.acceptScript];
+  // The script lives beside the task, outside the temp workspace the sandbox mounts, so pass
+  // its contents with `-c`; containers without stdin work too.
+  const argv = ["sh", "-c", readFileSync(task.acceptScript, "utf8")];
   const policy = checkoutPolicy(
     dirname(root),
     root,
