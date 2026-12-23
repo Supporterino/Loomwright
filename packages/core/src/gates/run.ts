@@ -146,13 +146,18 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     "-c",
     gate.setup === undefined ? gate.command : `set -e\n${gate.setup}\n${gate.command}`,
   ];
-  const policy = checkoutPolicy(
+  const basePolicy = checkoutPolicy(
     input.root,
     input.worktree,
     [join(input.root, ".factory", "cache")],
     process.env.HOME,
     { network: effectiveNetwork(input.config.security.network, "gate") },
   );
+  // Container gates forward only policy passthrough names; configured gate env must survive.
+  const policy = {
+    ...basePolicy,
+    envPassthrough: [...(basePolicy.envPassthrough ?? []), ...Object.keys(gate.env ?? {})],
+  };
   const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy), {
     cwd: join(input.worktree, gate.cwd),
     env,

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { createSingleRepoFixture, type Fixture } from "../../../test/fixtures/workspaces.ts";
 import { gitOut } from "../../../test/helpers.ts";
 import { FactoryConfig, type FactoryConfigInput } from "../src/config/schema.ts";
@@ -158,5 +159,52 @@ describe("generated gates", () => {
     });
     expect(report.results.find((r) => r.name === "write-allowed")?.status).toBe("pass");
     expect(existsSync(join(fx.root, "generated.txt"))).toBe(true);
+  });
+
+  test("extra gate env names are passed through to container gates", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "loomwright-docker-"));
+    const argsFile = join(binDir, "args");
+    const dockerPath = join(binDir, "docker");
+    writeFileSync(dockerPath, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile}'\n`);
+    chmodSync(dockerPath, 0o755);
+    const savedPath = process.env.PATH;
+    const savedMarker = process.env.AI_FACTORY_SANDBOX;
+    process.env.PATH = `${binDir}${delimiter}${savedPath ?? ""}`;
+    process.env.AI_FACTORY_SANDBOX = "testing";
+    try {
+      const config = FactoryConfig.parse({
+        ...base({
+          extra: [
+            {
+              name: "container-env",
+              type: "test",
+              phases: ["task"],
+              command: "true",
+              env: { GATE_EXTRA_VAR: "1" },
+            },
+          ],
+        }),
+        security: { sandbox: "docker" },
+      });
+      const repo = config.repos[0];
+      if (repo === undefined) throw new Error("no repo");
+      const baseRev = await gitOut(fx.root, "rev-parse", "HEAD");
+      const report = await runGates({
+        root: fx.root,
+        config,
+        repo,
+        worktree: fx.root,
+        mode: "task",
+        base: baseRev,
+      });
+      expect(report.results.find((r) => r.name === "container-env")?.status).toBe("pass");
+      const args = readFileSync(argsFile, "utf8").split("\n");
+      expect(args.some((arg, i) => arg === "-e" && args[i + 1] === "GATE_EXTRA_VAR")).toBe(true);
+    } finally {
+      process.env.PATH = savedPath;
+      if (savedMarker === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = savedMarker;
+      rmSync(binDir, { recursive: true, force: true });
+    }
   });
 });
