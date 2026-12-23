@@ -88,18 +88,20 @@ describe("security config", () => {
       }).security.container.image,
     ).toBe("registry.example/tools:1");
 
-    const emptyImage = FactoryConfig.safeParse(input({ security: { container: { image: "" } } }));
-    expect(emptyImage.success).toBe(false);
-    if (!emptyImage.success) {
-      expect(emptyImage.error.issues).toContainEqual(
-        expect.objectContaining({ path: ["security", "container", "image"] }),
-      );
+    for (const image of ["", "   ", "bad image", "\t", "-option"]) {
+      const invalid = FactoryConfig.safeParse(input({ security: { container: { image } } }));
+      expect(invalid.success).toBe(false);
+      if (!invalid.success) {
+        expect(invalid.error.issues).toContainEqual(
+          expect.objectContaining({ path: ["security", "container", "image"] }),
+        );
+      }
+      expect(
+        issuesOf({ security: { container: { image } } }).some((i) =>
+          i.startsWith("security.container.image"),
+        ),
+      ).toBe(true);
     }
-    expect(
-      issuesOf({ security: { container: { image: "" } } }).some((i) =>
-        i.startsWith("security.container.image"),
-      ),
-    ).toBe(true);
   });
 
   test("accepts every network mode and rejects unknown modes", () => {

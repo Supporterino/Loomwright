@@ -310,7 +310,16 @@ describe("checkSandbox", () => {
 
   test("warns when the configured container image is invalid", async () => {
     const { checks, sink } = collect();
-    const config = configWith({ sandbox: "docker", container: { image: "bad image" } });
+    // Bypass parsing: the schema rejects invalid images, while doctor still defends against
+    // configs constructed programmatically.
+    const parsed = configWith({ sandbox: "docker" });
+    const config: FactoryConfig = {
+      ...parsed,
+      security: {
+        ...parsed.security,
+        container: { image: "bad image" },
+      },
+    };
     await checkSandbox(sink, config, {
       root: "/tmp/doctor-workspace",
       platform: "linux",

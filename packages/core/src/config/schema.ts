@@ -327,6 +327,14 @@ const SecuritySandbox = SandboxSetting as unknown as z.ZodDefault<
   z.ZodType<"auto" | "off", SandboxSettingValue>
 >;
 
+const ContainerImage = z
+  .string()
+  .min(1)
+  .refine(
+    (image) => !/\s/.test(image) && !image.startsWith("-"),
+    'must be an image reference without whitespace or a leading "-"',
+  );
+
 const SecurityConfig = z.strictObject({
   /** OS sandbox for agent shells and gates: "auto" tries macOS sandbox-exec, then Linux bwrap. */
   sandbox: SecuritySandbox,
@@ -335,7 +343,7 @@ const SecurityConfig = z.strictObject({
   /** Container backend settings (docker and podman); the image must hold the toolchains. */
   container: z
     .strictObject({
-      image: z.string().min(1).default("loomwright/toolchains:latest"),
+      image: ContainerImage.default("loomwright/toolchains:latest"),
     })
     .prefault({}),
 });
