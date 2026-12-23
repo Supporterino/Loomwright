@@ -2,7 +2,7 @@
 // @bun
 // packages/core/src/plugin/entry.ts
 import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync3, statSync as statSync3 } from "fs";
-import { isAbsolute as isAbsolute4, join as join8, relative as relative3, resolve as resolve5 } from "path";
+import { isAbsolute as isAbsolute4, join as join9, relative as relative3, resolve as resolve5 } from "path";
 
 // packages/core/src/approval/approval.ts
 import { createHash } from "crypto";
@@ -282,7 +282,10 @@ function realPathOf(abs, depth = 0) {
 
 // packages/core/src/policy/sandbox.ts
 import { existsSync as existsSync3, readFileSync as readFileSync2 } from "fs";
-import { isAbsolute, join as join4, resolve as resolve2 } from "path";
+import { isAbsolute, join as join5, resolve as resolve2 } from "path";
+
+// packages/core/src/policy/sandbox-macos.ts
+import { join as join4 } from "path";
 var SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 var regexPath = (p) => realPathOf(p).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 function secretReadRules(workspace) {
@@ -379,12 +382,13 @@ function seatbeltProfile(policy) {
   return lines.join(`
 `);
 }
+// packages/core/src/policy/sandbox.ts
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 function sandboxCommand(profile, shell, command) {
   return `exec ${shQuote(SANDBOX_EXEC)} -p ${shQuote(profile)} ${shQuote(shell)} -c ${shQuote(command)}`;
 }
 function gitWritableDirs(worktree) {
-  const dotGit = join4(worktree, ".git");
+  const dotGit = join5(worktree, ".git");
   let gitDir = dotGit;
   try {
     const text = readFileSync2(dotGit, "utf8");
@@ -392,14 +396,14 @@ function gitWritableDirs(worktree) {
     if (m?.[1])
       gitDir = isAbsolute(m[1].trim()) ? m[1].trim() : resolve2(worktree, m[1].trim());
   } catch {
-    return [join4(dotGit, "index"), join4(dotGit, "index.lock"), join4(dotGit, "objects")];
+    return [join5(dotGit, "index"), join5(dotGit, "index.lock"), join5(dotGit, "objects")];
   }
   let common = gitDir;
   try {
-    const rel = readFileSync2(join4(gitDir, "commondir"), "utf8").trim();
+    const rel = readFileSync2(join5(gitDir, "commondir"), "utf8").trim();
     common = isAbsolute(rel) ? rel : resolve2(gitDir, rel);
   } catch {}
-  return [gitDir, join4(common, "objects")];
+  return [gitDir, join5(common, "objects")];
 }
 function protectedInWorktree(worktree) {
   return [
@@ -413,7 +417,7 @@ function protectedInWorktree(worktree) {
     "factory.lock.json",
     "openspec/specs",
     ".gitmodules"
-  ].map((p) => join4(worktree, p));
+  ].map((p) => join5(worktree, p));
 }
 function checkoutPolicy(workspace, dir, extra = [], home = process.env.HOME) {
   return {
@@ -566,7 +570,7 @@ function patchPaths(patchText) {
 }
 
 // packages/core/src/policy/secrets.ts
-import { join as join5 } from "path";
+import { join as join6 } from "path";
 var GLOB = /[*?[]/;
 function segmentRegExp(segment) {
   let body = "";
@@ -619,14 +623,14 @@ function globMatchesSecret(pattern, readdir) {
       const next = [];
       for (const dir of paths) {
         if (re === undefined) {
-          next.push(join5(dir, segment));
+          next.push(join6(dir, segment));
           continue;
         }
         for (const name of readdir(dir) ?? []) {
           if (++seen > 5000)
             return;
           if (re.test(name))
-            next.push(join5(dir, name));
+            next.push(join6(dir, name));
         }
       }
       paths = next;
@@ -667,7 +671,7 @@ function findSecretUnder(dir, readdir, maxEntries = 20000) {
         return childRel;
       if (SKIP.has(name))
         continue;
-      const found = walk(join5(abs, name), childRel, depth + 1);
+      const found = walk(join6(abs, name), childRel, depth + 1);
       if (found !== undefined)
         return found;
     }
@@ -681,11 +685,11 @@ function mentionedSecret(code) {
 }
 
 // packages/core/src/policy/session-files.ts
-import { join as join6 } from "path";
-var sessionContextFile = (workspace, sessionId) => join6(workspace, ".factory", "sessions", `${sessionId}.json`);
+import { join as join7 } from "path";
+var sessionContextFile = (workspace, sessionId) => join7(workspace, ".factory", "sessions", `${sessionId}.json`);
 
 // packages/core/src/policy/shell.ts
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute3, join as join7, normalize as normalize2, relative as relative2, resolve as resolve4 } from "path";
+import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute3, join as join8, normalize as normalize2, relative as relative2, resolve as resolve4 } from "path";
 
 // packages/core/src/policy/script-text.ts
 function execSinkLiterals(source) {
@@ -2026,7 +2030,7 @@ function checkPackageScript(state, tool, args) {
   if (sub === undefined || state.cwd === undefined)
     return;
   const dir = state.cwd;
-  const text = state.ctx.readFile?.(join7(dir, "package.json"));
+  const text = state.ctx.readFile?.(join8(dir, "package.json"));
   let scripts = {};
   try {
     scripts = (text === undefined ? {} : JSON.parse(text).scripts) ?? {};
@@ -2477,7 +2481,7 @@ function checkRm(state, args) {
     const abs = resolvePath(state, t);
     if (abs === undefined)
       return block(`rm \`${t}\` depends on an unknown variable or directory`);
-    const where = locate(state, join7(real(state, dirname3(abs)), basename2(abs)));
+    const where = locate(state, join8(real(state, dirname3(abs)), basename2(abs)));
     if (where.rel === undefined) {
       if (!where.temp)
         block(`rm \`${t}\` is outside the session directory`);
@@ -2493,9 +2497,9 @@ function checkLn(state, args) {
   const symbolic = flags(args).has("-s") || flags(args).has("--symbolic");
   const dir = optionValues(args, "t", ["--target-directory"])[0];
   const p = positionals(args).filter((x) => x !== dir);
-  const pairs = dir !== undefined ? p.map((t) => ({ target: t, link: join7(dir, basename2(t)) })) : p.length === 1 ? [{ target: p[0] ?? "", link: basename2(p[0] ?? "") }] : p.slice(0, -1).map((t) => ({
+  const pairs = dir !== undefined ? p.map((t) => ({ target: t, link: join8(dir, basename2(t)) })) : p.length === 1 ? [{ target: p[0] ?? "", link: basename2(p[0] ?? "") }] : p.slice(0, -1).map((t) => ({
     target: t,
-    link: p.length > 2 ? join7(p.at(-1) ?? "", basename2(t)) : p.at(-1) ?? ""
+    link: p.length > 2 ? join8(p.at(-1) ?? "", basename2(t)) : p.at(-1) ?? ""
   }));
   for (const { target, link } of pairs) {
     checkWrite(state, link, "ln creates");
@@ -3306,7 +3310,7 @@ function checkEditReal(ctx, path, approved) {
   const rel = relative3(realDir, realAbs);
   if (rel === "" || rel.startsWith("..") || isAbsolute4(rel))
     throw new Refused(`\`${path}\` resolves outside your directory through a symlink`);
-  const real = checkEdit(ctx, join8(ctx.directory, rel), approved);
+  const real = checkEdit(ctx, join9(ctx.directory, rel), approved);
   if (!real.allowed)
     throw new Refused(`${real.reason} (through a symlink at \`${path}\`)`);
 }
@@ -3368,7 +3372,7 @@ function guard(workspace, event) {
       const path = field(input, "path", "filePath") ?? "";
       if (isSecretReal(ctx.directory, path))
         throw new Refused(`\`${path}\` is a secret file`);
-      const abs = isAbsolute4(path) ? path : join8(ctx.directory, path);
+      const abs = isAbsolute4(path) ? path : join9(ctx.directory, path);
       try {
         const st = statSync3(abs);
         const stamp = `${st.mtimeMs}:${st.size}`;
@@ -3389,7 +3393,7 @@ function guard(workspace, event) {
       const root = path === undefined ? ctx.directory : resolve5(ctx.directory, path);
       if (event.tool === "glob") {
         const pattern = field(input, "pattern") ?? "";
-        const hit = globMatchesSecret(isAbsolute4(pattern) ? pattern : join8(root, pattern), listDir);
+        const hit = globMatchesSecret(isAbsolute4(pattern) ? pattern : join9(root, pattern), listDir);
         if (hit !== undefined)
           throw new Refused(`\`${pattern}\` matches secret file \`${hit}\``);
         return { ctx };
@@ -3444,8 +3448,8 @@ function sandboxPolicy(workspace, ctx) {
     return { ...checkoutPolicy(workspace, ctx.directory), denySecretReads: true };
   const home = process.env.HOME;
   const writable = ctx.role === "architect" ? [
-    join8(ctx.directory, "openspec", "changes", ctx.changeId),
-    join8(workspace, ".factory", "context", ctx.changeId)
+    join9(ctx.directory, "openspec", "changes", ctx.changeId),
+    join9(workspace, ".factory", "context", ctx.changeId)
   ] : [];
   return { workspace, writable, denySecretReads: true, ...home === undefined ? {} : { home } };
 }

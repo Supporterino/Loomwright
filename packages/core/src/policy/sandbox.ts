@@ -1,16 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { realPathOf } from "./realpath.ts";
+import { SANDBOX_EXEC } from "./sandbox-macos.ts";
 
 /**
  * OS sandbox for code agents control: their shell commands and the gates (ADR-0026). The
  * shell parser judges what a command says; the sandbox enforces what any program it starts
  * may do, however it was written (Python, a script, a symlink trick).
  *
- * macOS: `sandbox-exec` with a Seatbelt profile. Other platforms: none yet (`doctor` warns).
+ * macOS: `sandbox-exec` with a Seatbelt profile (`sandbox-macos.ts`). Other platforms: none
+ * yet (`doctor` warns).
  */
 
-export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+export { macosBackend, SANDBOX_EXEC, sandboxArgv, seatbeltProfile } from "./sandbox-macos.ts";
 
 export type SandboxSetting = "auto" | "off";
 
@@ -30,6 +31,15 @@ export function sandboxEnabled(
   return setting !== "off" && platform === "darwin" && exists(SANDBOX_EXEC);
 }
 
+export interface SandboxBackend {
+  readonly id: "macos" | "bubblewrap" | "docker" | "podman";
+  detect(): boolean;
+  /** The argv that runs `command` under this backend; pure, runs nothing. */
+  wrap(command: readonly string[], policy: SandboxPolicy): string[];
+  /** One line naming the backend and what it enforces for `policy`. */
+  describe(policy: SandboxPolicy): string;
+}
+
 export interface SandboxPolicy {
   /** The workspace root: nothing in it is writable except `writable`. */
   readonly workspace: string;
@@ -39,7 +49,13 @@ export interface SandboxPolicy {
   readonly readOnly?: readonly string[];
   /** Paths inside `readOnly` that are writable again (git's index and objects, caches). */
   readonly writableInside?: readonly string[];
+  /** Credential paths no sandboxed program may read. */
+  readonly readDenied?: readonly string[];
   readonly home?: string;
+  /** The effective network mode for this command. */
+  readonly network?: "allow" | "deny";
+  /** Environment variable names the sandbox may pass through. */
+  readonly envPassthrough?: readonly string[];
   /**
    * Agent shells: secret files in the workspace (`.env`, keys, `.netrc`) are unreadable, so
    * globs, recursive greps and scripts cannot reach them either (audit S11). Gates keep reading
@@ -48,122 +64,12 @@ export interface SandboxPolicy {
   readonly denySecretReads?: boolean;
 }
 
-const regexPath = (p: string): string => realPathOf(p).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-
-/** Seatbelt regexes for secret files under the workspace, and the example files re-allowed. */
-function secretReadRules(workspace: string): string[] {
-  const ws = regexPath(workspace);
-  const under = `^${ws}/(.*/)?`;
-  const secret = [
-    "\\.env(\\.[^/]*)?",
-    "\\.netrc",
-    "\\.git-credentials",
-    "\\.pypirc",
-    "id_(rsa|dsa|ecdsa|ed25519)[^/]*",
-    "[^/]*kubeconfig[^/]*",
-    "[^/]*\\.tfstate(\\.backup)?",
-    // The private opencode DB holds copies of the user's provider credentials.
-    "\\.factory/opencode(/.*)?",
-  ];
-  return [
-    `(deny file-read-data ${secret.map((s) => `(regex #"${under}${s}$")`).join(" ")})`,
-    `(allow file-read-data (regex #"${under}\\.env\\.(example|sample|template|dist|defaults)$"))`,
-  ];
-}
-
-/** User files that would run code later or hand out identity if an agent rewrote them. */
-const HOME_WRITE_DENY = [
-  ".zshrc",
-  ".zshenv",
-  ".zprofile",
-  ".zlogin",
-  ".bashrc",
-  ".bash_profile",
-  ".bash_login",
-  ".profile",
-  ".gitconfig",
-  ".config/git",
-  ".config/fish",
-  ".ssh",
-  ".npmrc",
-  ".config/opencode",
-  ".local/share/opencode",
-  ".opencode",
-  "Library/LaunchAgents",
-  ".config/autostart",
-  ".config/systemd",
-  ".local/bin",
-  "bin",
-  ".bun/bin",
-  ".cargo/bin",
-  "go/bin",
-];
-
-/** Directories on PATH where a planted binary would shadow a tool the factory runs. */
-const SYSTEM_WRITE_DENY = ["/opt/homebrew", "/usr/local/bin", "/usr/local/sbin"];
-
-/** Credentials no agent program may read. */
-const HOME_READ_DENY = [
-  ".ssh",
-  ".aws",
-  ".azure",
-  ".kube",
-  ".gnupg",
-  ".config/gcloud",
-  ".config/gh",
-  ".config/op",
-  ".local/share/opencode",
-  ".docker/config.json",
-  ".netrc",
-  ".npmrc",
-  ".pypirc",
-  ".git-credentials",
-  ".vault-token",
-  ".pgpass",
-  ".cargo/credentials",
-  ".cargo/credentials.toml",
-  ".terraform.d/credentials.tfrc.json",
-  "Library/Keychains",
-];
-
-const sbString = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-const subpath = (p: string): string => `(subpath ${sbString(realPathOf(p))})`;
-
-/** A Seatbelt profile: everything allowed except the writes, reads and exits below. */
-export function seatbeltProfile(policy: SandboxPolicy): string {
-  const home = policy.home;
-  const lines = [
-    "(version 1)",
-    "(allow default)",
-    // The workspace holds run state, approvals, other worktrees and the AI repo itself.
-    `(deny file-write* ${subpath(policy.workspace)})`,
-  ];
-  if (policy.writable.length > 0)
-    lines.push(`(allow file-write* ${policy.writable.map(subpath).join(" ")})`);
-  if ((policy.readOnly ?? []).length > 0)
-    lines.push(`(deny file-write* ${(policy.readOnly ?? []).map(subpath).join(" ")})`);
-  if ((policy.writableInside ?? []).length > 0)
-    lines.push(`(allow file-write* ${(policy.writableInside ?? []).map(subpath).join(" ")})`);
-  if (home !== undefined) {
-    lines.push(
-      `(deny file-write* ${HOME_WRITE_DENY.map((p) => subpath(join(home, p))).join(" ")})`,
-    );
-    lines.push(`(deny file-read* ${HOME_READ_DENY.map((p) => subpath(join(home, p))).join(" ")})`);
-  }
-  lines.push(`(deny file-write* ${SYSTEM_WRITE_DENY.map(subpath).join(" ")})`);
-  if (policy.denySecretReads === true) lines.push(...secretReadRules(policy.workspace));
-  // Pushing needs credentials or ssh: no credential helpers, no ssh connections.
-  lines.push('(deny process-exec (regex #"/git-credential-[^/]*$"))');
-  lines.push('(deny network-outbound (remote tcp "*:22"))');
-  return lines.join("\n");
-}
+const shQuote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 
 /** `argv` run under the profile. */
-export function sandboxArgv(profile: string, argv: readonly string[]): string[] {
-  return [SANDBOX_EXEC, "-p", profile, ...argv];
+export function wrapShell(argv: readonly string[]): string {
+  return `exec ${argv.map(shQuote).join(" ")}`;
 }
-
-const shQuote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 
 /** A shell command line that runs `command` with `shell -c` under the profile. */
 export function sandboxCommand(profile: string, shell: string, command: string): string {
