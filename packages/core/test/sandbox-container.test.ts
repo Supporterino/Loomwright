@@ -1,0 +1,397 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseConfigText } from "../src/config/load.ts";
+import type { SandboxPolicy } from "../src/policy/sandbox.ts";
+import {
+  ContainerImageError,
+  ContainerPolicyError,
+  containerBackend,
+  DEFAULT_CONTAINER_IMAGE,
+  validateContainerImage,
+} from "../src/policy/sandbox-container.ts";
+
+const WT = "/ws/.factory/worktrees/change/app/1.1";
+
+function taskPolicy(overrides: Partial<SandboxPolicy> = {}): SandboxPolicy {
+  return {
+    workspace: "/ws",
+    writable: [WT],
+    readOnly: [`${WT}/.git`, `${WT}/.opencode`, `${WT}/.factory`, `${WT}/AGENTS.md`],
+    writableInside: ["/ws/.git/worktrees/1.1", "/ws/.git/objects", "/ws/.factory/cache"],
+    readDenied: ["/home/dev/.ssh", "/home/dev/.aws", "/ws/.factory/opencode"],
+    home: "/home/dev",
+    network: "allow",
+    envPassthrough: ["PATH", "TMPDIR", "GOMODCACHE"],
+    ...overrides,
+  };
+}
+
+function mountsOf(argv: readonly string[]): string[] {
+  return argv.flatMap((arg, index) => {
+    const value = argv[index + 1];
+    return arg === "-v" && value !== undefined ? [value] : [];
+  });
+}
+
+function envArgsOf(argv: readonly string[]): string[] {
+  return argv.flatMap((arg, index) => {
+    const value = argv[index + 1];
+    return arg === "-e" && value !== undefined ? [value] : [];
+  });
+}
+
+function expectedArgv(kind: "docker" | "podman"): string[] {
+  return [
+    kind,
+    "run",
+    "--rm",
+    "--init",
+    "--pull=never",
+    "--read-only",
+    "--user",
+    "1000:1000",
+    "--workdir",
+    WT,
+    "--tmpfs",
+    "/tmp",
+    "-v",
+    `${WT}:${WT}:rw`,
+    "-v",
+    `${WT}/.git:${WT}/.git:ro`,
+    "-v",
+    `${WT}/.opencode:${WT}/.opencode:ro`,
+    "-v",
+    `${WT}/.factory:${WT}/.factory:ro`,
+    "-v",
+    `${WT}/AGENTS.md:${WT}/AGENTS.md:ro`,
+    "-v",
+    "/ws/.git/worktrees/1.1:/ws/.git/worktrees/1.1:rw",
+    "-v",
+    "/ws/.git/objects:/ws/.git/objects:rw",
+    "-v",
+    "/ws/.factory/cache:/ws/.factory/cache:rw",
+    "-e",
+    "PATH",
+    "-e",
+    "TMPDIR",
+    "-e",
+    "GOMODCACHE",
+    "-e",
+    "GIT_ASKPASS=/bin/false",
+    "-e",
+    "SSH_ASKPASS=/bin/false",
+    "-e",
+    "GIT_TERMINAL_PROMPT=0",
+    "-e",
+    "SSH_AUTH_SOCK=",
+    "-e",
+    "GIT_CONFIG_COUNT=1",
+    "-e",
+    "GIT_CONFIG_KEY_0=credential.helper",
+    "-e",
+    "GIT_CONFIG_VALUE_0=",
+    "registry.example/tools:1",
+    "/bin/sh",
+    "-c",
+    "printf ok",
+  ];
+}
+
+describe("container sandbox backend", () => {
+  test("scenario: docker and podman argv snapshots", () => {
+    const command = ["/bin/sh", "-c", "printf ok"];
+    for (const kind of ["docker", "podman"] as const) {
+      const backend = containerBackend(kind, {
+        image: "registry.example/tools:1",
+        uid: 1000,
+        gid: 1000,
+        exists: () => true,
+        which: () => `/usr/bin/${kind}`,
+      });
+      expect(backend.id).toBe(kind);
+      expect(backend.wrap(command, taskPolicy())).toEqual(expectedArgv(kind));
+    }
+  });
+
+  test("scenario: container settings validate", () => {
+    const baseConfig = {
+      schemaVersion: 4,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: {
+        orchestrator: "anthropic/claude-sonnet-5-5",
+        architect: "anthropic/claude-sonnet-5-5",
+        reviewer: "anthropic/claude-sonnet-5-5",
+        implementer: "anthropic/claude-sonnet-5-5",
+        tester: "anthropic/claude-sonnet-5-5",
+        explorer: "anthropic/claude-sonnet-5-5",
+      },
+    };
+    const podman = parseConfigText(
+      JSON.stringify({ ...baseConfig, security: { sandbox: "podman" } }),
+      "factory.config.jsonc",
+    );
+    expect(String(podman.security.sandbox)).toBe("podman");
+    expect(() =>
+      parseConfigText(
+        JSON.stringify({ ...baseConfig, security: { container: { image: "" } } }),
+        "factory.config.jsonc",
+      ),
+    ).toThrow();
+
+    expect(validateContainerImage(DEFAULT_CONTAINER_IMAGE)).toBe(DEFAULT_CONTAINER_IMAGE);
+    expect(validateContainerImage("registry.example/tools:1")).toBe("registry.example/tools:1");
+    for (const invalid of ["", "   ", "\t", "bad image", "-option"]) {
+      expect(() => validateContainerImage(invalid)).toThrow(ContainerImageError);
+    }
+    expect(() => containerBackend("docker", { image: "" }).wrap(["/bin/sh"], taskPolicy())).toThrow(
+      ContainerImageError,
+    );
+    expect(containerBackend("podman", { which: () => undefined }).detect()).toBe(false);
+    expect(containerBackend("podman", { which: () => "/usr/bin/podman" }).detect()).toBe(true);
+  });
+
+  test("scenario: a missing image is reported, never pulled", () => {
+    const policy = taskPolicy();
+    for (const kind of ["docker", "podman"] as const) {
+      const backend = containerBackend(kind, {
+        image: "loomwright/missing:1",
+        exists: () => true,
+        uid: 1000,
+        gid: 1000,
+      });
+      const argv = backend.wrap(["/bin/sh", "-c", "true"], policy);
+      expect(argv.slice(0, 2)).toEqual([kind, "run"]);
+      expect(argv).toContain("--pull=never");
+      expect(argv).not.toContain("pull");
+      expect(argv).not.toContain("build");
+      expect(argv).not.toContain("image");
+      const described = backend.describe(policy);
+      expect(described).toContain("loomwright/missing:1");
+      expect(described).toContain("build or pull it yourself");
+      expect(described).toContain("does not build images");
+      expect(described).toContain("never pulls");
+    }
+  });
+
+  test("scenario: container mounts stay minimal", () => {
+    const present = new Set([
+      WT,
+      `${WT}/.git`,
+      `${WT}/.factory`,
+      `${WT}/AGENTS.md`,
+      `${WT}/.git/objects`,
+      "/ws/.factory/cache",
+      "/ws/.factory/opencode",
+      "/home/dev/.ssh",
+      "/var/run/docker.sock",
+      "/run/podman/podman.sock",
+    ]);
+    const policy = taskPolicy({
+      readOnly: [
+        `${WT}/.git`,
+        `${WT}/.opencode`,
+        `${WT}/.factory`,
+        `${WT}/AGENTS.md`,
+        "/ws/.factory/opencode",
+        "/home/dev/.ssh",
+        "/var/run/docker.sock",
+        "/run/podman/podman.sock",
+      ],
+      writableInside: [`${WT}/.git/objects`, "/ws/.factory/cache"],
+    });
+    const backend = containerBackend("docker", {
+      uid: 1000,
+      gid: 1000,
+      exists: (path) => present.has(path),
+      which: () => "/usr/bin/docker",
+    });
+    const argv = backend.wrap(["/bin/sh", "-c", "true"], policy);
+    expect(mountsOf(argv)).toEqual([
+      `${WT}:${WT}:rw`,
+      `${WT}/.git:${WT}/.git:ro`,
+      `${WT}/.factory:${WT}/.factory:ro`,
+      `${WT}/AGENTS.md:${WT}/AGENTS.md:ro`,
+      `${WT}/.git/objects:${WT}/.git/objects:rw`,
+      "/ws/.factory/cache:/ws/.factory/cache:rw",
+    ]);
+    const joined = argv.join(" ");
+    for (const forbidden of [
+      `${WT}/.opencode`,
+      "/ws/.factory/opencode",
+      "/home/dev",
+      "/var/run/docker.sock",
+      "/run/podman/podman.sock",
+    ]) {
+      expect(joined).not.toContain(forbidden);
+    }
+  });
+
+  test("refuses a forbidden read-only path inside a writable mount (scenario: container mounts stay minimal)", () => {
+    const present = new Set([WT, `${WT}/.factory/opencode`]);
+    const backend = containerBackend("docker", {
+      uid: 1000,
+      gid: 1000,
+      exists: (path) => present.has(path),
+    });
+    expect(() =>
+      backend.wrap(
+        ["/bin/sh", "-c", "true"],
+        taskPolicy({ readOnly: [`${WT}/.factory/opencode`] }),
+      ),
+    ).toThrow(ContainerPolicyError);
+  });
+
+  test("scenario: only passthrough env is forwarded", () => {
+    const credentials = ["GH_TOKEN", "ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY"];
+    const saved = new Map<string, string | undefined>();
+    for (const name of credentials) {
+      saved.set(name, process.env[name]);
+      process.env[name] = `secret-${name}`;
+    }
+    try {
+      const policy = taskPolicy({
+        envPassthrough: ["PATH", "TMPDIR", "GOMODCACHE", "NO_COLOR"],
+      });
+      const argv = containerBackend("docker", {
+        uid: 1000,
+        gid: 1000,
+        exists: () => true,
+      }).wrap(["/bin/sh", "-c", "env"], policy);
+      expect(envArgsOf(argv)).toEqual([
+        "PATH",
+        "TMPDIR",
+        "GOMODCACHE",
+        "NO_COLOR",
+        "GIT_ASKPASS=/bin/false",
+        "SSH_ASKPASS=/bin/false",
+        "GIT_TERMINAL_PROMPT=0",
+        "SSH_AUTH_SOCK=",
+        "GIT_CONFIG_COUNT=1",
+        "GIT_CONFIG_KEY_0=credential.helper",
+        "GIT_CONFIG_VALUE_0=",
+      ]);
+      const joined = argv.join(" ");
+      for (const name of credentials) {
+        expect(joined).not.toContain(name);
+        expect(joined).not.toContain(`secret-${name}`);
+      }
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  test("reserved envPassthrough names cannot override denial variables", () => {
+    const argv = containerBackend("docker", { uid: 1000, gid: 1000 }).wrap(
+      ["/bin/sh", "-c", "true"],
+      taskPolicy({ envPassthrough: ["PATH", "GIT_ASKPASS", "SSH_AUTH_SOCK"] }),
+    );
+    const envArgs = envArgsOf(argv);
+    expect(envArgs).toContain("PATH");
+    expect(envArgs).not.toContain("GIT_ASKPASS");
+    expect(envArgs).not.toContain("SSH_AUTH_SOCK");
+    expect(envArgs).toContain("GIT_ASKPASS=/bin/false");
+    expect(envArgs).toContain("SSH_AUTH_SOCK=");
+  });
+
+  test("scenario: containers pick the network flag", () => {
+    for (const kind of ["docker", "podman"] as const) {
+      const backend = containerBackend(kind, {
+        uid: 1000,
+        gid: 1000,
+        exists: () => true,
+      });
+      const allow = backend.wrap(["/bin/sh", "-c", "true"], taskPolicy({ network: "allow" }));
+      expect(allow).not.toContain("--network");
+      expect(allow).not.toContain("none");
+
+      const deny = backend.wrap(["/bin/sh", "-c", "true"], taskPolicy({ network: "deny" }));
+      const at = deny.indexOf("--network");
+      expect(at).toBeGreaterThan(0);
+      expect(deny.slice(at, at + 2)).toEqual(["--network", "none"]);
+    }
+  });
+
+  test("scenario: the image requirement is documented", () => {
+    for (const kind of ["docker", "podman"] as const) {
+      const described = containerBackend(kind).describe(taskPolicy());
+      expect(described).toContain(kind);
+      expect(described).toContain(DEFAULT_CONTAINER_IMAGE);
+      expect(described).toContain("must contain the repository toolchains");
+      expect(described).toContain("does not build images");
+      expect(described).toContain("never pulls");
+      expect(described).toContain("/tmp");
+      expect(described).toContain("envPassthrough");
+      expect(described).toContain("credential");
+      expect(described).toContain("default network");
+      expect(containerBackend(kind).describe(taskPolicy({ network: "deny" }))).toContain(
+        "--network none",
+      );
+    }
+    const page = readFileSync(
+      join(import.meta.dir, "..", "..", "..", "docs", "guide", "configuration.md"),
+      "utf8",
+    );
+    expect(page).toContain("security.container.image");
+    expect(page).toContain("must contain the repository toolchains");
+    expect(page).toContain("does not build images");
+    expect(page).toContain("--pull=never");
+  });
+
+  test("scenario: wrap is pure and describe names enforcement", () => {
+    const policy = taskPolicy();
+    const command = ["/bin/sh", "-c", "true"];
+    const beforePolicy = structuredClone(policy);
+    for (const kind of ["docker", "podman"] as const) {
+      const backend = containerBackend(kind, {
+        uid: 1000,
+        gid: 1000,
+        exists: () => true,
+      });
+      const wrapped = backend.wrap(command, policy);
+      expect(Array.isArray(wrapped)).toBe(true);
+      expect(policy).toEqual(beforePolicy);
+      expect(command).toEqual(["/bin/sh", "-c", "true"]);
+      const described = backend.describe(policy);
+      expect(described.length).toBeGreaterThan(0);
+      expect(described).toContain(kind);
+    }
+  });
+
+  test("detect finds the selected binary on any platform", () => {
+    expect(
+      containerBackend("docker", {
+        which: (bin) => (bin === "docker" ? "/usr/bin/docker" : undefined),
+      }).detect(),
+    ).toBe(true);
+    expect(containerBackend("docker", { which: () => undefined }).detect()).toBe(false);
+    expect(
+      containerBackend("podman", {
+        which: (bin) => (bin === "podman" ? "/usr/bin/podman" : undefined),
+      }).detect(),
+    ).toBe(true);
+    expect(containerBackend("podman", { which: () => undefined }).detect()).toBe(false);
+    expect(typeof containerBackend("docker").detect()).toBe("boolean");
+  });
+
+  test("workdir defaults to the first writable path, then the workspace", () => {
+    const withWritable = containerBackend("docker", { uid: 1000, gid: 1000 }).wrap(
+      ["/bin/sh"],
+      taskPolicy(),
+    );
+    const workdirOf = (argv: readonly string[]): string | undefined => {
+      const at = argv.indexOf("--workdir");
+      return at >= 0 ? argv[at + 1] : undefined;
+    };
+    expect(workdirOf(withWritable)).toBe(WT);
+    const noWritable = containerBackend("docker", { uid: 1000, gid: 1000 }).wrap(
+      ["/bin/sh"],
+      taskPolicy({ writable: [] }),
+    );
+    expect(workdirOf(noWritable)).toBe("/ws");
+  });
+});

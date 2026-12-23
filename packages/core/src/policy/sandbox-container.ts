@@ -1,0 +1,272 @@
+import { existsSync } from "node:fs";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
+
+/**
+ * Docker/Podman sandbox backend. The container runs with a read-only root filesystem, only
+ * policy-selected mounts, a private `/tmp`, forwarded `envPassthrough` names and the effective
+ * network; images are never built or pulled (`--pull=never`). The image must supply toolchains.
+ */
+
+export type ContainerKind = "docker" | "podman";
+
+export const DEFAULT_CONTAINER_IMAGE = "loomwright/toolchains:latest";
+
+export class ContainerImageError extends Error {
+  constructor(image: string) {
+    super(
+      `security.container.image must be a non-empty image reference without whitespace or a ` +
+        `leading "-" (got ${JSON.stringify(image)})`,
+    );
+    this.name = "ContainerImageError";
+  }
+}
+
+export class ContainerPolicyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ContainerPolicyError";
+  }
+}
+
+/** Validate the configured image reference; rejects empty, whitespace and option-like values. */
+export function validateContainerImage(image: string): string {
+  if (image.length === 0 || /\s/.test(image) || image.startsWith("-")) {
+    throw new ContainerImageError(image);
+  }
+  return image;
+}
+
+export interface ContainerBackendOptions {
+  /** Image reference; defaults to `loomwright/toolchains:latest`. Validated by `wrap`/`describe`. */
+  readonly image?: string;
+  /** Host uid for `--user`; defaults to the process uid or 1000. */
+  readonly uid?: number;
+  /** Host gid for `--user`; defaults to the process gid or 1000. */
+  readonly gid?: number;
+  /** Existence check for mount sources; defaults to `existsSync`. */
+  readonly exists?: (path: string) => boolean;
+  /** Binary lookup for `detect`; defaults to searching `PATH`. */
+  readonly which?: (binary: ContainerKind) => string | undefined;
+  /** Platform used for the `PATH` lookup; defaults to `process.platform`. */
+  readonly platform?: NodeJS.Platform;
+}
+
+/** Credential paths under `$HOME` that are never mounted. */
+const HOME_CREDENTIAL_PATHS = [
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".gnupg",
+  ".config/gcloud",
+  ".config/gh",
+  ".config/op",
+  ".local/share/opencode",
+  ".docker",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+  ".vault-token",
+  ".pgpass",
+  ".cargo/credentials",
+  ".cargo/credentials.toml",
+  ".terraform.d/credentials.tfrc.json",
+  "Library/Keychains",
+];
+
+const RUNTIME_SOCKETS = ["/var/run/docker.sock", "/run/podman/podman.sock"];
+
+/** Credential helpers and SSH are disabled inside the container. */
+const DENIAL_ENV = [
+  "GIT_ASKPASS=/bin/false",
+  "SSH_ASKPASS=/bin/false",
+  "GIT_TERMINAL_PROMPT=0",
+  "SSH_AUTH_SOCK=",
+  "GIT_CONFIG_COUNT=1",
+  "GIT_CONFIG_KEY_0=credential.helper",
+  "GIT_CONFIG_VALUE_0=",
+];
+
+const RESERVED_ENV_NAMES = new Set(DENIAL_ENV.map((entry) => entry.slice(0, entry.indexOf("="))));
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function containsPath(parent: string, child: string): boolean {
+  const rel = relative(resolve(parent), resolve(child));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/** Why `path` must not be mounted, or `undefined` when it is safe. */
+function forbiddenMount(path: string, policy: SandboxPolicy): string | undefined {
+  const target = resolve(path);
+  if (policy.home !== undefined) {
+    const home = resolve(policy.home);
+    if (target === home) return "the home directory";
+    for (const rel of HOME_CREDENTIAL_PATHS) {
+      const credential = join(home, rel);
+      if (containsPath(credential, target)) return `credential path ${credential}`;
+    }
+  }
+  for (const denied of policy.readDenied ?? []) {
+    if (containsPath(denied, target)) return `read-denied path ${denied}`;
+  }
+  for (const socket of RUNTIME_SOCKETS) {
+    if (resolve(socket) === target) return `runtime socket ${socket}`;
+  }
+  const segments = target.split(/[\\/]/);
+  if (
+    segments.some((segment, index) => segment === ".factory" && segments[index + 1] === "opencode")
+  ) {
+    return "opencode state";
+  }
+  return undefined;
+}
+
+/**
+ * Minimal mounts: writable paths and writable-inside paths rw, existing read-only paths ro.
+ * Ordered by policy phase (writable, read-only, writable-inside) so nested read-only protects a
+ * worktree and writable-inside re-opens only git/cache children; later phases override earlier
+ * ones for the same path.
+ */
+function containerMounts(policy: SandboxPolicy, exists: (path: string) => boolean): string[] {
+  const mounts = new Map<string, { path: string; mode: "rw" | "ro" }>();
+  const add = (path: string, mode: "rw" | "ro"): void => {
+    const key = resolve(path);
+    mounts.delete(key);
+    mounts.set(key, { path, mode });
+  };
+  const writable: string[] = [];
+  const addWritable = (paths: readonly string[]): void => {
+    for (const path of paths) {
+      const denied = forbiddenMount(path, policy);
+      if (denied !== undefined) {
+        throw new ContainerPolicyError(`refusing to mount ${denied} writable (${path})`);
+      }
+      // Nonexistent sources are skipped: Docker/Podman would create them as host directories.
+      if (!exists(path)) continue;
+      add(path, "rw");
+      writable.push(path);
+    }
+  };
+
+  addWritable(policy.writable);
+  for (const path of policy.readOnly ?? []) {
+    if (!exists(path)) continue;
+    const denied = forbiddenMount(path, policy);
+    if (denied !== undefined) {
+      // Skipping a protected path inside a writable mount would silently make it writable.
+      const parent = writable.find((candidate) => containsPath(candidate, path));
+      if (parent !== undefined) {
+        throw new ContainerPolicyError(
+          `refusing to omit read-only mount for ${path} (${denied}) inside ${parent}`,
+        );
+      }
+      continue;
+    }
+    add(path, "ro");
+  }
+  addWritable(policy.writableInside ?? []);
+
+  // shortcut: nested ro binds inside a rw worktree rely on the runtime applying mounts in
+  // argv order; upgrade to explicit per-path mount plans if a runtime ignores nested binds.
+  return [...mounts.values()].flatMap(({ path, mode }) => ["-v", `${path}:${path}:${mode}`]);
+}
+
+function containerEnv(policy: SandboxPolicy): string[] {
+  const args: string[] = [];
+  const seen = new Set<string>();
+  for (const name of policy.envPassthrough ?? []) {
+    if (!ENV_NAME.test(name) || RESERVED_ENV_NAMES.has(name) || seen.has(name)) continue;
+    seen.add(name);
+    args.push("-e", name);
+  }
+  for (const entry of DENIAL_ENV) args.push("-e", entry);
+  return args;
+}
+
+function containerNetwork(policy: SandboxPolicy): string[] {
+  return policy.network === "deny" ? ["--network", "none"] : [];
+}
+
+function containerWorkdir(policy: SandboxPolicy): string {
+  return policy.writable[0] ?? policy.workspace;
+}
+
+function containerUser(uid: number | undefined, gid: number | undefined): string {
+  const effectiveUid = uid ?? (typeof process.getuid === "function" ? process.getuid() : 1000);
+  const effectiveGid = gid ?? (typeof process.getgid === "function" ? process.getgid() : 1000);
+  return `${effectiveUid}:${effectiveGid}`;
+}
+
+function findOnPath(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  exists: (path: string) => boolean,
+  platform: NodeJS.Platform,
+): string | undefined {
+  const pathValue = env.PATH ?? env.Path ?? "";
+  const names = platform === "win32" ? [binary, `${binary}.exe`] : [binary];
+  for (const dir of pathValue.split(delimiter)) {
+    if (dir.length === 0) continue;
+    for (const name of names) {
+      const candidate = join(dir, name);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+export function containerBackend(
+  kind: ContainerKind,
+  options: ContainerBackendOptions = {},
+): SandboxBackend {
+  const image = options.image ?? DEFAULT_CONTAINER_IMAGE;
+  const exists = options.exists ?? existsSync;
+  const platform = options.platform ?? process.platform;
+  const lookup =
+    options.which ??
+    ((binary: ContainerKind) => findOnPath(binary, process.env, existsSync, platform));
+
+  return {
+    id: kind,
+    detect: () => lookup(kind) !== undefined,
+    wrap: (command, policy) => {
+      const validImage = validateContainerImage(image);
+      return [
+        kind,
+        "run",
+        "--rm",
+        "--init",
+        "--pull=never",
+        "--read-only",
+        "--user",
+        containerUser(options.uid, options.gid),
+        "--workdir",
+        containerWorkdir(policy),
+        "--tmpfs",
+        "/tmp",
+        ...containerMounts(policy, exists),
+        ...containerEnv(policy),
+        ...containerNetwork(policy),
+        validImage,
+        ...command,
+      ];
+    },
+    describe: (policy) => {
+      const validImage = validateContainerImage(image);
+      const network =
+        policy.network === "deny" ? "network denied (--network none)" : "default network";
+      return (
+        `${kind} container: image ${validImage} must contain the repository toolchains ` +
+        "(build or pull it yourself); this backend does not build images and never pulls them " +
+        "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " +
+        "writable paths, ro mounts for existing protected paths, no HOME/credential/socket " +
+        `mounts, only envPassthrough names forwarded, git credential helpers and SSH disabled, ${network}`
+      );
+    },
+  };
+}
+
+export const dockerBackend: SandboxBackend = containerBackend("docker");
+export const podmanBackend: SandboxBackend = containerBackend("podman");
