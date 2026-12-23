@@ -379,13 +379,23 @@ export async function runAccept(
   // The script lives beside the task, outside the temp workspace the sandbox mounts, so pass
   // its contents with `-c`; containers without stdin work too.
   const argv = ["sh", "-c", readFileSync(task.acceptScript, "utf8")];
-  const policy = checkoutPolicy(
+  const basePolicy = checkoutPolicy(
     dirname(root),
     root,
     [join(root, ".factory", "cache")],
     process.env.HOME,
     { network: effectiveNetwork(network, "gate") },
   );
+  // Containers forward only envPassthrough names; accept scripts read the BENCH_* variables.
+  const policy = {
+    ...basePolicy,
+    envPassthrough: [
+      ...(basePolicy.envPassthrough ?? []),
+      "BENCH_PHASE",
+      "BENCH_CHANGE_ID",
+      "BENCH_TASK_DIR",
+    ],
+  };
   const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy), {
     cwd: root,
     // No provider keys or forge tokens, like the gates.

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -7,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -270,6 +272,39 @@ describe("bench runner: pure helpers", () => {
     expect(res.passed).toBe(true);
     expect(res.output).toContain(`done add-x ${task.dir}`);
     expect(res.output).toContain("err");
+  });
+
+  test("container accept scripts forward BENCH_* through envPassthrough", async () => {
+    const savedPath = process.env.PATH;
+    const savedMarker = process.env.AI_FACTORY_SANDBOX;
+    delete process.env.AI_FACTORY_SANDBOX;
+    try {
+      const bin = join(tmp, "bin");
+      const record = join(tmp, "docker-args.txt");
+      mkdirSync(bin, { recursive: true });
+      const docker = join(bin, "docker");
+      writeFileSync(
+        docker,
+        `#!/bin/sh\nfor arg in "$@"; do echo "$arg"; done > ${JSON.stringify(record)}\n`,
+      );
+      chmodSync(docker, 0o755);
+      process.env.PATH = `${bin}:${savedPath ?? ""}`;
+      const root = join(tmp, "ws");
+      mkdirSync(root, { recursive: true });
+      const res = await runAccept(root, makeTask(), "done", CHANGE, "docker");
+      expect(res.passed).toBe(true);
+      const args = readFileSync(record, "utf8")
+        .split("\n")
+        .filter((line) => line.length > 0);
+      for (const name of ["BENCH_PHASE", "BENCH_CHANGE_ID", "BENCH_TASK_DIR"]) {
+        expect(args[args.indexOf(name) - 1], name).toBe("-e");
+      }
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+      if (savedMarker === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = savedMarker;
+    }
   });
 
   test("accept script does not see provider keys", async () => {
