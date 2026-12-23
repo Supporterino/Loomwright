@@ -90,6 +90,9 @@ function snapshotHost(): FakeHost {
     ...protectedInWorktree(WORKTREE),
     join(GIT, "index"),
     join(GIT, "objects"),
+    join(GIT, "refs"),
+    join(GIT, "config"),
+    join(GIT, "hooks"),
     CACHE,
     join(HOME, ".aws"),
     join(HOME, ".ssh"),
@@ -108,6 +111,8 @@ function snapshotHost(): FakeHost {
     join(WORKTREE, "factory-records"),
     join(WORKTREE, "openspec/specs"),
     join(GIT, "objects"),
+    join(GIT, "refs"),
+    join(GIT, "hooks"),
     CACHE,
     join(HOME, ".aws"),
     join(HOME, ".ssh"),
@@ -117,6 +122,13 @@ function snapshotHost(): FakeHost {
     [WORKTREE]: [
       { name: ".env", directory: false },
       { name: ".env.example", directory: false },
+    ],
+    [GIT]: [
+      { name: "index", directory: false },
+      { name: "objects", directory: true },
+      { name: "refs", directory: true },
+      { name: "config", directory: false },
+      { name: "hooks", directory: true },
     ],
   } satisfies Record<string, readonly BubblewrapDirEntry[]>;
   return fakeHost(present, directories, entries);
@@ -254,7 +266,7 @@ describe("bubblewrap argv", () => {
       "--bind",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1",
-      "--ro-bind",
+      "--bind",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git",
       "--ro-bind",
@@ -284,6 +296,15 @@ describe("bubblewrap argv", () => {
       "--ro-bind",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.gitmodules",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.gitmodules",
+      "--ro-bind",
+      "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git/config",
+      "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git/config",
+      "--ro-bind",
+      "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git/hooks",
+      "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git/hooks",
+      "--ro-bind",
+      "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git/refs",
+      "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git/refs",
       "--bind",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git/index",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.git/index",
@@ -489,9 +510,25 @@ describe("bubblewrap argv", () => {
     expect(hasSequence(argv, ["--bind", CACHE, CACHE])).toBe(true);
     expect(hasSequence(argv, ["--bind", join(GIT, "index"), join(GIT, "index")])).toBe(true);
     expect(hasSequence(argv, ["--bind", join(GIT, "objects"), join(GIT, "objects")])).toBe(true);
+    expect(hasSequence(argv, ["--bind", GIT, GIT])).toBe(true);
     expect(argv).not.toContain(WORKSPACE);
     expect(argv).not.toContain(join(WORKSPACE, ".factory", "runs"));
     expect(argv).not.toContain(join(HOME, ".zshrc"));
+  });
+
+  test("scenario: a plain checkout can create .git/index.lock while refs stay read-only", () => {
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], snapshotPolicy(), {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      ...snapshotHost(),
+    });
+    const gitAt = mountIndex(argv, "--bind", GIT);
+    expect(gitAt).toBeGreaterThan(-1);
+    for (const name of ["refs", "config", "hooks"]) {
+      expect(mountIndex(argv, "--ro-bind", join(GIT, name)), name).toBeGreaterThan(gitAt);
+    }
+    expect(mountIndex(argv, "--bind", join(GIT, "index"))).toBeGreaterThan(gitAt);
+    expect(mountIndex(argv, "--bind", join(GIT, "objects"))).toBeGreaterThan(gitAt);
     expect(argv.some((token) => token.endsWith("/index.lock"))).toBe(false);
   });
 
@@ -504,11 +541,16 @@ describe("bubblewrap argv", () => {
     const writableAt = mountIndex(argv, "--bind", WORKTREE);
     expect(writableAt).toBeGreaterThan(-1);
     for (const path of protectedInWorktree(WORKTREE)) {
+      if (path === join(WORKTREE, ".git")) continue;
       expect(mountIndex(argv, "--ro-bind", path), path).toBeGreaterThan(writableAt);
     }
-    const gitReadOnlyAt = mountIndex(argv, "--ro-bind", join(WORKTREE, ".git"));
-    expect(mountIndex(argv, "--bind", join(GIT, "index"))).toBeGreaterThan(gitReadOnlyAt);
-    expect(mountIndex(argv, "--bind", join(GIT, "objects"))).toBeGreaterThan(gitReadOnlyAt);
+    const gitWritableAt = mountIndex(argv, "--bind", GIT);
+    expect(gitWritableAt).toBeGreaterThan(writableAt);
+    for (const name of ["config", "hooks", "refs"]) {
+      expect(mountIndex(argv, "--ro-bind", join(GIT, name)), name).toBeGreaterThan(gitWritableAt);
+    }
+    expect(mountIndex(argv, "--bind", join(GIT, "index"))).toBeGreaterThan(gitWritableAt);
+    expect(mountIndex(argv, "--bind", join(GIT, "objects"))).toBeGreaterThan(gitWritableAt);
   });
 
   test("scenario: linked worktree common git dir is mounted read-only before writes", () => {
@@ -892,6 +934,11 @@ describe.skipIf(!LIVE.usable)(
       ).toBe(0);
       expect(readFileSync(join(fx.wt, ".git", "index"), "utf8")).toContain("idx");
       expect(existsSync(join(fx.wt, ".git", "objects", "new"))).toBe(true);
+      expect(
+        runShell("echo lock > .git/index.lock && rm .git/index.lock", policy, fx.wt).status,
+      ).toBe(0);
+      expect(runShell("echo x >> .git/config", policy, fx.wt).status).not.toBe(0);
+      expect(readFileSync(join(fx.wt, ".git", "config"), "utf8")).toBe("[core]\n");
     });
 
     test("scenario: credentials and secrets are not mounted", () => {

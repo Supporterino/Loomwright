@@ -2,6 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
+import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
 /**
  * Docker/Podman sandbox backend. The container runs with a read-only root filesystem, only
@@ -207,7 +208,8 @@ function containerMounts(policy: SandboxPolicy, host: MaskHost): string[] {
     }
   };
 
-  const readOnly = policy.readOnly ?? [];
+  const overrides = resolveMountOverrides(policy, host);
+  const readOnly = overrides.readOnly;
   const writableResolved = policy.writable.map((path) => resolve(path));
   const parentReadOnly = readOnly.filter((path) => {
     const target = resolve(path);
@@ -218,6 +220,7 @@ function containerMounts(policy: SandboxPolicy, host: MaskHost): string[] {
   const otherReadOnly = readOnly.filter((path) => !parentReadOnly.includes(path));
   addReadOnly(parentReadOnly);
   addWritable(policy.writable);
+  addWritable(overrides.promoted);
   addReadOnly(otherReadOnly);
   addWritable(policy.writableInside ?? []);
 

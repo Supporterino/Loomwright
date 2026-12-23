@@ -255,6 +255,56 @@ describe("container sandbox backend", () => {
     }
   });
 
+  test("scenario: a plain checkout can create .git/index.lock while refs stay read-only", () => {
+    const gitDir = `${WT}/.git`;
+    const present = [
+      WT,
+      gitDir,
+      `${gitDir}/index`,
+      `${gitDir}/objects`,
+      `${gitDir}/refs`,
+      `${gitDir}/config`,
+      `${gitDir}/hooks`,
+      "/ws/.factory/cache",
+    ];
+    const host = fakeHost(
+      present,
+      [WT, gitDir, `${gitDir}/objects`, `${gitDir}/refs`, `${gitDir}/hooks`],
+      {
+        [gitDir]: [
+          { name: "index", directory: false },
+          { name: "objects", directory: true },
+          { name: "refs", directory: true },
+          { name: "config", directory: false },
+          { name: "hooks", directory: true },
+        ],
+      },
+    );
+    const policy = taskPolicy({
+      readOnly: [gitDir],
+      writableInside: [
+        `${gitDir}/index`,
+        `${gitDir}/index.lock`,
+        `${gitDir}/objects`,
+        "/ws/.factory/cache",
+      ],
+    });
+    const argv = containerBackend("docker", { uid: 1000, gid: 1000, ...host }).wrap(
+      ["/bin/sh", "-c", "true"],
+      policy,
+    );
+    expect(mountsOf(argv)).toEqual([
+      `${WT}:${WT}:rw`,
+      `${gitDir}:${gitDir}:rw`,
+      `${gitDir}/config:${gitDir}/config:ro`,
+      `${gitDir}/hooks:${gitDir}/hooks:ro`,
+      `${gitDir}/refs:${gitDir}/refs:ro`,
+      `${gitDir}/index:${gitDir}/index:rw`,
+      `${gitDir}/objects:${gitDir}/objects:rw`,
+      "/ws/.factory/cache:/ws/.factory/cache:rw",
+    ]);
+  });
+
   test("scenario: linked worktree common git dir is mounted read-only before writes", () => {
     const common = "/ws/.git";
     const admin = `${common}/worktrees/1.1`;

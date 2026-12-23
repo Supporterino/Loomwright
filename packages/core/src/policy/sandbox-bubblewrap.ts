@@ -2,6 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
+import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
 /**
  * Bubblewrap (`bwrap`) backend for Linux agent shells and gates (ADR-0065). It builds a new
@@ -181,13 +182,15 @@ export function bubblewrapArgv(
   if (home !== undefined) {
     for (const sub of TOOLCHAIN_RO_SUBPATHS) addMount("ro", join(home, sub));
   }
-  const readOnly = policy.readOnly ?? [];
+  const overrides = resolveMountOverrides(policy, host);
+  const readOnly = overrides.readOnly;
   const writablePaths = policy.writable.map(normPath);
   for (const path of readOnly) {
     if (writablePaths.some((writable) => isStrictAncestor(normPath(path), writable)))
       addMount("ro", path);
   }
   for (const path of policy.writable) addMount("rw", path);
+  for (const path of overrides.promoted) addMount("rw", path);
   for (const path of readOnly) addMount("ro", path);
   for (const path of policy.writableInside ?? []) addMount("rw", path);
 

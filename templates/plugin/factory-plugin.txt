@@ -2,7 +2,7 @@
 // @bun
 // packages/core/src/plugin/entry.ts
 import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync3, statSync as statSync6 } from "fs";
-import { isAbsolute as isAbsolute7, join as join11, relative as relative6, resolve as resolve8 } from "path";
+import { isAbsolute as isAbsolute8, join as join11, relative as relative7, resolve as resolve9 } from "path";
 
 // packages/core/src/approval/approval.ts
 import { createHash } from "crypto";
@@ -282,7 +282,7 @@ function realPathOf(abs, depth = 0) {
 
 // packages/core/src/policy/sandbox.ts
 import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync2, statSync as statSync5 } from "fs";
-import { isAbsolute as isAbsolute4, join as join7, resolve as resolve5 } from "path";
+import { isAbsolute as isAbsolute5, join as join7, resolve as resolve6 } from "path";
 
 // packages/core/src/policy/sandbox-macos.ts
 import { existsSync as existsSync3 } from "fs";
@@ -490,7 +490,57 @@ function collectMaskPaths(policy, mounts, host, secretRoots = policy.writable) {
 
 // packages/core/src/policy/sandbox-bubblewrap.ts
 import { existsSync as existsSync4, readdirSync as readdirSync3, statSync as statSync3 } from "fs";
-import { delimiter, isAbsolute as isAbsolute2, join as join5, relative as relative2, resolve as resolve3 } from "path";
+import { delimiter, isAbsolute as isAbsolute3, join as join5, relative as relative3, resolve as resolve4 } from "path";
+
+// packages/core/src/policy/sandbox-mounts.ts
+import { dirname as dirname3, isAbsolute as isAbsolute2, relative as relative2, resolve as resolve3 } from "path";
+var isStrictAncestor2 = (parent, child) => {
+  const rel = relative2(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute2(rel);
+};
+function resolveMountOverrides(policy, host) {
+  const readOnly = (policy.readOnly ?? []).map((path) => resolve3(path));
+  const readOnlySet = new Set(readOnly);
+  const writable = policy.writable.map((path) => resolve3(path));
+  const writableInside = (policy.writableInside ?? []).map((path) => resolve3(path));
+  const promoted = [];
+  for (const path of writableInside) {
+    if (host.exists(path))
+      continue;
+    const parent = dirname3(path);
+    if (!readOnlySet.has(parent) || !host.exists(parent) || promoted.includes(parent))
+      continue;
+    promoted.push(parent);
+  }
+  if (promoted.length === 0)
+    return { promoted: [], readOnly };
+  const protectedPaths = [];
+  for (const parent of promoted) {
+    const entries = [...host.readdir(parent)].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (const entry of entries) {
+      const child = resolve3(parent, entry.name);
+      const covered = [...writableInside, ...writable].some((candidate) => candidate === child || isStrictAncestor2(child, candidate));
+      if (!covered)
+        protectedPaths.push(child);
+    }
+  }
+  const promotedSet = new Set(promoted);
+  const adjusted = [];
+  const seen = new Set;
+  const add = (path) => {
+    if (seen.has(path) || promotedSet.has(path))
+      return;
+    seen.add(path);
+    adjusted.push(path);
+  };
+  for (const path of readOnly)
+    add(path);
+  for (const path of protectedPaths)
+    add(path);
+  return { promoted, readOnly: adjusted };
+}
+
+// packages/core/src/policy/sandbox-bubblewrap.ts
 var BWRAP_FALLBACK = "/usr/bin/bwrap";
 var SYSTEM_RO_BINDS = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt"];
 var TOOLCHAIN_RO_SUBPATHS = [
@@ -543,10 +593,10 @@ var SCRUB_ENV = [
   "SSH_AUTH_SOCK"
 ];
 var UNSET_ENV = [...new Set(SCRUB_ENV)].sort();
-var normPath = (path) => resolve3(path);
-var isStrictAncestor2 = (parent, child) => {
-  const rel = relative2(parent, child);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute2(rel);
+var normPath = (path) => resolve4(path);
+var isStrictAncestor3 = (parent, child) => {
+  const rel = relative3(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute3(rel);
 };
 function resolveBwrapPath(env = process.env, exists = existsSync4) {
   for (const dir of (env.PATH ?? "").split(delimiter)) {
@@ -613,13 +663,16 @@ function bubblewrapArgv(command, policy, options = {}) {
     for (const sub of TOOLCHAIN_RO_SUBPATHS)
       addMount("ro", join5(home, sub));
   }
-  const readOnly = policy.readOnly ?? [];
+  const overrides = resolveMountOverrides(policy, host);
+  const readOnly = overrides.readOnly;
   const writablePaths = policy.writable.map(normPath);
   for (const path of readOnly) {
-    if (writablePaths.some((writable) => isStrictAncestor2(normPath(path), writable)))
+    if (writablePaths.some((writable) => isStrictAncestor3(normPath(path), writable)))
       addMount("ro", path);
   }
   for (const path of policy.writable)
+    addMount("rw", path);
+  for (const path of overrides.promoted)
     addMount("rw", path);
   for (const path of readOnly)
     addMount("ro", path);
@@ -671,7 +724,7 @@ var bubblewrapBackend = {
 
 // packages/core/src/policy/sandbox-container.ts
 import { existsSync as existsSync5, readdirSync as readdirSync4, statSync as statSync4 } from "fs";
-import { delimiter as delimiter2, isAbsolute as isAbsolute3, join as join6, relative as relative3, resolve as resolve4 } from "path";
+import { delimiter as delimiter2, isAbsolute as isAbsolute4, join as join6, relative as relative4, resolve as resolve5 } from "path";
 var DEFAULT_CONTAINER_IMAGE = "loomwright/toolchains:latest";
 
 class ContainerImageError extends Error {
@@ -732,13 +785,13 @@ var RESERVED_ENV_NAMES = new Set([
 ]);
 var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 function containsPath(parent, child) {
-  const rel = relative3(resolve4(parent), resolve4(child));
-  return rel === "" || !rel.startsWith("..") && !isAbsolute3(rel);
+  const rel = relative4(resolve5(parent), resolve5(child));
+  return rel === "" || !rel.startsWith("..") && !isAbsolute4(rel);
 }
 function forbiddenMount(path, policy) {
-  const target = resolve4(path);
+  const target = resolve5(path);
   if (policy.home !== undefined) {
-    const home = resolve4(policy.home);
+    const home = resolve5(policy.home);
     if (target === home)
       return "the home directory";
     for (const rel of HOME_CREDENTIAL_PATHS) {
@@ -752,7 +805,7 @@ function forbiddenMount(path, policy) {
       return `read-denied path ${denied}`;
   }
   for (const socket of RUNTIME_SOCKETS) {
-    if (resolve4(socket) === target)
+    if (resolve5(socket) === target)
       return `runtime socket ${socket}`;
   }
   const segments = target.split(/[\\/]/);
@@ -788,7 +841,7 @@ function hostOf2(options) {
 function containerMounts(policy, host) {
   const mounts = new Map;
   const add = (path, mode) => {
-    const key = resolve4(path);
+    const key = resolve5(path);
     mounts.delete(key);
     mounts.set(key, { path, mode });
   };
@@ -820,15 +873,17 @@ function containerMounts(policy, host) {
       add(path, "ro");
     }
   };
-  const readOnly = policy.readOnly ?? [];
-  const writableResolved = policy.writable.map((path) => resolve4(path));
+  const overrides = resolveMountOverrides(policy, host);
+  const readOnly = overrides.readOnly;
+  const writableResolved = policy.writable.map((path) => resolve5(path));
   const parentReadOnly = readOnly.filter((path) => {
-    const target = resolve4(path);
+    const target = resolve5(path);
     return writableResolved.some((writablePath) => target !== writablePath && containsPath(target, writablePath));
   });
   const otherReadOnly = readOnly.filter((path) => !parentReadOnly.includes(path));
   addReadOnly(parentReadOnly);
   addWritable(policy.writable);
+  addWritable(overrides.promoted);
   addReadOnly(otherReadOnly);
   addWritable(policy.writableInside ?? []);
   const mountList = [...mounts.values()];
@@ -945,14 +1000,14 @@ function linkedGitDirs(worktree) {
     const text = readFileSync2(dotGit, "utf8");
     const m = text.match(/^gitdir:\s*(.+)$/m);
     if (m?.[1])
-      admin = isAbsolute4(m[1].trim()) ? m[1].trim() : resolve5(worktree, m[1].trim());
+      admin = isAbsolute5(m[1].trim()) ? m[1].trim() : resolve6(worktree, m[1].trim());
   } catch {
     return;
   }
   let common = admin;
   try {
     const rel = readFileSync2(join7(admin, "commondir"), "utf8").trim();
-    common = isAbsolute4(rel) ? rel : resolve5(admin, rel);
+    common = isAbsolute5(rel) ? rel : resolve6(admin, rel);
   } catch {}
   return { admin, common };
 }
@@ -1098,7 +1153,7 @@ function checkoutPolicy(workspace, dir, extra = [], home = process.env.HOME, opt
 }
 
 // packages/core/src/policy/scope.ts
-import { isAbsolute as isAbsolute5, normalize, relative as relative4, resolve as resolve6 } from "path";
+import { isAbsolute as isAbsolute6, normalize, relative as relative5, resolve as resolve7 } from "path";
 
 // packages/core/src/tasks/glob.ts
 var cache = new Map;
@@ -1174,9 +1229,9 @@ var architectDirs = (changeId) => [
 ];
 var IMPLEMENTING_ROLES = new Set(["implementer", "tester"]);
 function checkEdit(ctx, path, approval) {
-  const abs = normalize(isAbsolute5(path) ? path : resolve6(ctx.directory, path));
-  const rel = relative4(ctx.directory, abs);
-  if (rel === "" || rel.startsWith("..") || isAbsolute5(rel)) {
+  const abs = normalize(isAbsolute6(path) ? path : resolve7(ctx.directory, path));
+  const rel = relative5(ctx.directory, abs);
+  if (rel === "" || rel.startsWith("..") || isAbsolute6(rel)) {
     return {
       allowed: false,
       reason: `\`${path}\` is outside your ${ctx.role === "architect" ? "workspace" : "worktree"}`
@@ -1357,7 +1412,7 @@ import { join as join9 } from "path";
 var sessionContextFile = (workspace, sessionId) => join9(workspace, ".factory", "sessions", `${sessionId}.json`);
 
 // packages/core/src/policy/shell.ts
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute6, join as join10, normalize as normalize2, relative as relative5, resolve as resolve7 } from "path";
+import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute7, join as join10, normalize as normalize2, relative as relative6, resolve as resolve8 } from "path";
 
 // packages/core/src/policy/script-text.ts
 function execSinkLiterals(source) {
@@ -2194,14 +2249,14 @@ function resolvePath(state, word) {
   });
   if (w.includes("$"))
     return;
-  if (isAbsolute6(w))
+  if (isAbsolute7(w))
     return normalize2(w);
-  return state.cwd === undefined ? undefined : normalize2(resolve7(state.cwd, w));
+  return state.cwd === undefined ? undefined : normalize2(resolve8(state.cwd, w));
 }
 var real = (state, abs) => state.ctx.realpath?.(abs) ?? abs;
 var within = (abs, dir) => {
-  const rel = relative5(dir, abs);
-  return rel === "" || !rel.startsWith("..") && !isAbsolute6(rel);
+  const rel = relative6(dir, abs);
+  return rel === "" || !rel.startsWith("..") && !isAbsolute7(rel);
 };
 function tempDirs(state) {
   return ["/tmp", "/private/tmp", state.ctx.env?.TMPDIR].filter((d) => !!d).flatMap((d) => [normalize2(d), real(state, normalize2(d))]);
@@ -2210,7 +2265,7 @@ function locate(state, abs) {
   const target = real(state, abs);
   const root = real(state, state.ctx.root);
   if (within(target, root))
-    return { real: target, rel: relative5(root, target), temp: false };
+    return { real: target, rel: relative6(root, target), temp: false };
   const ws = state.ctx.workspace;
   if (ws !== undefined && within(target, real(state, ws)))
     return { real: target, temp: false };
@@ -2793,7 +2848,7 @@ function checkMake(state, args) {
   if (base === undefined)
     return;
   const names = file !== undefined ? [file] : ["GNUmakefile", "makefile", "Makefile"];
-  const text = names.map((n) => state.ctx.readFile?.(resolve7(base, n))).find((t) => t !== undefined);
+  const text = names.map((n) => state.ctx.readFile?.(resolve8(base, n))).find((t) => t !== undefined);
   if (text === undefined)
     return;
   const { vars, rules, first } = parseMakefile(text);
@@ -3149,7 +3204,7 @@ function checkRm(state, args) {
     const abs = resolvePath(state, t);
     if (abs === undefined)
       return block(`rm \`${t}\` depends on an unknown variable or directory`);
-    const where = locate(state, join10(real(state, dirname3(abs)), basename2(abs)));
+    const where = locate(state, join10(real(state, dirname4(abs)), basename2(abs)));
     if (where.rel === undefined) {
       if (!where.temp)
         block(`rm \`${t}\` is outside the session directory`);
@@ -3172,7 +3227,7 @@ function checkLn(state, args) {
   for (const { target, link } of pairs) {
     checkWrite(state, link, "ln creates");
     const linkAbs = resolvePath(state, link);
-    const targetAbs = symbolic && !isAbsolute6(target) && !target.startsWith("~") && !target.startsWith("$") ? linkAbs === undefined ? undefined : resolve7(dirname3(linkAbs), target) : resolvePath(state, target);
+    const targetAbs = symbolic && !isAbsolute7(target) && !target.startsWith("~") && !target.startsWith("$") ? linkAbs === undefined ? undefined : resolve8(dirname4(linkAbs), target) : resolvePath(state, target);
     if (targetAbs === undefined)
       block(`ln target \`${target}\` depends on an unknown variable`);
     const where = locate(state, targetAbs);
@@ -3972,17 +4027,17 @@ function checkEditReal(ctx, path, approved) {
   const verdict = checkEdit(ctx, path, approved);
   if (!verdict.allowed)
     throw new Refused(verdict.reason);
-  const abs = isAbsolute7(path) ? path : resolve8(ctx.directory, path);
+  const abs = isAbsolute8(path) ? path : resolve9(ctx.directory, path);
   const realDir = realPathOf(ctx.directory);
   const realAbs = realPathOf(abs);
-  const rel = relative6(realDir, realAbs);
-  if (rel === "" || rel.startsWith("..") || isAbsolute7(rel))
+  const rel = relative7(realDir, realAbs);
+  if (rel === "" || rel.startsWith("..") || isAbsolute8(rel))
     throw new Refused(`\`${path}\` resolves outside your directory through a symlink`);
   const real = checkEdit(ctx, join11(ctx.directory, rel), approved);
   if (!real.allowed)
     throw new Refused(`${real.reason} (through a symlink at \`${path}\`)`);
 }
-var isSecretReal = (directory, path) => isSecretPath(path) || isSecretPath(realPathOf(isAbsolute7(path) ? path : resolve8(directory, path)));
+var isSecretReal = (directory, path) => isSecretPath(path) || isSecretPath(realPathOf(isAbsolute8(path) ? path : resolve9(directory, path)));
 
 class Refused extends Error {
   constructor(reason) {
@@ -4003,7 +4058,7 @@ function guard(workspace, event) {
     case "shell": {
       const command = field(input, "command") ?? "";
       const workdir = field(input, "workdir");
-      const cwd = workdir === undefined ? ctx.directory : resolve8(ctx.directory, workdir);
+      const cwd = workdir === undefined ? ctx.directory : resolve9(ctx.directory, workdir);
       const root = ctx.role === "architect" ? ctx.workspace : ctx.directory;
       if (!`${cwd}/`.startsWith(`${root}/`) && cwd !== root)
         throw new Refused(`workdir ${workdir} is outside your directory`);
@@ -4040,7 +4095,7 @@ function guard(workspace, event) {
       const path = field(input, "path", "filePath") ?? "";
       if (isSecretReal(ctx.directory, path))
         throw new Refused(`\`${path}\` is a secret file`);
-      const abs = isAbsolute7(path) ? path : join11(ctx.directory, path);
+      const abs = isAbsolute8(path) ? path : join11(ctx.directory, path);
       try {
         const st = statSync6(abs);
         const stamp = `${st.mtimeMs}:${st.size}`;
@@ -4058,10 +4113,10 @@ function guard(workspace, event) {
       const path = field(input, "path");
       if (path !== undefined && isSecretReal(ctx.directory, path))
         throw new Refused(`\`${path}\` is a secret file`);
-      const root = path === undefined ? ctx.directory : resolve8(ctx.directory, path);
+      const root = path === undefined ? ctx.directory : resolve9(ctx.directory, path);
       if (event.tool === "glob") {
         const pattern = field(input, "pattern") ?? "";
-        const hit = globMatchesSecret(isAbsolute7(pattern) ? pattern : join11(root, pattern), listDir);
+        const hit = globMatchesSecret(isAbsolute8(pattern) ? pattern : join11(root, pattern), listDir);
         if (hit !== undefined)
           throw new Refused(`\`${pattern}\` matches secret file \`${hit}\``);
         return { ctx };
@@ -4174,7 +4229,7 @@ function onShellCreate(workspace, event) {
   const backend = marker === undefined ? undefined : backendForToken(marker);
   if (backend !== undefined) {
     const shell = typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
-    const cwd = event.cwd === undefined ? ctx.directory : resolve8(ctx.directory, event.cwd);
+    const cwd = event.cwd === undefined ? ctx.directory : resolve9(ctx.directory, event.cwd);
     const policy = { ...sandboxPolicy(workspace, ctx, backend.id !== "macos"), cwd };
     const wrapped = backend.id === "macos" ? sandboxCommand(seatbeltProfile(policy), shell, event.command) : wrapShell(backend.wrap([shell, "-c", event.command], policy));
     event.command = `export AI_FACTORY_SANDBOX=wrapped; ${wrapped}`;
