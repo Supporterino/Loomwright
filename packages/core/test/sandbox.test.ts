@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { realPathOf } from "../src/policy/realpath.ts";
@@ -24,6 +34,7 @@ import {
 } from "../src/policy/sandbox.ts";
 import { bubblewrapArgv } from "../src/policy/sandbox-bubblewrap.ts";
 import { containerBackend } from "../src/policy/sandbox-container.ts";
+import { createSecretScanCache, type SecretScanHost } from "../src/policy/sandbox-mask.ts";
 
 describe("sandboxEnabled", () => {
   test("macOS auto needs sandbox-exec and Linux auto needs bwrap", () => {
@@ -342,6 +353,73 @@ describe("policy builders", () => {
       expect(scanned.readDeniedScanned).toBe(true);
       expect(scanned.readDenied).toContain(join(worktree, ".env"));
       expect(scanned.readDenied).not.toContain(join(sibling, ".env"));
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("scenario: workspace secret scan cache invalidates when a directory mtime changes", () => {
+    const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-cache-"));
+    try {
+      const workspace = join(base, "ws");
+      const src = join(workspace, "src");
+      mkdirSync(src, { recursive: true });
+      writeFileSync(join(src, ".env"), "A=1\n");
+      const reads: string[] = [];
+      const host: SecretScanHost = {
+        exists: existsSync,
+        isDirectory: (path) => {
+          try {
+            return statSync(path).isDirectory();
+          } catch {
+            // A missing path is not a directory.
+            return false;
+          }
+        },
+        readdir: (path) => {
+          reads.push(path);
+          try {
+            return readdirSync(path, { withFileTypes: true }).map((entry) => ({
+              name: entry.name,
+              directory: entry.isDirectory(),
+              symlink: entry.isSymbolicLink(),
+            }));
+          } catch {
+            // An unreadable directory exposes nothing.
+            return [];
+          }
+        },
+        mtimeMs: (path) => {
+          try {
+            return statSync(path).mtimeMs;
+          } catch {
+            // A missing or unreadable directory is recorded as absent.
+            return null;
+          }
+        },
+      };
+      const cache = createSecretScanCache(host);
+      const first = cache.scan(workspace);
+      expect(first).toContain(join(src, ".env"));
+      const initialReads = reads.length;
+      expect(initialReads).toBeGreaterThan(0);
+
+      expect(cache.scan(workspace)).toEqual(first);
+      expect(reads.length).toBe(initialReads);
+
+      writeFileSync(join(src, ".env.local"), "B=2\n");
+      const later = new Date(Date.now() + 1000);
+      utimesSync(src, later, later);
+      const updated = cache.scan(workspace);
+      expect(updated).toContain(join(src, ".env.local"));
+      expect(reads.length).toBeGreaterThan(initialReads);
+
+      const afterUpdate = reads.length;
+      rmSync(join(src, ".env.local"));
+      const laterStill = new Date(later.getTime() + 1000);
+      utimesSync(src, laterStill, laterStill);
+      expect(cache.scan(workspace)).not.toContain(join(src, ".env.local"));
+      expect(reads.length).toBeGreaterThan(afterUpdate);
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

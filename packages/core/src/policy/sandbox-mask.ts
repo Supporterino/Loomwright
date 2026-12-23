@@ -88,6 +88,56 @@ export function collectSecretPaths(
   }
 }
 
+export interface SecretScanHost extends MaskHost {
+  /** Directory mtime in milliseconds; `null` when the directory is missing or unreadable. */
+  mtimeMs(path: string): number | null;
+}
+
+export interface SecretScanCache {
+  /** Secret paths under `root`, rescanned only when a scanned directory mtime changes. */
+  scan(root: string): readonly string[];
+}
+
+interface ScannedDir {
+  readonly path: string;
+  readonly mtimeMs: number | null;
+}
+
+interface SecretScanEntry {
+  readonly dirs: readonly ScannedDir[];
+  readonly secrets: readonly string[];
+}
+
+/** Cache secret scans per root; a change to any visited directory's mtime invalidates it. */
+export function createSecretScanCache(host: SecretScanHost): SecretScanCache {
+  const entries = new Map<string, SecretScanEntry>();
+  return {
+    scan(root: string): readonly string[] {
+      const resolved = resolve(root);
+      const cached = entries.get(resolved);
+      if (cached?.dirs.every((dir) => host.mtimeMs(dir.path) === dir.mtimeMs) === true) {
+        return cached.secrets;
+      }
+      const dirs: ScannedDir[] = [];
+      const secrets: string[] = [];
+      const recording: MaskHost = {
+        exists: (path) => host.exists(path),
+        isDirectory: (path) => host.isDirectory(path),
+        readdir: (path) => {
+          const mtimeMs = host.mtimeMs(path);
+          dirs.push({ path, mtimeMs });
+          return host.readdir(path);
+        },
+      };
+      collectSecretPaths(recording, resolved, "", (path) => {
+        secrets.push(path);
+      });
+      entries.set(resolved, { dirs, secrets });
+      return secrets;
+    },
+  };
+}
+
 /** Whether `path` is `parent` or below it; used to mask anything visible through a mount. */
 function isUnder(path: string, parent: string): boolean {
   if (path === parent) return true;

@@ -493,6 +493,38 @@ describe("plugin guards", () => {
     }
   });
 
+  // scenario: the workspace secret scan cache refreshes when the worktree changes
+  test("scenario: the workspace secret scan cache refreshes when the worktree changes", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    const secret = join(wt, "src", ".env.probe");
+    try {
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo before" }),
+      ).toBeUndefined();
+      const before = { command: "echo before", shell: "/bin/sh", env: { PATH: "/bin" } };
+      create(before);
+      expect(before.command).not.toContain(secret);
+
+      writeFileSync(secret, "TOKEN=probe\n");
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo after" }),
+      ).toBeUndefined();
+      const after = { command: "echo after", shell: "/bin/sh", env: { PATH: "/bin" } };
+      create(after);
+      expect(after.command).toContain(`'--ro-bind' '/dev/null' '${secret}'`);
+    } finally {
+      rmSync(secret, { force: true });
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
   // scenario: read-only roles read the workspace read-only
   test("scenario: read-only roles read the workspace read-only", async () => {
     const create = hooks.get("shell.create.before") as unknown as (e: {

@@ -468,6 +468,34 @@ function collectSecretPaths(host, root, rel, add) {
     collectSecretPaths(host, root, relPath, add);
   }
 }
+function createSecretScanCache(host) {
+  const entries = new Map;
+  return {
+    scan(root) {
+      const resolved = resolve2(root);
+      const cached = entries.get(resolved);
+      if (cached?.dirs.every((dir) => host.mtimeMs(dir.path) === dir.mtimeMs) === true) {
+        return cached.secrets;
+      }
+      const dirs = [];
+      const secrets = [];
+      const recording = {
+        exists: (path) => host.exists(path),
+        isDirectory: (path) => host.isDirectory(path),
+        readdir: (path) => {
+          const mtimeMs = host.mtimeMs(path);
+          dirs.push({ path, mtimeMs });
+          return host.readdir(path);
+        }
+      };
+      collectSecretPaths(recording, resolved, "", (path) => {
+        secrets.push(path);
+      });
+      entries.set(resolved, { dirs, secrets });
+      return secrets;
+    }
+  };
+}
 function isUnder(path, parent) {
   if (path === parent)
     return true;
@@ -7419,6 +7447,18 @@ var scanHost = {
     }
   }
 };
+var secretScanCache = createSecretScanCache({
+  exists: scanHost.exists,
+  isDirectory: scanHost.isDirectory,
+  readdir: scanHost.readdir,
+  mtimeMs: (path) => {
+    try {
+      return statSync5(path).mtimeMs;
+    } catch {
+      return null;
+    }
+  }
+});
 function sandboxReadDenied(workspace, home = process.env.HOME, includeWorkspaceSecrets = true, extraSecretRoots = []) {
   const denied = [];
   const add = (path) => {
@@ -7432,10 +7472,13 @@ function sandboxReadDenied(workspace, home = process.env.HOME, includeWorkspaceS
   if (includeWorkspaceSecrets) {
     for (const rel of WORKSPACE_SECRET_ROOTS)
       add(join7(workspace, rel));
-    collectSecretPaths(scanHost, workspace, "", add);
+    for (const path of secretScanCache.scan(workspace))
+      add(path);
     for (const root of extraSecretRoots) {
-      if (!workspaceScanCovers(workspace, root))
-        collectSecretPaths(scanHost, root, "", add);
+      if (!workspaceScanCovers(workspace, root)) {
+        for (const path of secretScanCache.scan(root))
+          add(path);
+      }
     }
   }
   return denied;

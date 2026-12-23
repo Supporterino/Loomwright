@@ -1,7 +1,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { SANDBOX_EXEC } from "./sandbox-macos.ts";
-import { collectSecretPaths, type MaskHost, workspaceScanCovers } from "./sandbox-mask.ts";
+import {
+  createSecretScanCache,
+  type MaskHost,
+  type SecretScanHost,
+  workspaceScanCovers,
+} from "./sandbox-mask.ts";
 import { detectSandboxAvailability, selectSandboxBackend } from "./sandbox-select.ts";
 
 /**
@@ -225,6 +230,20 @@ const scanHost: MaskHost = {
   },
 };
 
+const secretScanCache = createSecretScanCache({
+  exists: scanHost.exists,
+  isDirectory: scanHost.isDirectory,
+  readdir: scanHost.readdir,
+  mtimeMs: (path) => {
+    try {
+      return statSync(path).mtimeMs;
+    } catch {
+      // A missing or unreadable directory is recorded as absent.
+      return null;
+    }
+  },
+} satisfies SecretScanHost);
+
 /**
  * Paths no sandboxed program may read: `$HOME` credential paths plus workspace secret files
  * (agent shells only; example/template env files stay readable).
@@ -244,9 +263,11 @@ export function sandboxReadDenied(
   }
   if (includeWorkspaceSecrets) {
     for (const rel of WORKSPACE_SECRET_ROOTS) add(join(workspace, rel));
-    collectSecretPaths(scanHost, workspace, "", add);
+    for (const path of secretScanCache.scan(workspace)) add(path);
     for (const root of extraSecretRoots) {
-      if (!workspaceScanCovers(workspace, root)) collectSecretPaths(scanHost, root, "", add);
+      if (!workspaceScanCovers(workspace, root)) {
+        for (const path of secretScanCache.scan(root)) add(path);
+      }
     }
   }
   return denied;
