@@ -296,6 +296,7 @@ describe("policy builders", () => {
         ".factory/runs",
         ".factory/logs",
         ".factory/build",
+        ".factory/worktrees/c/app/1.1",
       ];
       mkdirSync(join(workspace, "src"), { recursive: true });
       writeFileSync(join(workspace, "src", ".env"), "A=1\n");
@@ -314,27 +315,33 @@ describe("policy builders", () => {
     }
   });
 
-  test("checkoutPolicy skips the workspace secret walk when scanWorkspaceSecrets is false", () => {
+  test("scenario: workspace secret scan skips worktrees but checkoutPolicy scans its own", () => {
     const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-no-scan-"));
     try {
       const workspace = join(base, "ws");
       const worktree = join(workspace, ".factory", "worktrees", "c", "app", "1.1");
+      const sibling = join(workspace, ".factory", "worktrees", "c", "app", "1.2");
       const home = join(base, "home");
       mkdirSync(worktree, { recursive: true });
+      mkdirSync(sibling, { recursive: true });
       writeFileSync(join(worktree, ".env"), "TOKEN=x\n");
+      writeFileSync(join(sibling, ".env"), "TOKEN=y\n");
 
       const skipped = checkoutPolicy(workspace, worktree, [], home, {
         denySecretReads: true,
         scanWorkspaceSecrets: false,
       });
       expect(skipped.denySecretReads).toBe(true);
+      expect(skipped.readDeniedScanned).toBeUndefined();
       expect(skipped.readDenied).toContain(join(home, ".ssh"));
       expect(skipped.readDenied).not.toContain(join(worktree, ".env"));
 
       const scanned = checkoutPolicy(workspace, worktree, [], home, {
         denySecretReads: true,
       });
+      expect(scanned.readDeniedScanned).toBe(true);
       expect(scanned.readDenied).toContain(join(worktree, ".env"));
+      expect(scanned.readDenied).not.toContain(join(sibling, ".env"));
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

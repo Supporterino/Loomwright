@@ -730,6 +730,29 @@ describe("bubblewrap argv", () => {
     expect(visited).toContain(factoryDir);
   });
 
+  test("masking skips the writable-root walk when readDenied already covers secrets", () => {
+    const secretFile = join(WORKTREE, ".env");
+    const host = fakeHost([WORKTREE, secretFile], [WORKTREE], {
+      [WORKTREE]: [{ name: ".env", directory: false }],
+    });
+    const visited: string[] = [];
+    const trackingHost = {
+      ...host,
+      readdir: (path: string) => {
+        visited.push(path);
+        return host.readdir(path);
+      },
+    };
+    const policy = snapshotPolicy({ readDenied: [secretFile], readDeniedScanned: true });
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      ...trackingHost,
+    });
+    expect(hasSequence(argv, ["--ro-bind", "/dev/null", secretFile])).toBe(true);
+    expect(visited).not.toContain(WORKTREE);
+  });
+
   test("scenario: host toolchains are readable but not writable", () => {
     const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], snapshotPolicy(), {
       bwrapPath: "/usr/bin/bwrap",

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { SANDBOX_EXEC } from "./sandbox-macos.ts";
-import { collectSecretPaths, type MaskHost } from "./sandbox-mask.ts";
+import { collectSecretPaths, type MaskHost, workspaceScanCovers } from "./sandbox-mask.ts";
 import { detectSandboxAvailability, selectSandboxBackend } from "./sandbox-select.ts";
 
 /**
@@ -79,6 +79,11 @@ export interface SandboxPolicy {
    * them: test runners such as Vite load `.env` on their own.
    */
   readonly denySecretReads?: boolean;
+  /**
+   * `readDenied` already includes the workspace secret scan (credential paths and workspace
+   * secrets), so mount backends skip walking the writable roots again.
+   */
+  readonly readDeniedScanned?: boolean;
 }
 
 const shQuote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
@@ -228,6 +233,7 @@ export function sandboxReadDenied(
   workspace: string,
   home: string | undefined = process.env.HOME,
   includeWorkspaceSecrets = true,
+  extraSecretRoots: readonly string[] = [],
 ): string[] {
   const denied: string[] = [];
   const add = (path: string): void => {
@@ -239,6 +245,9 @@ export function sandboxReadDenied(
   if (includeWorkspaceSecrets) {
     for (const rel of WORKSPACE_SECRET_ROOTS) add(join(workspace, rel));
     collectSecretPaths(scanHost, workspace, "", add);
+    for (const root of extraSecretRoots) {
+      if (!workspaceScanCovers(workspace, root)) collectSecretPaths(scanHost, root, "", add);
+    }
   }
   return denied;
 }
@@ -298,17 +307,15 @@ export function checkoutPolicy(
   options: CheckoutPolicyOptions = {},
 ): SandboxPolicy {
   const denySecretReads = options.denySecretReads === true;
+  const scan = denySecretReads && options.scanWorkspaceSecrets !== false;
   const commonGitDir = gitCommonDir(dir);
   return {
     workspace,
     writable: [dir],
     readOnly: [...protectedInWorktree(dir), ...(commonGitDir === undefined ? [] : [commonGitDir])],
     writableInside: [...gitWritableDirs(dir), ...extra],
-    readDenied: sandboxReadDenied(
-      workspace,
-      home,
-      denySecretReads && options.scanWorkspaceSecrets !== false,
-    ),
+    readDenied: sandboxReadDenied(workspace, home, scan, scan ? [dir] : []),
+    ...(scan ? { readDeniedScanned: true } : {}),
     ...(home === undefined ? {} : { home }),
     network: options.network ?? "allow",
     envPassthrough: envPassthroughNames(),

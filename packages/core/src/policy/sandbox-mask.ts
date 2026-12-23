@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { SandboxPolicy } from "./sandbox.ts";
 
 /** Shared read-denied and workspace-secret masking for mount-based backends. */
@@ -35,6 +35,7 @@ const SKIP_SCAN_DIRS = new Set([
   ".factory/runs",
   ".factory/logs",
   ".factory/build",
+  ".factory/worktrees",
 ]);
 
 export function isSecretBasename(name: string): boolean {
@@ -45,6 +46,19 @@ export function isSecretBasename(name: string): boolean {
   if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(lower)) return true;
   if (lower.includes("kubeconfig")) return true;
   return lower.endsWith(".tfstate") || lower.endsWith(".tfstate.backup");
+}
+
+/** Whether the workspace secret scan visits `path` (inside `root`, not in a skipped directory). */
+export function workspaceScanCovers(root: string, path: string): boolean {
+  const rel = relative(resolve(root), resolve(path));
+  if (rel === "") return true;
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
+  let relPath = "";
+  for (const part of rel.split(sep)) {
+    relPath = relPath === "" ? part : `${relPath}/${part}`;
+    if (SKIP_SCAN_NAMES.has(part) || SKIP_SCAN_DIRS.has(relPath)) return false;
+  }
+  return true;
 }
 
 export function collectSecretPaths(
@@ -105,7 +119,7 @@ export function collectMaskPaths(
     const path = resolve(raw);
     if (isVisible(path, normalizedMounts)) addMask(path);
   }
-  if (policy.denySecretReads === true) {
+  if (policy.denySecretReads === true && policy.readDeniedScanned !== true) {
     for (const raw of secretRoots) {
       const root = resolve(raw);
       if (host.exists(root)) collectSecretPaths(host, root, "", addMask);
