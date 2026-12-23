@@ -411,7 +411,7 @@ describe("bubblewrap argv", () => {
     expect(described).toContain("namespace");
   });
 
-  test("scenario: bwrap toggles --unshare-net", () => {
+  test("scenario: bubblewrap toggles --unshare-net", () => {
     const command = ["/bin/sh", "-c", "true"];
     const options = { bwrapPath: "/usr/bin/bwrap", env: {}, ...fakeHost([], []) };
     const allow = bubblewrapArgv(command, snapshotPolicy({ network: "allow" }), options);

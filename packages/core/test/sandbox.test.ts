@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   checkoutPolicy,
+  effectiveNetwork,
   envPassthroughNames,
   gitCommonDir,
   gitWritableDirs,
@@ -18,7 +19,10 @@ import {
   sandboxEnabled,
   sandboxReadDenied,
   seatbeltProfile,
+  selectSandboxBackend,
 } from "../src/policy/sandbox.ts";
+import { bubblewrapArgv } from "../src/policy/sandbox-bubblewrap.ts";
+import { containerBackend } from "../src/policy/sandbox-container.ts";
 
 describe("sandboxEnabled", () => {
   test("macOS auto needs sandbox-exec and Linux auto needs bwrap", () => {
@@ -393,5 +397,70 @@ describe.skipIf(!onMac)("Seatbelt profile (macOS)", () => {
     const line = sandboxCommand(profile, "/bin/sh", 'echo "it\'s" > q.txt && cat q.txt');
     const res = spawnSync("/bin/sh", ["-c", line], { cwd: wt, encoding: "utf8" });
     expect(res.stdout).toBe("it's\n");
+  });
+});
+
+describe("backend argv and policy coverage", () => {
+  test("scenario: argv and policy unit coverage exists", () => {
+    const command = ["/bin/sh", "-c", "true"];
+    const policy = basePolicy({
+      writableInside: ["/tmp/ai-factory-sbx-ws/.factory/cache"],
+    });
+
+    const macos = macosBackend.wrap(command, policy);
+    expect(macos.slice(0, 3)).toEqual([SANDBOX_EXEC, "-p", seatbeltProfile(policy)]);
+    expect(macos.slice(3)).toEqual(command);
+
+    const bwrap = bubblewrapArgv(command, policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      exists: () => false,
+      isDirectory: () => false,
+      readdir: () => [],
+    });
+    expect(bwrap.slice(0, 11)).toEqual([
+      "/usr/bin/bwrap",
+      "--die-with-parent",
+      "--unshare-pid",
+      "--unshare-ipc",
+      "--unshare-uts",
+      "--proc",
+      "/proc",
+      "--dev",
+      "/dev",
+      "--tmpfs",
+      "/tmp",
+    ]);
+    expect(bwrap.slice(-command.length)).toEqual(command);
+    expect(bwrap[bwrap.length - command.length - 1]).toBe("--");
+
+    const containers = (["docker", "podman"] as const).map((kind) =>
+      containerBackend(kind, {
+        image: "loomwright/toolchains:latest",
+        exists: () => true,
+        which: () => `/usr/bin/${kind}`,
+      }).wrap(command, policy),
+    );
+    for (const [index, kind] of (["docker", "podman"] as const).entries()) {
+      expect(containers[index]?.slice(0, 5)).toEqual([
+        kind,
+        "run",
+        "--rm",
+        "--init",
+        "--pull=never",
+      ]);
+      expect(containers[index]?.slice(-3)).toEqual(command);
+    }
+
+    const all = { sandboxExec: true, bwrap: true, docker: true, podman: true };
+    expect(selectSandboxBackend("auto", "darwin", all).backend?.id).toBe("macos");
+    expect(selectSandboxBackend("auto", "linux", all).backend?.id).toBe("bubblewrap");
+    expect(selectSandboxBackend("docker", "linux", all).backend?.id).toBe("docker");
+    expect(selectSandboxBackend("podman", "linux", all).backend?.id).toBe("podman");
+    expect(effectiveNetwork("allow", "shell")).toBe("allow");
+    expect(effectiveNetwork("install-only", "shell")).toBe("deny");
+    expect(effectiveNetwork("install-only", "gate")).toBe("deny");
+    expect(effectiveNetwork("install-only", "install")).toBe("allow");
+    expect(effectiveNetwork("deny", "install")).toBe("deny");
   });
 });

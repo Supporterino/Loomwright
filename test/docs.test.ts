@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { bundlePlugin } from "../scripts/build-plugin.ts";
 import { headerLine } from "../scripts/e2e-header.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -2591,6 +2592,44 @@ describe("guide change flow", () => {
     expect(changeset).toContain('"@loomwright/cli": minor');
     for (const term of ["bubblewrap", "containers", "security.network"])
       expect(changeset, term).toContain(term);
+  });
+
+  // scenario: the plugin bundle is current and docs tests assert the change
+  test("scenario: the plugin bundle is current and docs tests assert the change", async () => {
+    expect(read("templates", "plugin", "factory-plugin.txt")).toBe(await bundlePlugin());
+    const source = read("test", "docs.test.ts");
+    const cut = source.indexOf(
+      'test("scenario: the plugin bundle is current and docs tests assert the change"',
+    );
+    expect(cut).toBeGreaterThan(0);
+    const before = source.slice(0, cut);
+    for (const term of [
+      '"security.network"',
+      '"security.container.image"',
+      "docs/decisions/0065-linux-and-container-sandbox-backends.md",
+      ".changeset/add-linux-sandbox-backends.md",
+    ])
+      expect(before, term).toContain(term);
+  });
+
+  // scenario: docs tests include the new keys
+  test("scenario: docs tests include the new keys", () => {
+    const source = read("test", "docs.test.ts");
+    const cut = source.indexOf('test("scenario: docs tests include the new keys"');
+    expect(cut).toBeGreaterThan(0);
+    const before = source.slice(0, cut);
+    for (const term of [
+      '"security.sandbox"',
+      '"security.network"',
+      '"security.container.image"',
+      '"auto"',
+      '"bubblewrap"',
+      '"docker"',
+      '"podman"',
+      '"macos"',
+      '"off"',
+    ])
+      expect(before, term).toContain(term);
   });
 
   test("deprecations documents the sandbox handshake names", () => {
