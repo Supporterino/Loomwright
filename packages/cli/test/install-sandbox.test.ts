@@ -38,6 +38,7 @@ const repo = {
 function securityFor(
   sandbox: "auto" | "bubblewrap" | "docker" | "podman" | "macos" | "off",
   network: "allow" | "install-only" | "deny",
+  image?: string,
 ): FactoryConfig["security"] {
   return FactoryConfig.parse({
     schemaVersion: 4,
@@ -51,7 +52,11 @@ function securityFor(
       tester: M,
       explorer: M,
     },
-    security: { sandbox, network },
+    security: {
+      sandbox,
+      network,
+      ...(image === undefined ? {} : { container: { image } }),
+    },
   }).security;
 }
 
@@ -153,7 +158,7 @@ describe("installDeps network policy", () => {
     const fx = fixture();
     // The test preload defaults the marker to "off"; a real CLI process has no marker.
     delete process.env.AI_FACTORY_SANDBOX;
-    const security = securityFor("docker", "deny");
+    const security = securityFor("docker", "deny", "registry.example/toolchains:v2");
     const steps = await installDeps(fx.root, fx.worktree, repo, undefined, security);
 
     expect(steps).toHaveLength(1);

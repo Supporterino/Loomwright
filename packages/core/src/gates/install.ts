@@ -5,9 +5,11 @@ import { exec } from "../exec.ts";
 import {
   checkoutPolicy,
   effectiveNetwork,
+  type SandboxBackend,
   sandboxEnabled,
   selectSandboxBackend,
 } from "../policy/sandbox.ts";
+import { containerBackend } from "../policy/sandbox-container.ts";
 import { profilesFor } from "../profiles/index.ts";
 import { agentProcessEnv } from "../runtime/credentials.ts";
 import { installDirs, worktreeFiles } from "./targets.ts";
@@ -51,6 +53,23 @@ export interface InstallStep {
   readonly durationMs: number;
 }
 
+function installSandbox(
+  security: FactoryConfig["security"] | undefined,
+): SandboxBackend | undefined {
+  if (
+    security === undefined ||
+    effectiveNetwork(security.network, "install") !== "deny" ||
+    !sandboxEnabled(security.sandbox)
+  ) {
+    return undefined;
+  }
+  const selected = selectSandboxBackend(security.sandbox, process.platform).backend;
+  if (selected === undefined) return undefined;
+  return selected.id === "docker" || selected.id === "podman"
+    ? containerBackend(selected.id, { image: security.container.image })
+    : selected;
+}
+
 export async function installDeps(
   root: string,
   worktree: string,
@@ -61,13 +80,8 @@ export async function installDeps(
   const files = worktreeFiles(worktree);
   // Installs run lockfile scripts: no model keys or forge tokens, pushes blocked. Registry
   // credentials (~/.npmrc) stay usable, so `allow`/`install-only` installs run unsandboxed;
-  // `deny` wraps them in the active backend with the network off.
-  const backend =
-    security !== undefined &&
-    effectiveNetwork(security.network, "install") === "deny" &&
-    sandboxEnabled(security.sandbox)
-      ? selectSandboxBackend(security.sandbox, process.platform).backend
-      : undefined;
+  // `deny` wraps them in the active backend with the network off and the configured image.
+  const backend = installSandbox(security);
   const wrap =
     backend === undefined
       ? undefined
