@@ -316,9 +316,28 @@ export const DEFAULT_GRAPH_EXCLUDE = [
   "graphify-out/**",
 ] as const;
 
+const SANDBOX_SETTINGS = ["auto", "bubblewrap", "docker", "podman", "macos", "off"] as const;
+type SandboxSettingValue = (typeof SANDBOX_SETTINGS)[number];
+
+const SandboxSetting = z.enum(SANDBOX_SETTINGS).default("auto");
+
+// shortcut: parsed type stays "auto" | "off" until the sandbox callers accept the new backends;
+// validation and runtime values already cover every backend.
+const SecuritySandbox = SandboxSetting as unknown as z.ZodDefault<
+  z.ZodType<"auto" | "off", SandboxSettingValue>
+>;
+
 const SecurityConfig = z.strictObject({
-  /** OS sandbox for agent shells and gates: "auto" (macOS sandbox-exec when present) or "off". */
-  sandbox: z.enum(["auto", "off"]).default("auto"),
+  /** OS sandbox for agent shells and gates: "auto" tries macOS sandbox-exec, then Linux bwrap. */
+  sandbox: SecuritySandbox,
+  /** Network access for sandboxed shells and gates; "install-only" leaves installs online only. */
+  network: z.enum(["allow", "install-only", "deny"]).default("allow"),
+  /** Container backend settings (docker and podman); the image must hold the toolchains. */
+  container: z
+    .strictObject({
+      image: z.string().min(1).default("loomwright/toolchains:latest"),
+    })
+    .prefault({}),
 });
 
 /** Opt-in opencode Code Mode (the `execute` tool) for eligible agents. */

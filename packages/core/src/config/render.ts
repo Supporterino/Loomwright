@@ -214,9 +214,17 @@ const CANONICAL_CONFIG: readonly CanonicalBlock[] = [
   {
     key: "security",
     comment: [
-      '// Agent shells and gates run in an OS sandbox where available ("auto"; macOS sandbox-exec).',
+      '// Agent shells and gates run in an OS sandbox: "auto" picks macOS sandbox-exec, then Linux bwrap, else none.',
+      '// Explicit backends: "bubblewrap", "docker", "podman", "macos", or "off". Network: "allow", "install-only", "deny".',
     ],
-    children: [{ key: "sandbox", defaultValue: "auto" }],
+    children: [
+      { key: "sandbox", defaultValue: "auto" },
+      { key: "network", defaultValue: "allow" },
+      {
+        key: "container",
+        children: [{ key: "image", defaultValue: "loomwright/toolchains:latest" }],
+      },
+    ],
   },
   {
     key: "codeMode",

@@ -15,6 +15,7 @@ import {
 import type { Detection } from "@loomwright/core/detect/workspace";
 import { ConfigError } from "@loomwright/core/errors";
 import { MIGRATIONS } from "@loomwright/core/migrations/index";
+import { renderWorkspace } from "@loomwright/core/render/workspace";
 import { OPENCODE_FEATURES } from "@loomwright/core/runtime/adapters/opencode/features";
 import { FACTORY_VERSION, PACKAGE_NAME, runVersion } from "@loomwright/core/version";
 import { OPENCODE, PONYTAIL } from "@loomwright/core/versions";
@@ -299,7 +300,8 @@ describe("canonical full config rendering", () => {
       "// Detected stack gates: iOS compile and generated-artifact drift. Edit or remove freely.",
       "// Proposed by detection: confirm providers and consumers.",
       '// Per-change records. "local" keeps them in .factory/; "git" commits them under',
-      '// Agent shells and gates run in an OS sandbox where available ("auto"; macOS sandbox-exec).',
+      '// Agent shells and gates run in an OS sandbox: "auto" picks macOS sandbox-exec, then Linux bwrap, else none.',
+      '// Explicit backends: "bubblewrap", "docker", "podman", "macos", or "off". Network: "allow", "install-only", "deny".',
       "// Opt-in opencode Code Mode (the `execute` tool) for eligible agents.",
       '// Web search provider for agents ("random" reuses an available provider) or false to disable it.',
       '// Task commits: "conventional" or "gitmoji"; subjectMaxLength caps the subject; scopes prefixes the repo name.',
@@ -309,6 +311,34 @@ describe("canonical full config rendering", () => {
       "// Managed files the factory must never overwrite (workspace-relative paths).",
     ]) {
       expect(text).toContain(comment);
+    }
+  });
+
+  // scenario: fresh render shows the security defaults and comment
+  test("fresh render shows the security defaults and comment", () => {
+    const text = renderInitialConfig(detection);
+    const config = parseConfigText(text, "factory.config.jsonc");
+    expect(config.security.sandbox).toBe("auto");
+    expect(config.security.network).toBe("allow");
+    expect(config.security.container.image).toBe("loomwright/toolchains:latest");
+    expect(text).toContain(
+      '"security": { "sandbox": "auto", "network": "allow", "container": { "image": "loomwright/toolchains:latest" } }',
+    );
+    const lines = text.split("\n");
+    const index = lines.findIndex((line) => line.trimStart().startsWith('"security":'));
+    expect(index).toBeGreaterThan(0);
+    const comment = lines.slice(Math.max(0, index - 2), index).join("\n");
+    expect(comment).toContain("//");
+    for (const token of [
+      "sandbox-exec",
+      "bwrap",
+      "bubblewrap",
+      "docker",
+      "podman",
+      "macos",
+      "off",
+    ]) {
+      expect(comment).toContain(token);
     }
   });
 
@@ -436,7 +466,11 @@ describe("config completion", () => {
       ],
       [
         "security",
-        '// Agent shells and gates run in an OS sandbox where available ("auto"; macOS sandbox-exec).',
+        '// Agent shells and gates run in an OS sandbox: "auto" picks macOS sandbox-exec, then Linux bwrap, else none.',
+      ],
+      [
+        "security",
+        '// Explicit backends: "bubblewrap", "docker", "podman", "macos", or "off". Network: "allow", "install-only", "deny".',
       ],
       ["codeMode", "// Opt-in opencode Code Mode (the `execute` tool) for eligible agents."],
       [
@@ -553,6 +587,77 @@ describe("config completion", () => {
       expect(() => completeConfigText(bad)).toThrow(ConfigError);
       expect(() => completeConfigText(bad)).toThrow(/schemaVersion/);
     }
+  });
+
+  // scenario: completion adds security keys to an older config
+  test("completion adds security keys to an older config", () => {
+    const older = `// team config
+{
+  "schemaVersion": 4,
+  "layout": "single",
+  "repos": [{ "name": "app", "path": ".", "languages": ["typescript"] }],
+  "models": ${JSON.stringify(MODELS)},
+  // custom sandbox note
+  "security": { "sandbox": "off" }
+}
+`;
+    const out = completeConfigText(older);
+    const config = loadText(out);
+    expect(config.security.sandbox).toBe("off");
+    expect(config.security.network).toBe("allow");
+    expect(config.security.container.image).toBe("loomwright/toolchains:latest");
+    expect(out).toContain("// team config");
+    expect(out).toContain("// custom sandbox note");
+    expect(out).toContain('"sandbox": "off"');
+    expect(out).toContain('"network": "allow"');
+    expect(out).toContain('"container": { "image": "loomwright/toolchains:latest" }');
+    expect(completeConfigText(out)).toBe(out);
+  });
+
+  // scenario: schema version, migrations and editor schema
+  test("schema version, migrations and editor schema", () => {
+    expect(CONFIG_SCHEMA_VERSION).toBe(4);
+    expect(MIGRATIONS.map((m) => [m.from, m.to])).toEqual([
+      [1, 2],
+      [2, 3],
+      [3, 4],
+    ]);
+    const cfg = FactoryConfig.parse({
+      schemaVersion: 4,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: MODELS,
+    });
+    const raw =
+      renderWorkspace(cfg).find((f) => f.path === ".opencode/schemas/factory.config.schema.json")
+        ?.content ?? "";
+    const schema: unknown = JSON.parse(raw);
+    expect(schema).toMatchObject({
+      properties: {
+        security: {
+          properties: {
+            sandbox: {
+              type: "string",
+              enum: ["auto", "bubblewrap", "docker", "podman", "macos", "off"],
+              default: "auto",
+            },
+            network: {
+              type: "string",
+              enum: ["allow", "install-only", "deny"],
+              default: "allow",
+            },
+            container: {
+              properties: {
+                image: {
+                  type: "string",
+                  default: "loomwright/toolchains:latest",
+                },
+              },
+            },
+          },
+        },
+      },
+    });
   });
 
   // scenario: completing twice changes nothing
