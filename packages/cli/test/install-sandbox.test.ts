@@ -104,6 +104,7 @@ interface InstallFixture {
   readonly worktree: string;
   readonly bunRecord: string;
   readonly dockerRecord: string;
+  readonly bwrapRecord: string;
 }
 
 function fixture(): InstallFixture {
@@ -118,10 +119,12 @@ function fixture(): InstallFixture {
   writeFileSync(join(worktree, "bun.lock"), "");
   const bunRecord = join(base, "bun.txt");
   const dockerRecord = join(base, "docker.txt");
+  const bwrapRecord = join(base, "bwrap.txt");
   fakeExecutable(bin, "bun", bunRecord);
   fakeExecutable(bin, "docker", dockerRecord);
+  fakeExecutable(bin, "bwrap", bwrapRecord);
   process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
-  return { root, worktree, bunRecord, dockerRecord };
+  return { root, worktree, bunRecord, dockerRecord, bwrapRecord };
 }
 
 describe("installDeps network policy", () => {
@@ -179,6 +182,50 @@ describe("installDeps network policy", () => {
     const cache = join(fx.root, ".factory", "cache");
     expect(rec.args).toContain(`${cache}:${cache}:rw`);
     expect(rec.args.slice(-3)).toEqual(["sh", "-c", "bun install --frozen-lockfile"]);
+  });
+
+  test("scenario: deny-mode bubblewrap installs mount home toolchains", async () => {
+    const fx = fixture();
+    delete process.env.AI_FACTORY_SANDBOX;
+    const home = join(fx.root, "home");
+    const cargoBin = join(home, ".cargo", "bin");
+    const bun = join(home, ".bun");
+    mkdirSync(cargoBin, { recursive: true });
+    mkdirSync(bun, { recursive: true });
+    const savedHome = process.env.HOME;
+    const savedPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+    if (savedPlatform === undefined) throw new Error("process.platform has no descriptor");
+    process.env.HOME = home;
+    Object.defineProperty(process, "platform", { ...savedPlatform, value: "linux" });
+    try {
+      const steps = await installDeps(
+        fx.root,
+        fx.worktree,
+        repo,
+        undefined,
+        securityFor("bubblewrap", "deny"),
+      );
+
+      expect(steps).toHaveLength(1);
+      expect(steps[0]).toMatchObject({ status: "ok" });
+      expect(existsSync(fx.bunRecord)).toBe(false);
+      const rec = recorded(fx.bwrapRecord);
+      expect(rec.sandbox).toBe("wrapped");
+      expect(rec.args).toContain("--unshare-net");
+      for (const toolchain of [cargoBin, bun]) {
+        const at = rec.args.findIndex(
+          (arg, index) =>
+            arg === "--ro-bind" &&
+            rec.args[index + 1] === toolchain &&
+            rec.args[index + 2] === toolchain,
+        );
+        expect(at, toolchain).toBeGreaterThan(-1);
+      }
+    } finally {
+      if (savedHome === undefined) delete process.env.HOME;
+      else process.env.HOME = savedHome;
+      Object.defineProperty(process, "platform", savedPlatform);
+    }
   });
 
   test("deny with no active backend falls back to an unsandboxed install", async () => {

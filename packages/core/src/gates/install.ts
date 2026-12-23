@@ -87,9 +87,13 @@ export async function installDeps(
       ? undefined
       : {
           backend,
-          policy: checkoutPolicy(root, worktree, [join(root, ".factory", "cache")], undefined, {
-            network: "deny",
-          }),
+          policy: checkoutPolicy(
+            root,
+            worktree,
+            [join(root, ".factory", "cache")],
+            process.env.HOME,
+            { network: "deny" },
+          ),
         };
   const env = {
     ...agentProcessEnv(),
