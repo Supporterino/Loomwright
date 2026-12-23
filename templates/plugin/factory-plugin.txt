@@ -2,7 +2,7 @@
 // @bun
 // packages/core/src/plugin/entry.ts
 import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync3, statSync as statSync5 } from "fs";
-import { isAbsolute as isAbsolute6, join as join11, relative as relative5, resolve as resolve8 } from "path";
+import { isAbsolute as isAbsolute7, join as join11, relative as relative6, resolve as resolve8 } from "path";
 
 // packages/core/src/approval/approval.ts
 import { createHash } from "crypto";
@@ -282,11 +282,11 @@ function realPathOf(abs, depth = 0) {
 
 // packages/core/src/policy/sandbox.ts
 import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync2 } from "fs";
-import { isAbsolute as isAbsolute3, join as join7, resolve as resolve5 } from "path";
+import { isAbsolute as isAbsolute4, join as join7, resolve as resolve5 } from "path";
 
 // packages/core/src/policy/sandbox-macos.ts
 import { existsSync as existsSync3 } from "fs";
-import { join as join4 } from "path";
+import { isAbsolute, join as join4, relative } from "path";
 var SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 var regexPath = (p) => realPathOf(p).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 function secretReadRules(workspace) {
@@ -358,6 +358,10 @@ var HOME_READ_DENY = [
 ];
 var sbString = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
 var subpath = (p) => `(subpath ${sbString(realPathOf(p))})`;
+var isStrictAncestor = (parent, child) => {
+  const rel = relative(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+};
 function seatbeltProfile(policy) {
   const home = policy.home;
   const lines = [
@@ -367,8 +371,10 @@ function seatbeltProfile(policy) {
   ];
   if (policy.writable.length > 0)
     lines.push(`(allow file-write* ${policy.writable.map(subpath).join(" ")})`);
-  if ((policy.readOnly ?? []).length > 0)
-    lines.push(`(deny file-write* ${(policy.readOnly ?? []).map(subpath).join(" ")})`);
+  const writable = policy.writable.map(realPathOf);
+  const readOnly = (policy.readOnly ?? []).filter((path) => !writable.some((child) => isStrictAncestor(realPathOf(path), child)));
+  if (readOnly.length > 0)
+    lines.push(`(deny file-write* ${readOnly.map(subpath).join(" ")})`);
   if ((policy.writableInside ?? []).length > 0)
     lines.push(`(allow file-write* ${(policy.writableInside ?? []).map(subpath).join(" ")})`);
   if (home !== undefined) {
@@ -395,7 +401,7 @@ var macosBackend = {
 
 // packages/core/src/policy/sandbox-bubblewrap.ts
 import { existsSync as existsSync4, readdirSync as readdirSync3, statSync as statSync3 } from "fs";
-import { delimiter, isAbsolute, join as join5, relative, resolve as resolve3 } from "path";
+import { delimiter, isAbsolute as isAbsolute2, join as join5, relative as relative2, resolve as resolve3 } from "path";
 
 // packages/core/src/policy/sandbox-mask.ts
 import { resolve as resolve2 } from "path";
@@ -525,9 +531,9 @@ var SCRUB_ENV = [
 ];
 var UNSET_ENV = [...new Set(SCRUB_ENV)].sort();
 var normPath = (path) => resolve3(path);
-var isStrictAncestor = (parent, child) => {
-  const rel = relative(parent, child);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+var isStrictAncestor2 = (parent, child) => {
+  const rel = relative2(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute2(rel);
 };
 function resolveBwrapPath(env = process.env, exists = existsSync4) {
   for (const dir of (env.PATH ?? "").split(delimiter)) {
@@ -597,7 +603,7 @@ function bubblewrapArgv(command, policy, options = {}) {
   const readOnly = policy.readOnly ?? [];
   const writablePaths = policy.writable.map(normPath);
   for (const path of readOnly) {
-    if (writablePaths.some((writable) => isStrictAncestor(normPath(path), writable)))
+    if (writablePaths.some((writable) => isStrictAncestor2(normPath(path), writable)))
       addMount("ro", path);
   }
   for (const path of policy.writable)
@@ -652,7 +658,7 @@ var bubblewrapBackend = {
 
 // packages/core/src/policy/sandbox-container.ts
 import { existsSync as existsSync5, readdirSync as readdirSync4, statSync as statSync4 } from "fs";
-import { delimiter as delimiter2, isAbsolute as isAbsolute2, join as join6, relative as relative2, resolve as resolve4 } from "path";
+import { delimiter as delimiter2, isAbsolute as isAbsolute3, join as join6, relative as relative3, resolve as resolve4 } from "path";
 var DEFAULT_CONTAINER_IMAGE = "loomwright/toolchains:latest";
 
 class ContainerImageError extends Error {
@@ -709,8 +715,8 @@ var DENIAL_ENV = [
 var RESERVED_ENV_NAMES = new Set(DENIAL_ENV.map((entry) => entry.slice(0, entry.indexOf("="))));
 var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 function containsPath(parent, child) {
-  const rel = relative2(resolve4(parent), resolve4(child));
-  return rel === "" || !rel.startsWith("..") && !isAbsolute2(rel);
+  const rel = relative3(resolve4(parent), resolve4(child));
+  return rel === "" || !rel.startsWith("..") && !isAbsolute3(rel);
 }
 function forbiddenMount(path, policy) {
   const target = resolve4(path);
@@ -921,14 +927,14 @@ function linkedGitDirs(worktree) {
     const text = readFileSync2(dotGit, "utf8");
     const m = text.match(/^gitdir:\s*(.+)$/m);
     if (m?.[1])
-      admin = isAbsolute3(m[1].trim()) ? m[1].trim() : resolve5(worktree, m[1].trim());
+      admin = isAbsolute4(m[1].trim()) ? m[1].trim() : resolve5(worktree, m[1].trim());
   } catch {
     return;
   }
   let common = admin;
   try {
     const rel = readFileSync2(join7(admin, "commondir"), "utf8").trim();
-    common = isAbsolute3(rel) ? rel : resolve5(admin, rel);
+    common = isAbsolute4(rel) ? rel : resolve5(admin, rel);
   } catch {}
   return { admin, common };
 }
@@ -1111,7 +1117,7 @@ function checkoutPolicy(workspace, dir, extra = [], home = process.env.HOME, opt
 }
 
 // packages/core/src/policy/scope.ts
-import { isAbsolute as isAbsolute4, normalize, relative as relative3, resolve as resolve6 } from "path";
+import { isAbsolute as isAbsolute5, normalize, relative as relative4, resolve as resolve6 } from "path";
 
 // packages/core/src/tasks/glob.ts
 var cache = new Map;
@@ -1187,9 +1193,9 @@ var architectDirs = (changeId) => [
 ];
 var IMPLEMENTING_ROLES = new Set(["implementer", "tester"]);
 function checkEdit(ctx, path, approval) {
-  const abs = normalize(isAbsolute4(path) ? path : resolve6(ctx.directory, path));
-  const rel = relative3(ctx.directory, abs);
-  if (rel === "" || rel.startsWith("..") || isAbsolute4(rel)) {
+  const abs = normalize(isAbsolute5(path) ? path : resolve6(ctx.directory, path));
+  const rel = relative4(ctx.directory, abs);
+  if (rel === "" || rel.startsWith("..") || isAbsolute5(rel)) {
     return {
       allowed: false,
       reason: `\`${path}\` is outside your ${ctx.role === "architect" ? "workspace" : "worktree"}`
@@ -1370,7 +1376,7 @@ import { join as join9 } from "path";
 var sessionContextFile = (workspace, sessionId) => join9(workspace, ".factory", "sessions", `${sessionId}.json`);
 
 // packages/core/src/policy/shell.ts
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute5, join as join10, normalize as normalize2, relative as relative4, resolve as resolve7 } from "path";
+import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute6, join as join10, normalize as normalize2, relative as relative5, resolve as resolve7 } from "path";
 
 // packages/core/src/policy/script-text.ts
 function execSinkLiterals(source) {
@@ -2207,14 +2213,14 @@ function resolvePath(state, word) {
   });
   if (w.includes("$"))
     return;
-  if (isAbsolute5(w))
+  if (isAbsolute6(w))
     return normalize2(w);
   return state.cwd === undefined ? undefined : normalize2(resolve7(state.cwd, w));
 }
 var real = (state, abs) => state.ctx.realpath?.(abs) ?? abs;
 var within = (abs, dir) => {
-  const rel = relative4(dir, abs);
-  return rel === "" || !rel.startsWith("..") && !isAbsolute5(rel);
+  const rel = relative5(dir, abs);
+  return rel === "" || !rel.startsWith("..") && !isAbsolute6(rel);
 };
 function tempDirs(state) {
   return ["/tmp", "/private/tmp", state.ctx.env?.TMPDIR].filter((d) => !!d).flatMap((d) => [normalize2(d), real(state, normalize2(d))]);
@@ -2223,7 +2229,7 @@ function locate(state, abs) {
   const target = real(state, abs);
   const root = real(state, state.ctx.root);
   if (within(target, root))
-    return { real: target, rel: relative4(root, target), temp: false };
+    return { real: target, rel: relative5(root, target), temp: false };
   const ws = state.ctx.workspace;
   if (ws !== undefined && within(target, real(state, ws)))
     return { real: target, temp: false };
@@ -3185,7 +3191,7 @@ function checkLn(state, args) {
   for (const { target, link } of pairs) {
     checkWrite(state, link, "ln creates");
     const linkAbs = resolvePath(state, link);
-    const targetAbs = symbolic && !isAbsolute5(target) && !target.startsWith("~") && !target.startsWith("$") ? linkAbs === undefined ? undefined : resolve7(dirname3(linkAbs), target) : resolvePath(state, target);
+    const targetAbs = symbolic && !isAbsolute6(target) && !target.startsWith("~") && !target.startsWith("$") ? linkAbs === undefined ? undefined : resolve7(dirname3(linkAbs), target) : resolvePath(state, target);
     if (targetAbs === undefined)
       block(`ln target \`${target}\` depends on an unknown variable`);
     const where = locate(state, targetAbs);
@@ -3985,17 +3991,17 @@ function checkEditReal(ctx, path, approved) {
   const verdict = checkEdit(ctx, path, approved);
   if (!verdict.allowed)
     throw new Refused(verdict.reason);
-  const abs = isAbsolute6(path) ? path : resolve8(ctx.directory, path);
+  const abs = isAbsolute7(path) ? path : resolve8(ctx.directory, path);
   const realDir = realPathOf(ctx.directory);
   const realAbs = realPathOf(abs);
-  const rel = relative5(realDir, realAbs);
-  if (rel === "" || rel.startsWith("..") || isAbsolute6(rel))
+  const rel = relative6(realDir, realAbs);
+  if (rel === "" || rel.startsWith("..") || isAbsolute7(rel))
     throw new Refused(`\`${path}\` resolves outside your directory through a symlink`);
   const real = checkEdit(ctx, join11(ctx.directory, rel), approved);
   if (!real.allowed)
     throw new Refused(`${real.reason} (through a symlink at \`${path}\`)`);
 }
-var isSecretReal = (directory, path) => isSecretPath(path) || isSecretPath(realPathOf(isAbsolute6(path) ? path : resolve8(directory, path)));
+var isSecretReal = (directory, path) => isSecretPath(path) || isSecretPath(realPathOf(isAbsolute7(path) ? path : resolve8(directory, path)));
 
 class Refused extends Error {
   constructor(reason) {
@@ -4053,7 +4059,7 @@ function guard(workspace, event) {
       const path = field(input, "path", "filePath") ?? "";
       if (isSecretReal(ctx.directory, path))
         throw new Refused(`\`${path}\` is a secret file`);
-      const abs = isAbsolute6(path) ? path : join11(ctx.directory, path);
+      const abs = isAbsolute7(path) ? path : join11(ctx.directory, path);
       try {
         const st = statSync5(abs);
         const stamp = `${st.mtimeMs}:${st.size}`;
@@ -4074,7 +4080,7 @@ function guard(workspace, event) {
       const root = path === undefined ? ctx.directory : resolve8(ctx.directory, path);
       if (event.tool === "glob") {
         const pattern = field(input, "pattern") ?? "";
-        const hit = globMatchesSecret(isAbsolute6(pattern) ? pattern : join11(root, pattern), listDir);
+        const hit = globMatchesSecret(isAbsolute7(pattern) ? pattern : join11(root, pattern), listDir);
         if (hit !== undefined)
           throw new Refused(`\`${pattern}\` matches secret file \`${hit}\``);
         return { ctx };

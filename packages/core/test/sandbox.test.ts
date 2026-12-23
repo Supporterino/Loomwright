@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { realPathOf } from "../src/policy/realpath.ts";
 import {
   checkoutPolicy,
   effectiveNetwork,
@@ -140,6 +141,26 @@ describe("SandboxBackend and SandboxPolicy", () => {
     const deny = seatbeltProfile({ ...policy, network: "deny" });
     expect(deny).toBe(allow);
     expect(seatbeltProfile(policy)).toBe(allow);
+  });
+
+  test("scenario: architect writable folders are not masked by the read-only workspace", () => {
+    const workspace = "/tmp/ai-factory-sbx-ws";
+    const change = join(workspace, "openspec", "changes", "c");
+    const context = join(workspace, ".factory", "context", "c");
+    const locked = join(workspace, ".git");
+    const ws = realPathOf(workspace);
+    const policy = basePolicy({
+      workspace,
+      writable: [change, context],
+      readOnly: [workspace, locked],
+      writableInside: [],
+    });
+    const lines = seatbeltProfile(policy).split("\n");
+    const allowAt = lines.findIndex((line) => line.startsWith("(allow file-write*"));
+    expect(allowAt).toBeGreaterThan(-1);
+    const afterAllow = lines.slice(allowAt + 1);
+    expect(afterAllow).not.toContain(`(deny file-write* (subpath "${ws}"))`);
+    expect(afterAllow).toContain(`(deny file-write* (subpath "${ws}/.git"))`);
   });
 });
 
@@ -391,6 +412,29 @@ describe.skipIf(!onMac)("Seatbelt profile (macOS)", () => {
     expect(sh(strict, "ls -a").stdout).toContain(".env");
     // Gates keep reading them (test runners load .env themselves).
     expect(sh(profile, "cat .env").stdout).toBe("TOKEN=x\n");
+  });
+
+  test("the architect can write its change folders under a read-only workspace", () => {
+    const change = join(ws, "openspec", "changes", "c");
+    const context = join(ws, ".factory", "context", "c");
+    mkdirSync(change, { recursive: true });
+    mkdirSync(context, { recursive: true });
+    const architect = seatbeltProfile({
+      workspace: ws,
+      writable: [change, context],
+      readOnly: [ws],
+      readDenied: [join(home, ".aws"), join(home, ".ssh")],
+      home,
+      network: "allow",
+      envPassthrough: ["PATH", "TMPDIR"],
+    });
+    const argv = sandboxArgv(architect, [
+      "/bin/sh",
+      "-c",
+      `echo x > ${join(change, "spec.md")} && echo y > ${join(context, "ctx.json")} && echo ok`,
+    ]);
+    const res = spawnSync(argv[0] ?? "", argv.slice(1), { cwd: ws, encoding: "utf8" });
+    expect(res.stdout).toBe("ok\n");
   });
 
   test("sandboxCommand quotes a shell command line safely", () => {

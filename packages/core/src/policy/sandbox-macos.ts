@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { realPathOf } from "./realpath.ts";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 
@@ -86,6 +86,11 @@ const HOME_READ_DENY = [
 const sbString = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const subpath = (p: string): string => `(subpath ${sbString(realPathOf(p))})`;
 
+const isStrictAncestor = (parent: string, child: string): boolean => {
+  const rel = relative(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+};
+
 /** A Seatbelt profile: everything allowed except the writes, reads and exits below. */
 export function seatbeltProfile(policy: SandboxPolicy): string {
   const home = policy.home;
@@ -97,8 +102,12 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
   ];
   if (policy.writable.length > 0)
     lines.push(`(allow file-write* ${policy.writable.map(subpath).join(" ")})`);
-  if ((policy.readOnly ?? []).length > 0)
-    lines.push(`(deny file-write* ${(policy.readOnly ?? []).map(subpath).join(" ")})`);
+  // Rules are last-match-wins: a readOnly ancestor would override a writable folder inside it.
+  const writable = policy.writable.map(realPathOf);
+  const readOnly = (policy.readOnly ?? []).filter(
+    (path) => !writable.some((child) => isStrictAncestor(realPathOf(path), child)),
+  );
+  if (readOnly.length > 0) lines.push(`(deny file-write* ${readOnly.map(subpath).join(" ")})`);
   if ((policy.writableInside ?? []).length > 0)
     lines.push(`(allow file-write* ${(policy.writableInside ?? []).map(subpath).join(" ")})`);
   if (home !== undefined) {
