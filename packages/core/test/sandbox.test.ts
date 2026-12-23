@@ -279,6 +279,67 @@ describe("policy builders", () => {
     }
   });
 
+  test("workspace secret scans skip dependency, build and cache directories", () => {
+    const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-skip-"));
+    try {
+      const workspace = join(base, "ws");
+      const home = join(base, "home");
+      const skipped = [
+        "target",
+        "dist",
+        "build",
+        "vendor",
+        ".cache",
+        "node_modules",
+        ".git",
+        ".factory/cache",
+        ".factory/runs",
+        ".factory/logs",
+        ".factory/build",
+      ];
+      mkdirSync(join(workspace, "src"), { recursive: true });
+      writeFileSync(join(workspace, "src", ".env"), "A=1\n");
+      for (const dir of skipped) {
+        mkdirSync(join(workspace, dir), { recursive: true });
+        writeFileSync(join(workspace, dir, ".env"), "A=1\n");
+      }
+
+      const denied = sandboxReadDenied(workspace, home);
+      expect(denied).toContain(join(workspace, "src", ".env"));
+      for (const dir of skipped) {
+        expect(denied, dir).not.toContain(join(workspace, dir, ".env"));
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("checkoutPolicy skips the workspace secret walk when scanWorkspaceSecrets is false", () => {
+    const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-no-scan-"));
+    try {
+      const workspace = join(base, "ws");
+      const worktree = join(workspace, ".factory", "worktrees", "c", "app", "1.1");
+      const home = join(base, "home");
+      mkdirSync(worktree, { recursive: true });
+      writeFileSync(join(worktree, ".env"), "TOKEN=x\n");
+
+      const skipped = checkoutPolicy(workspace, worktree, [], home, {
+        denySecretReads: true,
+        scanWorkspaceSecrets: false,
+      });
+      expect(skipped.denySecretReads).toBe(true);
+      expect(skipped.readDenied).toContain(join(home, ".ssh"));
+      expect(skipped.readDenied).not.toContain(join(worktree, ".env"));
+
+      const scanned = checkoutPolicy(workspace, worktree, [], home, {
+        denySecretReads: true,
+      });
+      expect(scanned.readDenied).toContain(join(worktree, ".env"));
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   test("scenario: a linked worktree mounts its common git dir read-only", () => {
     const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-common-git-"));
     try {

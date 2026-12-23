@@ -1,7 +1,7 @@
 // Loomwright opencode plugin — generated from packages/core/src/plugin/entry.ts; do not edit.
 // @bun
 // packages/core/src/plugin/entry.ts
-import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync3, statSync as statSync5 } from "fs";
+import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync3, statSync as statSync6 } from "fs";
 import { isAbsolute as isAbsolute7, join as join11, relative as relative6, resolve as resolve8 } from "path";
 
 // packages/core/src/approval/approval.ts
@@ -281,7 +281,7 @@ function realPathOf(abs, depth = 0) {
 }
 
 // packages/core/src/policy/sandbox.ts
-import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync2 } from "fs";
+import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync2, statSync as statSync5 } from "fs";
 import { isAbsolute as isAbsolute4, join as join7, resolve as resolve5 } from "path";
 
 // packages/core/src/policy/sandbox-macos.ts
@@ -399,14 +399,25 @@ var macosBackend = {
   describe: (policy) => `macOS sandbox-exec (Seatbelt): denies writes under ${policy.workspace} except writable paths, ` + "denies HOME credential reads and PATH writes, denies git credential helpers and port 22; " + "security.network is not enforced on macOS"
 };
 
-// packages/core/src/policy/sandbox-bubblewrap.ts
-import { existsSync as existsSync4, readdirSync as readdirSync3, statSync as statSync3 } from "fs";
-import { delimiter, isAbsolute as isAbsolute2, join as join5, relative as relative2, resolve as resolve3 } from "path";
-
 // packages/core/src/policy/sandbox-mask.ts
 import { resolve as resolve2 } from "path";
 var ENV_EXAMPLES = new Set(["example", "sample", "template", "dist", "defaults"]);
 var SECRET_DIR = /(^|\/)\.factory\/opencode$/i;
+var SKIP_SCAN_NAMES = new Set([
+  ".git",
+  "node_modules",
+  "vendor",
+  "target",
+  "dist",
+  "build",
+  ".cache"
+]);
+var SKIP_SCAN_DIRS = new Set([
+  ".factory/cache",
+  ".factory/runs",
+  ".factory/logs",
+  ".factory/build"
+]);
 function isSecretBasename(name) {
   const lower = name.toLowerCase();
   if (lower === ".env")
@@ -437,7 +448,7 @@ function collectSecretPaths(host, root, rel, add) {
     }
     if (!entry.directory || entry.symlink === true)
       continue;
-    if (entry.name === "node_modules" || entry.name === ".git")
+    if (SKIP_SCAN_NAMES.has(entry.name) || SKIP_SCAN_DIRS.has(relPath))
       continue;
     collectSecretPaths(host, root, relPath, add);
   }
@@ -478,6 +489,8 @@ function collectMaskPaths(policy, mounts, host, secretRoots = policy.writable) {
 }
 
 // packages/core/src/policy/sandbox-bubblewrap.ts
+import { existsSync as existsSync4, readdirSync as readdirSync3, statSync as statSync3 } from "fs";
+import { delimiter, isAbsolute as isAbsolute2, join as join5, relative as relative2, resolve as resolve3 } from "path";
 var BWRAP_FALLBACK = "/usr/bin/bwrap";
 var SYSTEM_RO_BINDS = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt"];
 var TOOLCHAIN_RO_SUBPATHS = [
@@ -1003,64 +1016,27 @@ var WORKSPACE_SECRET_ROOTS = [
   ".kube/config",
   ".factory/opencode"
 ];
-var ENV_EXAMPLE_NAMES = new Set(["example", "sample", "template", "dist", "defaults"]);
-var SECRET_DIR2 = /(^|\/)\.factory\/opencode$/i;
-var SKIP_SCAN_NAMES = new Set([
-  ".git",
-  "node_modules",
-  "vendor",
-  "target",
-  "dist",
-  "build",
-  ".cache"
-]);
-var SKIP_SCAN_DIRS = new Set([
-  ".factory/cache",
-  ".factory/runs",
-  ".factory/logs",
-  ".factory/build"
-]);
-function isWorkspaceSecretName(name) {
-  const lower = name.toLowerCase();
-  if (lower === ".env")
-    return true;
-  if (lower.startsWith(".env."))
-    return !ENV_EXAMPLE_NAMES.has(lower.slice(5));
-  if (lower === ".netrc" || lower === ".git-credentials" || lower === ".pypirc")
-    return true;
-  if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(lower))
-    return true;
-  if (lower.includes("kubeconfig"))
-    return true;
-  return lower.endsWith(".tfstate") || lower.endsWith(".tfstate.backup");
-}
-function collectWorkspaceSecrets(root, rel, add) {
-  const dir = rel === "" ? root : join7(root, rel);
-  let entries;
-  try {
-    entries = readdirSync5(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  const sorted = [...entries].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  for (const entry of sorted) {
-    const relPath = rel === "" ? entry.name : `${rel}/${entry.name}`;
-    const path = join7(root, relPath);
-    if (SECRET_DIR2.test(relPath)) {
-      add(path);
-      continue;
+var scanHost = {
+  exists: existsSync6,
+  isDirectory: (path) => {
+    try {
+      return statSync5(path).isDirectory();
+    } catch {
+      return false;
     }
-    if (isWorkspaceSecretName(entry.name)) {
-      add(path);
-      continue;
+  },
+  readdir: (path) => {
+    try {
+      return readdirSync5(path, { withFileTypes: true }).map((entry) => ({
+        name: entry.name,
+        directory: entry.isDirectory(),
+        symlink: entry.isSymbolicLink()
+      }));
+    } catch {
+      return [];
     }
-    if (!entry.isDirectory() || entry.isSymbolicLink())
-      continue;
-    if (SKIP_SCAN_NAMES.has(entry.name) || SKIP_SCAN_DIRS.has(relPath))
-      continue;
-    collectWorkspaceSecrets(root, relPath, add);
   }
-}
+};
 function sandboxReadDenied(workspace, home = process.env.HOME, includeWorkspaceSecrets = true) {
   const denied = [];
   const add = (path) => {
@@ -1074,7 +1050,7 @@ function sandboxReadDenied(workspace, home = process.env.HOME, includeWorkspaceS
   if (includeWorkspaceSecrets) {
     for (const rel of WORKSPACE_SECRET_ROOTS)
       add(join7(workspace, rel));
-    collectWorkspaceSecrets(workspace, "", add);
+    collectSecretPaths(scanHost, workspace, "", add);
   }
   return denied;
 }
@@ -1113,7 +1089,7 @@ function checkoutPolicy(workspace, dir, extra = [], home = process.env.HOME, opt
     writable: [dir],
     readOnly: [...protectedInWorktree(dir), ...commonGitDir === undefined ? [] : [commonGitDir]],
     writableInside: [...gitWritableDirs(dir), ...extra],
-    readDenied: sandboxReadDenied(workspace, home, denySecretReads),
+    readDenied: sandboxReadDenied(workspace, home, denySecretReads && options.scanWorkspaceSecrets !== false),
     ...home === undefined ? {} : { home },
     network: options.network ?? "allow",
     envPassthrough: envPassthroughNames(),
@@ -3953,7 +3929,7 @@ var isFactoryAgent = (agent) => FACTORY_AGENTS.has(agent) || agent.startsWith("i
 var MAX_SCRIPT_BYTES = 256 * 1024;
 function readText(abs) {
   try {
-    if (statSync5(abs).size > MAX_SCRIPT_BYTES)
+    if (statSync6(abs).size > MAX_SCRIPT_BYTES)
       return;
     const text = readFileSync3(abs, "utf8");
     return text.includes("\x00") ? undefined : text;
@@ -4066,7 +4042,7 @@ function guard(workspace, event) {
         throw new Refused(`\`${path}\` is a secret file`);
       const abs = isAbsolute7(path) ? path : join11(ctx.directory, path);
       try {
-        const st = statSync5(abs);
+        const st = statSync6(abs);
         const stamp = `${st.mtimeMs}:${st.size}`;
         const seen = reads.get(event.sessionID) ?? new Map;
         reads.set(event.sessionID, seen);
@@ -4139,13 +4115,14 @@ function sandboxNetworkSetting() {
   const value = process.env.AI_FACTORY_SANDBOX_NETWORK;
   return value === "allow" || value === "install-only" || value === "deny" ? value : "allow";
 }
-function sandboxPolicy(workspace, ctx) {
+function sandboxPolicy(workspace, ctx, scanWorkspaceSecrets) {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
   if (ctx.role === "implementer" || ctx.role === "tester")
     return {
       ...checkoutPolicy(workspace, ctx.directory, [join11(workspace, ".factory", "cache")], home, {
         denySecretReads: true,
+        scanWorkspaceSecrets,
         network
       }),
       cwd: ctx.directory
@@ -4160,7 +4137,7 @@ function sandboxPolicy(workspace, ctx) {
     writable,
     readOnly: [workspace],
     denySecretReads: true,
-    readDenied: sandboxReadDenied(workspace, home, true),
+    readDenied: sandboxReadDenied(workspace, home, scanWorkspaceSecrets),
     network,
     envPassthrough: envPassthroughNames(),
     ...home === undefined ? {} : { home }
@@ -4198,7 +4175,7 @@ function onShellCreate(workspace, event) {
   if (backend !== undefined) {
     const shell = typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
     const cwd = event.cwd === undefined ? ctx.directory : resolve8(ctx.directory, event.cwd);
-    const policy = { ...sandboxPolicy(workspace, ctx), cwd };
+    const policy = { ...sandboxPolicy(workspace, ctx, backend.id !== "macos"), cwd };
     const wrapped = backend.id === "macos" ? sandboxCommand(seatbeltProfile(policy), shell, event.command) : wrapShell(backend.wrap([shell, "-c", event.command], policy));
     event.command = `export AI_FACTORY_SANDBOX=wrapped; ${wrapped}`;
     if (event.env !== undefined)

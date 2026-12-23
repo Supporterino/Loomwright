@@ -310,13 +310,18 @@ function sandboxNetworkSetting(): NetworkSetting {
  * What a session's programs may write: its worktree, or for the architect its two folders.
  * Other roles read the workspace read-only, so mount backends bind it as `readOnly`.
  */
-function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
+function sandboxPolicy(
+  workspace: string,
+  ctx: SessionContext,
+  scanWorkspaceSecrets: boolean,
+): SandboxPolicy {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
   if (ctx.role === "implementer" || ctx.role === "tester")
     return {
       ...checkoutPolicy(workspace, ctx.directory, [join(workspace, ".factory", "cache")], home, {
         denySecretReads: true,
+        scanWorkspaceSecrets,
         network,
       }),
       cwd: ctx.directory,
@@ -334,7 +339,7 @@ function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
     writable,
     readOnly: [workspace],
     denySecretReads: true,
-    readDenied: sandboxReadDenied(workspace, home, true),
+    readDenied: sandboxReadDenied(workspace, home, scanWorkspaceSecrets),
     network,
     envPassthrough: envPassthroughNames(),
     ...(home === undefined ? {} : { home }),
@@ -378,7 +383,8 @@ function onShellCreate(workspace: string, event: ShellCreateEvent): void {
     const shell =
       typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
     const cwd = event.cwd === undefined ? ctx.directory : resolve(ctx.directory, event.cwd);
-    const policy = { ...sandboxPolicy(workspace, ctx), cwd };
+    // Seatbelt matches workspace secrets by regex and never reads `readDenied`.
+    const policy = { ...sandboxPolicy(workspace, ctx, backend.id !== "macos"), cwd };
     const wrapped =
       backend.id === "macos"
         ? sandboxCommand(seatbeltProfile(policy), shell, event.command)

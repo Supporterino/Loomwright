@@ -237,7 +237,11 @@ export async function runSandboxSelfTest(
       worktree,
       [join(workspace, ".factory", "cache")],
       home,
-      { network: "allow", denySecretReads: true },
+      {
+        network: "allow",
+        denySecretReads: true,
+        scanWorkspaceSecrets: backend.id !== "macos",
+      },
     );
     const policy: SandboxPolicy = {
       ...checkout,

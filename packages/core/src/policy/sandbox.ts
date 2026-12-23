@@ -1,6 +1,7 @@
-import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { SANDBOX_EXEC } from "./sandbox-macos.ts";
+import { collectSecretPaths, type MaskHost } from "./sandbox-mask.ts";
 import { detectSandboxAvailability, selectSandboxBackend } from "./sandbox-select.ts";
 
 /**
@@ -195,60 +196,29 @@ const WORKSPACE_SECRET_ROOTS = [
   ".factory/opencode",
 ] as const;
 
-const ENV_EXAMPLE_NAMES = new Set(["example", "sample", "template", "dist", "defaults"]);
-const SECRET_DIR = /(^|\/)\.factory\/opencode$/i;
-const SKIP_SCAN_NAMES = new Set([
-  ".git",
-  "node_modules",
-  "vendor",
-  "target",
-  "dist",
-  "build",
-  ".cache",
-]);
-const SKIP_SCAN_DIRS = new Set([
-  ".factory/cache",
-  ".factory/runs",
-  ".factory/logs",
-  ".factory/build",
-]);
-
-function isWorkspaceSecretName(name: string): boolean {
-  const lower = name.toLowerCase();
-  if (lower === ".env") return true;
-  if (lower.startsWith(".env.")) return !ENV_EXAMPLE_NAMES.has(lower.slice(5));
-  if (lower === ".netrc" || lower === ".git-credentials" || lower === ".pypirc") return true;
-  if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(lower)) return true;
-  if (lower.includes("kubeconfig")) return true;
-  return lower.endsWith(".tfstate") || lower.endsWith(".tfstate.backup");
-}
-
-function collectWorkspaceSecrets(root: string, rel: string, add: (path: string) => void): void {
-  const dir = rel === "" ? root : join(root, rel);
-  let entries: Dirent[];
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    // A missing or unreadable directory exposes nothing.
-    return;
-  }
-  const sorted = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  for (const entry of sorted) {
-    const relPath = rel === "" ? entry.name : `${rel}/${entry.name}`;
-    const path = join(root, relPath);
-    if (SECRET_DIR.test(relPath)) {
-      add(path);
-      continue;
+const scanHost: MaskHost = {
+  exists: existsSync,
+  isDirectory: (path) => {
+    try {
+      return statSync(path).isDirectory();
+    } catch {
+      // A missing or unreadable path is not a directory.
+      return false;
     }
-    if (isWorkspaceSecretName(entry.name)) {
-      add(path);
-      continue;
+  },
+  readdir: (path) => {
+    try {
+      return readdirSync(path, { withFileTypes: true }).map((entry) => ({
+        name: entry.name,
+        directory: entry.isDirectory(),
+        symlink: entry.isSymbolicLink(),
+      }));
+    } catch {
+      // A missing or unreadable directory exposes nothing.
+      return [];
     }
-    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-    if (SKIP_SCAN_NAMES.has(entry.name) || SKIP_SCAN_DIRS.has(relPath)) continue;
-    collectWorkspaceSecrets(root, relPath, add);
-  }
-}
+  },
+};
 
 /**
  * Paths no sandboxed program may read: `$HOME` credential paths plus workspace secret files
@@ -268,7 +238,7 @@ export function sandboxReadDenied(
   }
   if (includeWorkspaceSecrets) {
     for (const rel of WORKSPACE_SECRET_ROOTS) add(join(workspace, rel));
-    collectWorkspaceSecrets(workspace, "", add);
+    collectSecretPaths(scanHost, workspace, "", add);
   }
   return denied;
 }
@@ -309,6 +279,11 @@ export interface CheckoutPolicyOptions {
   readonly network?: "allow" | "deny";
   /** Agent shells deny workspace secret reads too; gates keep reading `.env` (default false). */
   readonly denySecretReads?: boolean;
+  /**
+   * Walk the workspace to add secret files to `readDenied` (mount backends); Seatbelt enforces
+   * them with regex rules and never reads `readDenied`, so macOS shells skip the walk.
+   */
+  readonly scanWorkspaceSecrets?: boolean;
 }
 
 /**
@@ -329,7 +304,11 @@ export function checkoutPolicy(
     writable: [dir],
     readOnly: [...protectedInWorktree(dir), ...(commonGitDir === undefined ? [] : [commonGitDir])],
     writableInside: [...gitWritableDirs(dir), ...extra],
-    readDenied: sandboxReadDenied(workspace, home, denySecretReads),
+    readDenied: sandboxReadDenied(
+      workspace,
+      home,
+      denySecretReads && options.scanWorkspaceSecrets !== false,
+    ),
     ...(home === undefined ? {} : { home }),
     network: options.network ?? "allow",
     envPassthrough: envPassthroughNames(),

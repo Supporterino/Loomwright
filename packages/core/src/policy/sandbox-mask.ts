@@ -21,6 +21,21 @@ export interface MaskMount {
 
 const ENV_EXAMPLES = new Set(["example", "sample", "template", "dist", "defaults"]);
 const SECRET_DIR = /(^|\/)\.factory\/opencode$/i;
+const SKIP_SCAN_NAMES = new Set([
+  ".git",
+  "node_modules",
+  "vendor",
+  "target",
+  "dist",
+  "build",
+  ".cache",
+]);
+const SKIP_SCAN_DIRS = new Set([
+  ".factory/cache",
+  ".factory/runs",
+  ".factory/logs",
+  ".factory/build",
+]);
 
 export function isSecretBasename(name: string): boolean {
   const lower = name.toLowerCase();
@@ -54,7 +69,7 @@ export function collectSecretPaths(
       continue;
     }
     if (!entry.directory || entry.symlink === true) continue;
-    if (entry.name === "node_modules" || entry.name === ".git") continue;
+    if (SKIP_SCAN_NAMES.has(entry.name) || SKIP_SCAN_DIRS.has(relPath)) continue;
     collectSecretPaths(host, root, relPath, add);
   }
 }

@@ -617,6 +617,77 @@ describe("bubblewrap argv", () => {
     expect(gateArgv).not.toContain(opencodeDir);
   });
 
+  test("credential masking skips dependency, build and cache directories", () => {
+    const src = join(WORKTREE, "src");
+    const factoryDir = join(WORKTREE, ".factory");
+    const opencodeDir = join(factoryDir, "opencode");
+    const skipped = ["target", "dist", "build", "vendor", ".cache", "node_modules", ".git"].map(
+      (name) => join(WORKTREE, name),
+    );
+    const factorySkipped = ["cache", "runs", "logs", "build"].map((name) => join(factoryDir, name));
+    const entries: Record<string, readonly BubblewrapDirEntry[]> = {
+      [WORKTREE]: [
+        { name: ".env", directory: false },
+        { name: "src", directory: true },
+        { name: ".factory", directory: true },
+        ...skipped.map((path) => ({ name: path.slice(WORKTREE.length + 1), directory: true })),
+      ],
+      [src]: [{ name: ".env", directory: false }],
+      [factoryDir]: [
+        { name: "opencode", directory: true },
+        ...factorySkipped.map((path) => ({
+          name: path.slice(factoryDir.length + 1),
+          directory: true,
+        })),
+      ],
+      ...Object.fromEntries(skipped.map((path) => [path, [{ name: ".env", directory: false }]])),
+      ...Object.fromEntries(
+        factorySkipped.map((path) => [path, [{ name: ".env", directory: false }]]),
+      ),
+    };
+    const present = [
+      WORKTREE,
+      src,
+      factoryDir,
+      opencodeDir,
+      join(WORKTREE, ".env"),
+      join(src, ".env"),
+      join(opencodeDir, "opencode.db"),
+      ...skipped.flatMap((path) => [path, join(path, ".env")]),
+      ...factorySkipped.flatMap((path) => [path, join(path, ".env")]),
+    ];
+    const baseHost = fakeHost(present, [WORKTREE, src, factoryDir, opencodeDir], entries);
+    const visited: string[] = [];
+    const host = {
+      ...baseHost,
+      readdir: (path: string) => {
+        visited.push(path);
+        return baseHost.readdir(path);
+      },
+    };
+    const policy = snapshotPolicy({
+      writable: [WORKTREE],
+      readOnly: [],
+      writableInside: [],
+      readDenied: [],
+      denySecretReads: true,
+    });
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      ...host,
+    });
+    expect(hasSequence(argv, ["--ro-bind", "/dev/null", join(WORKTREE, ".env")])).toBe(true);
+    expect(hasSequence(argv, ["--ro-bind", "/dev/null", join(src, ".env")])).toBe(true);
+    expect(hasSequence(argv, ["--tmpfs", opencodeDir])).toBe(true);
+    for (const dir of [...skipped, ...factorySkipped]) {
+      expect(argv, dir).not.toContain(join(dir, ".env"));
+      expect(visited, dir).not.toContain(dir);
+    }
+    expect(visited).toContain(src);
+    expect(visited).toContain(factoryDir);
+  });
+
   test("scenario: host toolchains are readable but not writable", () => {
     const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], snapshotPolicy(), {
       bwrapPath: "/usr/bin/bwrap",
