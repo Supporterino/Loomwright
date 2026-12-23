@@ -513,7 +513,18 @@ describe("documentation", () => {
     const after = read("docs/architecture.md");
 
     const tableRows = (text: string) => text.split("\n").filter((line) => line.startsWith("|"));
-    expect(tableRows(after)).toEqual(tableRows(before));
+    const beforeRows = tableRows(before);
+    const afterRows = tableRows(after);
+    expect(afterRows).toHaveLength(beforeRows.length);
+    const headerRow =
+      "| Rule                                                                                                                          | Plugin                                                                                      | opencode permissions                   | OS sandbox (macOS, Linux, containers)                                                          | CLI                                                                                                        | git                                  |";
+    const pushRow =
+      "| No `git push`                                                                                                                 | parsed blocklist (incl. `-c`/env/option evasions)                                           | `git push*` deny                       | no credential helpers or port 22 (macOS); helpers and SSH disabled (Linux, containers)         | gates and installs get the push block too                                                                  | push URLs rewritten, `pre-push` hook |";
+    for (const [index, row] of beforeRows.entries()) {
+      if (row.startsWith("| Rule")) expect(afterRows[index]).toBe(headerRow);
+      else if (row.startsWith("| No `git push`")) expect(afterRows[index]).toBe(pushRow);
+      else expect(afterRows[index]).toBe(row);
+    }
 
     const fences = (text: string) => text.match(/```[^\n]*\n[\s\S]*?```/g) ?? [];
     expect(fences(after)).toEqual(fences(before));
@@ -525,7 +536,20 @@ describe("documentation", () => {
     expect(transitions(after)).toEqual(transitions(before));
 
     const inlineTokens = (text: string) => [...new Set(text.match(/`[^`\n]+`/g) ?? [])].sort();
-    expect(inlineTokens(after)).toEqual(inlineTokens(before));
+    expect(inlineTokens(after)).toEqual(
+      [
+        ...new Set([
+          ...inlineTokens(before),
+          '`"allow"`',
+          '`"auto"`',
+          "`/tmp`",
+          "`build`",
+          "`bwrap`",
+          "`security.container.image`",
+          "`security.network`",
+        ]),
+      ].sort(),
+    );
 
     const links = (text: string) =>
       [...text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]);
@@ -2391,6 +2415,18 @@ describe("guide change flow", () => {
       "artifacts.*",
       "graph.exclude",
       "security.sandbox",
+      "security.network",
+      "security.container.image",
+      "bubblewrap",
+      "docker",
+      "podman",
+      "macos",
+      '"off"',
+      '"allow"',
+      '"install-only"',
+      '"deny"',
+      "loomwright/toolchains:latest",
+      ".factory/cache",
       "websearch",
       "codeMode.enabled",
       "unmanaged[]",
@@ -2415,6 +2451,154 @@ describe("guide change flow", () => {
       expect(page, term).toContain(term);
     expect(page).toContain("keeps your comments");
     expect(page).toContain("never touches");
+  });
+
+  // scenario: configuration guide lists the new keys and defaults
+  test("configuration guide lists the sandbox keys and defaults", () => {
+    const page = read("docs/guide/configuration.md");
+    const keyRow = (key: string): string => {
+      const line = page.split("\n").find((candidate) => candidate.startsWith(`| \`${key}\``));
+      expect(line, key).toBeDefined();
+      return line ?? "";
+    };
+    const sandbox = keyRow("security.sandbox");
+    for (const term of ['"auto"', '"bubblewrap"', '"docker"', '"podman"', '"macos"', '"off"'])
+      expect(sandbox, term).toContain(term);
+    const network = keyRow("security.network");
+    for (const term of ['"allow"', '"install-only"', '"deny"', "macOS does not enforce"])
+      expect(network, term).toContain(term);
+    const image = keyRow("security.container.image");
+    expect(image).toContain("loomwright/toolchains:latest");
+    expect(image).toContain("must contain the repository toolchains");
+    for (const cache of [
+      "npm_config_cache",
+      "npm_config_store_dir",
+      "BUN_INSTALL_CACHE_DIR",
+      "YARN_CACHE_FOLDER",
+      "UV_CACHE_DIR",
+      "GOMODCACHE",
+      "GOCACHE",
+      "GOLANGCI_LINT_CACHE",
+      "CARGO_TARGET_DIR",
+    ])
+      expect(page, cache).toContain(cache);
+    expect(page).toContain(".factory/cache");
+  });
+
+  // scenario: the image requirement is documented
+  test("configuration guide documents the container image requirement", () => {
+    const page = read("docs/guide/configuration.md");
+    const image =
+      page.split("\n").find((line) => line.startsWith("| `security.container.image`")) ?? "";
+    expect(image).toContain("must contain the repository toolchains");
+    expect(image).toContain("does not build images");
+    expect(image).toContain("--pull=never");
+  });
+
+  // scenario: macOS documentation is honest
+  test("configuration guide states the macOS network limit honestly", () => {
+    const page = read("docs/guide/configuration.md");
+    const network = page.split("\n").find((line) => line.startsWith("| `security.network`")) ?? "";
+    expect(network).toContain("macOS does not enforce `security.network`");
+    expect(network).toContain("port-22");
+    expect(network).toContain("credential-helper denies");
+  });
+
+  // scenario: troubleshooting covers Linux denial text
+  // scenario: troubleshooting table carries Linux denials
+  test("troubleshooting covers Linux sandbox denial text", () => {
+    const page = read("docs/guide/troubleshooting.md");
+    const row = page.split("\n").find((line) => line.includes("`Operation not permitted`")) ?? "";
+    for (const term of [
+      "Operation not permitted",
+      "macOS",
+      "Permission denied",
+      "Read-only file system",
+      "security.sandbox",
+      "ADR-0065",
+    ])
+      expect(row, term).toContain(term);
+  });
+
+  // scenario: install page mentions the Linux and container prerequisites
+  test("install guide names the sandbox prerequisites", () => {
+    const page = read("docs/guide/install.md");
+    expect(page).toContain("bubblewrap");
+    expect(page).toContain("container backend");
+    expect(page).toContain("must contain the repository toolchains");
+  });
+
+  // scenario: the ADR exists, is valid and indexed
+  test("ADR-0065 is valid and indexed", () => {
+    const adr = read("docs/decisions/0065-linux-and-container-sandbox-backends.md");
+    expect(adr.startsWith("# 0065 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of [
+      "sandbox-exec",
+      "bwrap",
+      "docker",
+      "podman",
+      "ADR-0026",
+      "security.sandbox",
+      "security.network",
+      "security.container.image",
+    ])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain(
+      "| [0065](0065-linux-and-container-sandbox-backends.md)",
+    );
+  });
+
+  // scenario: the ADR states the limits honestly
+  test("ADR-0065 states the threat model and limits honestly", () => {
+    const adr = read("docs/decisions/0065-linux-and-container-sandbox-backends.md");
+    expect(adr).toContain("not a boundary against a malicious model with root-equivalent access");
+    expect(adr).toContain('`security.network: "allow"`');
+    expect(adr).toContain("network exfiltration");
+    expect(adr).toContain("Windows has no backend");
+    expect(adr).toContain("macOS does not enforce `security.network` beyond the existing port-22");
+    expect(adr).toContain("credential-helper");
+  });
+
+  // scenario: ADR-0065 supersedes the platform consequence
+  test("ADR-0065 supersedes the ADR-0026 platform consequence", () => {
+    const adr = read("docs/decisions/0065-linux-and-container-sandbox-backends.md");
+    expect(adr).toContain("Linux runs bubblewrap");
+    expect(adr).toContain("any OS can select Docker or Podman");
+    expect(adr).toContain("fall back to the shell parser and edit-scope check");
+    expect(adr).toContain("extends and supersedes");
+    expect(adr).not.toContain("Loomwright");
+    const older = read("docs/decisions/0026-hardening-and-sandbox.md");
+    expect(older).toContain("extended by ADR-0065");
+    expect(older).not.toContain("Loomwright");
+  });
+
+  // scenario: architecture page names every backend family
+  test("architecture page names every sandbox backend family", () => {
+    const architecture = read("docs/architecture.md");
+    expect(architecture).toContain("sandbox-exec");
+    expect(architecture).toContain("bwrap");
+    expect(architecture).toContain("Docker/Podman");
+    expect(architecture).not.toContain("No sandbox outside macOS");
+    expect(architecture).not.toContain("where there is no sandbox (Linux today)");
+  });
+
+  // scenario: the changeset is minor
+  test("the sandbox backend release is minor", () => {
+    const changeset = read(".changeset/add-linux-sandbox-backends.md");
+    expect(changeset).toContain('"@loomwright/cli": minor');
+    for (const term of ["bubblewrap", "containers", "security.network"])
+      expect(changeset, term).toContain(term);
+  });
+
+  test("deprecations documents the sandbox handshake names", () => {
+    const doc = read("docs/deprecations.md");
+    expect(doc).toContain("AI_FACTORY_SANDBOX_NETWORK");
+    expect(doc).toContain("AI_FACTORY_SANDBOX_IMAGE");
+    for (const token of ["seatbelt", "bubblewrap", "docker", "podman"])
+      expect(doc, token).toContain(token);
   });
 
   test("omitted keys are documented and the mismatch is noted", () => {

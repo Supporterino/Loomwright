@@ -18,6 +18,7 @@ Loomwright is a repo-local AI software factory. You describe a change; the facto
 - **Two layouts:** a single repo, or an "AI repo" that holds your code repos as git submodules.
 - **Language profiles** (stackable per repo): TypeScript/JavaScript, React, Python, Go, Rust, Swift, Helm, Tauri v2.
 - **Opt-in Code Mode:** opencode Code Mode (the `execute` tool) is off by default; set `codeMode.enabled` to `true` in `factory.config.jsonc` (default `false`) to allow it for safe built-in roles and `web: true` custom agents. See the [configuration guide](docs/guide/configuration.md).
+- **OS sandbox:** agent shells and gates run under macOS `sandbox-exec`, Linux `bubblewrap` (`bwrap`) or opt-in Docker/Podman containers. `security.sandbox`, `security.network` and `security.container.image` in `factory.config.jsonc` select the backend, network policy and image; see the [configuration guide](docs/guide/configuration.md).
 
 Documentation site: <https://supporterino.github.io/Loomwright/>.
 

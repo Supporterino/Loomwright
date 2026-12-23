@@ -69,10 +69,10 @@ Every one of them passed through the shell parser, because a parser can only jud
   - A real-opencode run confirmed the hook: scrubbed password, `.factory` writes refused.
   - Both E2E transcripts were re-recorded with sandboxed shells and gates. Go `-race` tests, caches and git in worktrees work.
 - **Not covered:**
-  - **No sandbox outside macOS.** Linux (bwrap or landlock) is future work, and `doctor` warns there.
+  - **No sandbox outside macOS (extended by ADR-0065).** ADR-0065 adds Linux bubblewrap and opt-in Docker/Podman backends. Linux runs `bwrap`, any OS can select Docker or Podman, and hosts with no active backend still fall back to the shell parser and the edit-scope check. The heuristic secret-read checks above still apply on hosts without Seatbelt.
   - **Planted tools.** A tool planted in a gitignored bin dir can fake a gate result, though it can't push or reach state.
   - **Reachable writes.** Writes elsewhere under `$HOME` and in temp directories are allowed.
   - **Tokens in remote URLs.** A remote URL with an embedded token still allows a push if every other layer fails.
   - **Case-sensitive permissions.** opencode's permission rules match case-sensitively.
   - **Agents can't add global tools or commit.** Tasks that need to change gate definitions must be done by a person.
-- **New config key.** `security.sandbox` (`"auto"` | `"off"`). It was added with a default, so no migration was needed.
+- **New config key.** `security.sandbox` (`"auto"` | `"off"`). It was added with a default, so no migration was needed. ADR-0065 extends the enum and adds `security.network` and `security.container.image`.
