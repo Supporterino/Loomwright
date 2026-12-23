@@ -70,6 +70,8 @@ export interface SandboxPolicy {
   readonly network?: "allow" | "deny";
   /** Environment variable names the sandbox may pass through. */
   readonly envPassthrough?: readonly string[];
+  /** Working directory for the command; containers default to `writable[0] ?? workspace`. */
+  readonly cwd?: string;
   /**
    * Agent shells: secret files in the workspace (`.env`, keys, `.netrc`) are unreadable, so
    * globs, recursive greps and scripts cannot reach them either (audit S11). Gates keep reading

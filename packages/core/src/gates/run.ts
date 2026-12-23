@@ -154,12 +154,14 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     { network: effectiveNetwork(input.config.security.network, "gate") },
   );
   // Container gates forward only policy passthrough names; configured gate env must survive.
+  const cwd = join(input.worktree, gate.cwd);
   const policy = {
     ...basePolicy,
+    cwd,
     envPassthrough: [...(basePolicy.envPassthrough ?? []), ...Object.keys(gate.env ?? {})],
   };
   const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy), {
-    cwd: join(input.worktree, gate.cwd),
+    cwd,
     env,
     replaceEnv: true,
     timeoutMs: gate.timeoutMs ?? input.timeoutMs ?? 15 * 60_000,

@@ -543,4 +543,18 @@ describe("container sandbox backend", () => {
     );
     expect(workdirOf(noWritable)).toBe("/ws");
   });
+
+  test("scenario: docker and podman argv snapshots use a non-root policy cwd", () => {
+    const cwd = `${WT}/packages/app`;
+    for (const kind of ["docker", "podman"] as const) {
+      const argv = containerBackend(kind, {
+        uid: 1000,
+        gid: 1000,
+        exists: () => true,
+      }).wrap(["/bin/sh", "-c", "true"], taskPolicy({ cwd }));
+      const at = argv.indexOf("--workdir");
+      expect(at).toBeGreaterThan(-1);
+      expect(argv[at + 1]).toBe(cwd);
+    }
+  });
 });

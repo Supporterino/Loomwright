@@ -314,10 +314,13 @@ function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
   if (ctx.role === "implementer" || ctx.role === "tester")
-    return checkoutPolicy(workspace, ctx.directory, [join(workspace, ".factory", "cache")], home, {
-      denySecretReads: true,
-      network,
-    });
+    return {
+      ...checkoutPolicy(workspace, ctx.directory, [join(workspace, ".factory", "cache")], home, {
+        denySecretReads: true,
+        network,
+      }),
+      cwd: ctx.directory,
+    };
   const writable =
     ctx.role === "architect"
       ? [
@@ -327,6 +330,7 @@ function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
       : [];
   return {
     workspace,
+    cwd: ctx.directory,
     writable,
     readOnly: [workspace],
     denySecretReads: true,
@@ -373,7 +377,8 @@ function onShellCreate(workspace: string, event: ShellCreateEvent): void {
   if (backend !== undefined) {
     const shell =
       typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
-    const policy = sandboxPolicy(workspace, ctx);
+    const cwd = event.cwd === undefined ? ctx.directory : resolve(ctx.directory, event.cwd);
+    const policy = { ...sandboxPolicy(workspace, ctx), cwd };
     const wrapped =
       backend.id === "macos"
         ? sandboxCommand(seatbeltProfile(policy), shell, event.command)

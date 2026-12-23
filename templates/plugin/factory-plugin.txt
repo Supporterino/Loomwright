@@ -841,7 +841,7 @@ function containerNetwork(policy) {
   return policy.network === "deny" ? ["--network", "none"] : [];
 }
 function containerWorkdir(policy) {
-  return policy.writable[0] ?? policy.workspace;
+  return policy.cwd ?? policy.writable[0] ?? policy.workspace;
 }
 function containerUser(uid, gid) {
   const effectiveUid = uid ?? (typeof process.getuid === "function" ? process.getuid() : 1000);
@@ -4143,16 +4143,20 @@ function sandboxPolicy(workspace, ctx) {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
   if (ctx.role === "implementer" || ctx.role === "tester")
-    return checkoutPolicy(workspace, ctx.directory, [join11(workspace, ".factory", "cache")], home, {
-      denySecretReads: true,
-      network
-    });
+    return {
+      ...checkoutPolicy(workspace, ctx.directory, [join11(workspace, ".factory", "cache")], home, {
+        denySecretReads: true,
+        network
+      }),
+      cwd: ctx.directory
+    };
   const writable = ctx.role === "architect" ? [
     join11(ctx.directory, "openspec", "changes", ctx.changeId),
     join11(workspace, ".factory", "context", ctx.changeId)
   ] : [];
   return {
     workspace,
+    cwd: ctx.directory,
     writable,
     readOnly: [workspace],
     denySecretReads: true,
@@ -4193,7 +4197,8 @@ function onShellCreate(workspace, event) {
   const backend = marker === undefined ? undefined : backendForToken(marker);
   if (backend !== undefined) {
     const shell = typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
-    const policy = sandboxPolicy(workspace, ctx);
+    const cwd = event.cwd === undefined ? ctx.directory : resolve8(ctx.directory, event.cwd);
+    const policy = { ...sandboxPolicy(workspace, ctx), cwd };
     const wrapped = backend.id === "macos" ? sandboxCommand(seatbeltProfile(policy), shell, event.command) : wrapShell(backend.wrap([shell, "-c", event.command], policy));
     event.command = `export AI_FACTORY_SANDBOX=wrapped; ${wrapped}`;
     if (event.env !== undefined)

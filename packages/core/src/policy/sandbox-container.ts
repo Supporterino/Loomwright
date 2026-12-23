@@ -249,7 +249,7 @@ function containerNetwork(policy: SandboxPolicy): string[] {
 }
 
 function containerWorkdir(policy: SandboxPolicy): string {
-  return policy.writable[0] ?? policy.workspace;
+  return policy.cwd ?? policy.writable[0] ?? policy.workspace;
 }
 
 function containerUser(uid: number | undefined, gid: number | undefined): string {
