@@ -13,6 +13,7 @@ import {
   selectSandboxBackend,
 } from "../policy/sandbox.ts";
 import { containerBackend } from "../policy/sandbox-container.ts";
+import { sandboxDenialHint } from "../policy/sandbox-hint.ts";
 import { agentProcessEnv } from "../runtime/credentials.ts";
 import { opencodeGlobRegExp } from "../tasks/glob.ts";
 import { changedFiles } from "./affected.ts";
@@ -106,6 +107,13 @@ function staleLockfileNote(paths: readonly string[]): string {
   return `stale lockfile${one ? "" : "s"} regenerated: ${paths.join(", ")} (kept in the change; do not delete or revert ${one ? "it" : "them"})`;
 }
 
+/** Append sandbox denial guidance only to a failure from a gate this run actually wrapped. */
+function withSandboxHint(output: string, backend: SandboxBackend | undefined): string {
+  if (backend === undefined) return output;
+  const hint = sandboxDenialHint(output, backend.id);
+  return hint === undefined ? output : `${output}\n${hint}`;
+}
+
 function selectedSandbox(config: FactoryConfig): SandboxBackend | undefined {
   const marker = process.env.AI_FACTORY_SANDBOX;
   if (marker === "wrapped" || marker === "off") return undefined;
@@ -174,7 +182,11 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     if (res.timedOut)
       return { ...base, status: "timeout", output: `gate timed out: \`${gate.command}\`` };
     if (res.code !== 0)
-      return { ...base, status: "fail", output: output || `gate failed: \`${gate.command}\`` };
+      return {
+        ...base,
+        status: "fail",
+        output: withSandboxHint(output || `gate failed: \`${gate.command}\``, backend),
+      };
     if (modified.includes("HEAD")) {
       return {
         ...base,
@@ -238,7 +250,10 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
       return {
         ...base,
         status: "fail",
-        output: `${output || `gate failed: \`${gate.command}\``}\n${note}`,
+        output: withSandboxHint(
+          `${output || `gate failed: \`${gate.command}\``}\n${note}`,
+          backend,
+        ),
         regenerated,
       };
     return { ...base, status: "pass", output: note, regenerated };
@@ -249,7 +264,7 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     ...base,
     status: res.code === 0 ? "pass" : "fail",
     // Gate output reaches prompts, run state and reports: redacted like the logs (audit S16).
-    output: res.code === 0 ? "" : output,
+    output: res.code === 0 ? "" : withSandboxHint(output, backend),
   };
 }
 

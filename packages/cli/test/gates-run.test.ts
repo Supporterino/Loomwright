@@ -32,7 +32,18 @@ function singleConfig(
 
 const hasBwrap =
   process.platform === "linux" && selectSandboxBackend("bubblewrap").backend !== undefined;
+const hasSeatbelt =
+  process.platform === "darwin" && selectSandboxBackend("macos").backend !== undefined;
 const hasGo = Bun.which("go") !== null;
+/** A real backend this host can run a gate under, when this suite itself is not nested. */
+const gateSandbox =
+  process.env.AI_FACTORY_SANDBOX === "wrapped"
+    ? undefined
+    : hasSeatbelt
+      ? "macos"
+      : hasBwrap
+        ? "bubblewrap"
+        : undefined;
 
 describe("runGates (single repo, override commands)", () => {
   let fx: Fixture;
@@ -258,6 +269,92 @@ describe("runGates (single repo, override commands)", () => {
           });
           expect(wrapped.results.find((r) => r.type === "format")?.status).toBe("pass");
         }
+      } finally {
+        if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+        else process.env.AI_FACTORY_SANDBOX = saved;
+      }
+    },
+  );
+
+  // scenario: failed sandboxed gates gain the hint
+  test.skipIf(gateSandbox === undefined)(
+    "scenario: failed sandboxed gates gain the hint",
+    async () => {
+      const saved = process.env.AI_FACTORY_SANDBOX;
+      try {
+        process.env.AI_FACTORY_SANDBOX = "seatbelt";
+        const report = await run(
+          {
+            format: "printf 'touch: Operation not permitted\\n' >&2; exit 1",
+            lint: "skip",
+            types: "skip",
+            test: "skip",
+            testAffected: "skip",
+          },
+          { sandbox: gateSandbox },
+        );
+        const format = report.results.find((r) => r.type === "format");
+        expect(format?.status).toBe("fail");
+        expect(format?.output).toContain("Operation not permitted");
+        expect(format?.output).toContain("docs/guide/troubleshooting.md");
+        expect(format?.output).toContain("ADR-0065");
+      } finally {
+        if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+        else process.env.AI_FACTORY_SANDBOX = saved;
+      }
+    },
+  );
+
+  // scenario: failed sandboxed gates gain the hint
+  test("scenario: failed sandboxed gates gain the hint only when sandboxed", async () => {
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    try {
+      for (const marker of ["off", "wrapped"] as const) {
+        process.env.AI_FACTORY_SANDBOX = marker;
+        const report = await run(
+          {
+            format: "printf 'touch: Operation not permitted\\n' >&2; exit 1",
+            lint: "skip",
+            types: "skip",
+            test: "skip",
+            testAffected: "skip",
+          },
+          { sandbox: gateSandbox ?? "auto" },
+        );
+        const format = report.results.find((r) => r.type === "format");
+        expect(format?.status, marker).toBe("fail");
+        expect(format?.output).toContain("Operation not permitted");
+        expect(format?.output).not.toContain("docs/guide/troubleshooting.md");
+        expect(format?.output).not.toContain("ADR-0065");
+      }
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  // scenario: failed sandboxed gates gain the hint
+  test.skipIf(gateSandbox === undefined)(
+    "scenario: failed sandboxed gates gain the hint only for denials",
+    async () => {
+      const saved = process.env.AI_FACTORY_SANDBOX;
+      try {
+        process.env.AI_FACTORY_SANDBOX = "seatbelt";
+        const report = await run(
+          {
+            format: "printf 'type error\\n' >&2; exit 1",
+            lint: "skip",
+            types: "skip",
+            test: "skip",
+            testAffected: "skip",
+          },
+          { sandbox: gateSandbox },
+        );
+        const format = report.results.find((r) => r.type === "format");
+        expect(format?.status).toBe("fail");
+        expect(format?.output).toContain("type error");
+        expect(format?.output).not.toContain("docs/guide/troubleshooting.md");
+        expect(format?.output).not.toContain("ADR-0065");
       } finally {
         if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
         else process.env.AI_FACTORY_SANDBOX = saved;
