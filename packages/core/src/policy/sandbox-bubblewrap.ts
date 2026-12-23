@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { scrubList } from "../runtime/credentials.ts";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
 import { resolveMountOverrides } from "./sandbox-mounts.ts";
@@ -28,47 +29,8 @@ const TOOLCHAIN_RO_SUBPATHS = [
   "go/pkg/mod",
 ] as const;
 
-/** Mirrors `scrubList()` in `runtime/credentials.ts`: no agent program may see these. */
-const SCRUB_ENV = [
-  "OPENCODE_PASSWORD",
-  "OPENCODE_SERVER_PASSWORD",
-  "OPENCODE_DB",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_BASE_URL",
-  "OPENAI_API_KEY",
-  "OPENAI_BASE_URL",
-  "OPENAI_ORG_ID",
-  "GOOGLE_GENERATIVE_AI_API_KEY",
-  "GEMINI_API_KEY",
-  "GOOGLE_APPLICATION_CREDENTIALS",
-  "GOOGLE_CLOUD_PROJECT",
-  "GOOGLE_CLOUD_LOCATION",
-  "VERTEX_LOCATION",
-  "AWS_ACCESS_KEY_ID",
-  "AWS_SECRET_ACCESS_KEY",
-  "AWS_SESSION_TOKEN",
-  "AWS_REGION",
-  "AWS_PROFILE",
-  "AWS_BEARER_TOKEN_BEDROCK",
-  "AZURE_API_KEY",
-  "AZURE_RESOURCE_NAME",
-  "AZURE_OPENAI_API_KEY",
-  "AZURE_OPENAI_ENDPOINT",
-  "OPENROUTER_API_KEY",
-  "MISTRAL_API_KEY",
-  "GROQ_API_KEY",
-  "XAI_API_KEY",
-  "DEEPSEEK_API_KEY",
-  "GITLAB_TOKEN",
-  "GITLAB_INSTANCE_URL",
-  "GH_TOKEN",
-  "GITHUB_TOKEN",
-  "GL_TOKEN",
-  "BITBUCKET_TOKEN",
-  "SSH_AUTH_SOCK",
-] as const;
-
-const UNSET_ENV = [...new Set(SCRUB_ENV)].sort();
+/** `scrubList()` plus the SSH agent socket: no agent program may see these. */
+const UNSET_ENV = [...new Set([...scrubList(), "SSH_AUTH_SOCK"])].sort();
 
 export type BubblewrapDirEntry = MaskDirEntry;
 

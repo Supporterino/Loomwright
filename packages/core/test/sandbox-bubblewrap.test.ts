@@ -25,6 +25,7 @@ import {
   detectBwrap,
   resolveBwrapPath,
 } from "../src/policy/sandbox-bubblewrap.ts";
+import { scrubList } from "../src/runtime/credentials.ts";
 
 const ROOT = "/bwrap-test";
 const HOME = `${ROOT}/home`;
@@ -199,6 +200,18 @@ describe("bubblewrap detection", () => {
 });
 
 describe("bubblewrap argv", () => {
+  test("bubblewrap unsets every scrubList variable and SSH_AUTH_SOCK", () => {
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], snapshotPolicy(), {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      ...snapshotHost(),
+    });
+    const { unset } = envChanges(argv);
+    for (const name of [...scrubList(), "SSH_AUTH_SOCK"]) {
+      expect(unset.has(name)).toBe(true);
+    }
+  });
+
   test("scenario: linux bwrap argv snapshot", () => {
     const command = ["/bin/sh", "-c", "true"];
     const argv = bubblewrapArgv(command, snapshotPolicy(), {
