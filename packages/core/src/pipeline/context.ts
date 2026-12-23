@@ -42,7 +42,12 @@ export interface PipelineDeps {
   /** Asks the user free text; undefined when nobody can answer (no TTY). */
   readonly ask?: Ask;
   /** Tests: the dependency installer; defaults to `installDeps`. */
-  readonly install?: (root: string, dir: string, repo: RepoConfig) => Promise<InstallStep[]>;
+  readonly install?: (
+    root: string,
+    dir: string,
+    repo: RepoConfig,
+    security?: FactoryConfig["security"],
+  ) => Promise<InstallStep[]>;
   /** Whether agent-raised questions may be asked; false records them and continues. */
   readonly clarify?: boolean;
   /** Tests: an extra sink (a `MemorySink`) receives the same events as the terminal. */

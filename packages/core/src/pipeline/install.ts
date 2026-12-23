@@ -22,7 +22,11 @@ export async function installFor(
   if (p.bound) p.events.emit("install.started", { step, repo: repo.name });
   else p.progress.install(step, repo.name, "start");
 
-  const steps = await (p.deps.install ?? installDeps)(p.root, dir, repo);
+  const security = p.config.security;
+  const steps =
+    p.deps.install === undefined
+      ? await installDeps(p.root, dir, repo, undefined, security)
+      : await p.deps.install(p.root, dir, repo, security);
   const failure = steps.find((s) => s.status === "failed");
   const durationMs = p.progress.now() - started;
 

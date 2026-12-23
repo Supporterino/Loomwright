@@ -89,7 +89,7 @@ export async function quickTask(
   const base = (await gitOk(["rev-parse", "HEAD"], { cwd: dir })).trim();
   await gitOk(["switch", "-q", "-c", branch], { cwd: dir });
 
-  const installed = await installDeps(p.root, dir, repo);
+  const installed = await installDeps(p.root, dir, repo, undefined, p.config.security);
   const installFailure = installed.find((s) => s.status === "failed");
   if (installFailure !== undefined) {
     return {

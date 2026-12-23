@@ -1,0 +1,210 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FactoryConfig } from "@loomwright/core/config/schema";
+import { installDeps } from "@loomwright/core/gates/install";
+import { effectiveNetwork } from "@loomwright/core/policy/sandbox";
+
+const M = "anthropic/claude-sonnet-5-5";
+
+const roots: string[] = [];
+const savedPath = process.env.PATH;
+const savedMarker = process.env.AI_FACTORY_SANDBOX;
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  if (savedPath === undefined) delete process.env.PATH;
+  else process.env.PATH = savedPath;
+  if (savedMarker === undefined) delete process.env.AI_FACTORY_SANDBOX;
+  else process.env.AI_FACTORY_SANDBOX = savedMarker;
+});
+
+const repo = {
+  name: "app",
+  path: ".",
+  role: "code" as const,
+  languages: ["typescript" as const],
+};
+
+function securityFor(
+  sandbox: "auto" | "bubblewrap" | "docker" | "podman" | "macos" | "off",
+  network: "allow" | "install-only" | "deny",
+): FactoryConfig["security"] {
+  return FactoryConfig.parse({
+    schemaVersion: 4,
+    layout: "single",
+    repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+    models: {
+      orchestrator: M,
+      architect: M,
+      reviewer: M,
+      implementer: M,
+      tester: M,
+      explorer: M,
+    },
+    security: { sandbox, network },
+  }).security;
+}
+
+const shQuote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
+
+/** A fake tool on PATH that records its env marker, cache env and argv to `recordPath`. */
+function fakeExecutable(dir: string, name: string, recordPath: string): void {
+  const path = join(dir, name);
+  writeFileSync(
+    path,
+    [
+      "#!/bin/sh",
+      "{",
+      '  echo "sandbox=$AI_FACTORY_SANDBOX"',
+      '  echo "cache=$BUN_INSTALL_CACHE_DIR"',
+      '  for arg in "$@"; do echo "arg=$arg"; done',
+      `} > ${shQuote(recordPath)}`,
+      "",
+    ].join("\n"),
+  );
+  chmodSync(path, 0o755);
+}
+
+interface Recorded {
+  readonly sandbox: string;
+  readonly cache: string;
+  readonly args: readonly string[];
+}
+
+function recorded(path: string): Recorded {
+  const entries = readFileSync(path, "utf8")
+    .split("\n")
+    .filter((line) => line.length > 0);
+  const first = (prefix: string): string =>
+    entries.find((line) => line.startsWith(prefix))?.slice(prefix.length) ?? "";
+  return {
+    sandbox: first("sandbox="),
+    cache: first("cache="),
+    args: entries.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4)),
+  };
+}
+
+interface InstallFixture {
+  readonly root: string;
+  readonly worktree: string;
+  readonly bunRecord: string;
+  readonly dockerRecord: string;
+}
+
+function fixture(): InstallFixture {
+  const base = mkdtempSync(join(tmpdir(), "loomwright-install-sandbox-"));
+  roots.push(base);
+  const root = join(base, "ws");
+  const worktree = join(root, "checkout");
+  const bin = join(base, "bin");
+  mkdirSync(worktree, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(worktree, "package.json"), JSON.stringify({ name: "app", private: true }));
+  writeFileSync(join(worktree, "bun.lock"), "");
+  const bunRecord = join(base, "bun.txt");
+  const dockerRecord = join(base, "docker.txt");
+  fakeExecutable(bin, "bun", bunRecord);
+  fakeExecutable(bin, "docker", dockerRecord);
+  process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
+  return { root, worktree, bunRecord, dockerRecord };
+}
+
+describe("installDeps network policy", () => {
+  test("scenario: allow and install-only leave installs as today", async () => {
+    const fx = fixture();
+    for (const network of ["allow", "install-only"] as const) {
+      rmSync(fx.bunRecord, { force: true });
+      rmSync(fx.dockerRecord, { force: true });
+      const steps = await installDeps(
+        fx.root,
+        fx.worktree,
+        repo,
+        undefined,
+        securityFor("docker", network),
+      );
+
+      expect(steps).toHaveLength(1);
+      expect(steps[0]).toMatchObject({
+        dir: ".",
+        command: "bun install --frozen-lockfile",
+        status: "ok",
+      });
+      expect(existsSync(fx.dockerRecord)).toBe(false);
+      const rec = recorded(fx.bunRecord);
+      expect(rec.sandbox).toBe("off");
+      expect(rec.cache).toBe(join(fx.root, ".factory", "cache", "bun"));
+      expect(rec.args).toEqual(["install", "--frozen-lockfile"]);
+    }
+    expect(effectiveNetwork("install-only", "gate")).toBe("deny");
+    expect(effectiveNetwork("install-only", "shell")).toBe("deny");
+  });
+
+  test("scenario: deny wraps installs without network", async () => {
+    const fx = fixture();
+    // The test preload defaults the marker to "off"; a real CLI process has no marker.
+    delete process.env.AI_FACTORY_SANDBOX;
+    const security = securityFor("docker", "deny");
+    const steps = await installDeps(fx.root, fx.worktree, repo, undefined, security);
+
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({
+      dir: ".",
+      command: "bun install --frozen-lockfile",
+      status: "ok",
+    });
+    expect(existsSync(fx.bunRecord)).toBe(false);
+    const rec = recorded(fx.dockerRecord);
+    expect(rec.sandbox).toBe("wrapped");
+    expect(rec.args.slice(0, 2)).toEqual(["run", "--rm"]);
+    const networkIndex = rec.args.indexOf("--network");
+    expect(networkIndex).toBeGreaterThanOrEqual(0);
+    expect(rec.args[networkIndex + 1]).toBe("none");
+    expect(rec.args).toContain(security.container.image);
+    expect(rec.args).toContain(`${fx.worktree}:${fx.worktree}:rw`);
+    const cache = join(fx.root, ".factory", "cache");
+    expect(rec.args).toContain(`${cache}:${cache}:rw`);
+    expect(rec.args.slice(-3)).toEqual(["sh", "-c", "bun install --frozen-lockfile"]);
+  });
+
+  test("deny with no active backend falls back to an unsandboxed install", async () => {
+    const fx = fixture();
+    delete process.env.AI_FACTORY_SANDBOX;
+    const steps = await installDeps(
+      fx.root,
+      fx.worktree,
+      repo,
+      undefined,
+      securityFor("off", "deny"),
+    );
+
+    expect(steps[0]?.status).toBe("ok");
+    expect(existsSync(fx.dockerRecord)).toBe(false);
+    expect(recorded(fx.bunRecord).sandbox).toBe("off");
+  });
+
+  test("a wrapped process does not wrap installs again", async () => {
+    const fx = fixture();
+    process.env.AI_FACTORY_SANDBOX = "wrapped";
+    const steps = await installDeps(
+      fx.root,
+      fx.worktree,
+      repo,
+      undefined,
+      securityFor("docker", "deny"),
+    );
+
+    expect(steps[0]?.status).toBe("ok");
+    expect(existsSync(fx.dockerRecord)).toBe(false);
+    expect(recorded(fx.bunRecord).sandbox).toBe("off");
+  });
+});

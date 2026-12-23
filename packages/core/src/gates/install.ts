@@ -1,7 +1,13 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { type RepoConfig, repoLanguages } from "../config/schema.ts";
+import { type FactoryConfig, type RepoConfig, repoLanguages } from "../config/schema.ts";
 import { exec } from "../exec.ts";
+import {
+  checkoutPolicy,
+  effectiveNetwork,
+  sandboxEnabled,
+  selectSandboxBackend,
+} from "../policy/sandbox.ts";
 import { profilesFor } from "../profiles/index.ts";
 import { agentProcessEnv } from "../runtime/credentials.ts";
 import { installDirs, worktreeFiles } from "./targets.ts";
@@ -50,11 +56,33 @@ export async function installDeps(
   worktree: string,
   repo: RepoConfig,
   timeoutMs = 15 * 60_000,
+  security?: FactoryConfig["security"],
 ): Promise<InstallStep[]> {
   const files = worktreeFiles(worktree);
   // Installs run lockfile scripts: no model keys or forge tokens, pushes blocked. Registry
-  // credentials (~/.npmrc) stay usable, so installs are not sandboxed.
-  const env = { ...agentProcessEnv(), ...cacheEnv(root, repo.name), ...QUIET_ENV };
+  // credentials (~/.npmrc) stay usable, so `allow`/`install-only` installs run unsandboxed;
+  // `deny` wraps them in the active backend with the network off.
+  const backend =
+    security !== undefined &&
+    effectiveNetwork(security.network, "install") === "deny" &&
+    sandboxEnabled(security.sandbox)
+      ? selectSandboxBackend(security.sandbox, process.platform).backend
+      : undefined;
+  const wrap =
+    backend === undefined
+      ? undefined
+      : {
+          backend,
+          policy: checkoutPolicy(root, worktree, [join(root, ".factory", "cache")], undefined, {
+            network: "deny",
+          }),
+        };
+  const env = {
+    ...agentProcessEnv(),
+    ...cacheEnv(root, repo.name),
+    ...QUIET_ENV,
+    AI_FACTORY_SANDBOX: wrap === undefined ? "off" : "wrapped",
+  };
   const steps: InstallStep[] = [];
   const done = new Set<string>();
   for (const profile of profilesFor(repoLanguages(repo))) {
@@ -72,7 +100,8 @@ export async function installDeps(
         });
         continue;
       }
-      const res = await exec(["sh", "-c", step.command], {
+      const argv = ["sh", "-c", step.command];
+      const res = await exec(wrap === undefined ? argv : wrap.backend.wrap(argv, wrap.policy), {
         cwd: join(worktree, dir),
         env,
         replaceEnv: true,
