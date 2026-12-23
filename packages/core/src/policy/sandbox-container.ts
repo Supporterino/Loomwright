@@ -93,7 +93,12 @@ const DENIAL_ENV = [
   "GIT_CONFIG_VALUE_0=",
 ];
 
-const RESERVED_ENV_NAMES = new Set(DENIAL_ENV.map((entry) => entry.slice(0, entry.indexOf("="))));
+/** Marks the process as already wrapped so nested factory commands do not sandbox again. */
+const NESTING_ENV = "AI_FACTORY_SANDBOX=wrapped";
+const RESERVED_ENV_NAMES = new Set([
+  ...DENIAL_ENV.map((entry) => entry.slice(0, entry.indexOf("="))),
+  "AI_FACTORY_SANDBOX",
+]);
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function containsPath(parent: string, child: string): boolean {
@@ -234,6 +239,7 @@ function containerEnv(policy: SandboxPolicy): string[] {
     seen.add(name);
     args.push("-e", name);
   }
+  args.push("-e", NESTING_ENV);
   for (const entry of DENIAL_ENV) args.push("-e", entry);
   return args;
 }
