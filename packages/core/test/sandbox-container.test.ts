@@ -97,11 +97,9 @@ function expectedArgv(kind: "docker" | "podman"): string[] {
     "-v",
     "/ws/.factory/cache:/ws/.factory/cache:rw",
     "-e",
-    "PATH",
-    "-e",
-    "TMPDIR",
-    "-e",
     "GOMODCACHE",
+    "-e",
+    "TMPDIR=/tmp",
     "-e",
     "AI_FACTORY_SANDBOX=wrapped",
     "-e",
@@ -458,10 +456,9 @@ describe("container sandbox backend", () => {
         exists: () => true,
       }).wrap(["/bin/sh", "-c", "env"], policy);
       expect(envArgsOf(argv)).toEqual([
-        "PATH",
-        "TMPDIR",
         "GOMODCACHE",
         "NO_COLOR",
+        "TMPDIR=/tmp",
         "AI_FACTORY_SANDBOX=wrapped",
         "GIT_ASKPASS=/bin/false",
         "SSH_ASKPASS=/bin/false",
@@ -484,13 +481,15 @@ describe("container sandbox backend", () => {
     }
   });
 
-  test("reserved envPassthrough names cannot override denial variables", () => {
+  test("host PATH and TMPDIR never replace image PATH or private /tmp", () => {
     const argv = containerBackend("docker", { uid: 1000, gid: 1000 }).wrap(
       ["/bin/sh", "-c", "true"],
-      taskPolicy({ envPassthrough: ["PATH", "GIT_ASKPASS", "SSH_AUTH_SOCK"] }),
+      taskPolicy({ envPassthrough: ["PATH", "TMPDIR", "GIT_ASKPASS", "SSH_AUTH_SOCK"] }),
     );
     const envArgs = envArgsOf(argv);
-    expect(envArgs).toContain("PATH");
+    expect(envArgs).not.toContain("PATH");
+    expect(envArgs).not.toContain("TMPDIR");
+    expect(envArgs).toContain("TMPDIR=/tmp");
     expect(envArgs).not.toContain("GIT_ASKPASS");
     expect(envArgs).not.toContain("SSH_AUTH_SOCK");
     expect(envArgs).toContain("GIT_ASKPASS=/bin/false");

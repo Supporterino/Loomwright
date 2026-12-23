@@ -784,6 +784,8 @@ var RESERVED_ENV_NAMES = new Set([
   "AI_FACTORY_SANDBOX"
 ]);
 var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var HOST_ENV_SKIP = new Set(["PATH", "TMPDIR"]);
+var CONTAINER_TMPDIR = "TMPDIR=/tmp";
 function containsPath(parent, child) {
   const rel = relative4(resolve5(parent), resolve5(child));
   return rel === "" || !rel.startsWith("..") && !isAbsolute4(rel);
@@ -895,11 +897,13 @@ function containerEnv(policy) {
   const args = [];
   const seen = new Set;
   for (const name of policy.envPassthrough ?? []) {
-    if (!ENV_NAME.test(name) || RESERVED_ENV_NAMES.has(name) || seen.has(name))
+    if (!ENV_NAME.test(name) || RESERVED_ENV_NAMES.has(name) || HOST_ENV_SKIP.has(name) || seen.has(name)) {
       continue;
+    }
     seen.add(name);
     args.push("-e", name);
   }
+  args.push("-e", CONTAINER_TMPDIR);
   args.push("-e", NESTING_ENV);
   for (const entry of DENIAL_ENV)
     args.push("-e", entry);
@@ -963,7 +967,7 @@ function containerBackend(kind, options = {}) {
     describe: (policy) => {
       const validImage = validateContainerImage(image);
       const network = policy.network === "deny" ? "network denied (--network none)" : "default network";
-      return `${kind} container: image ${validImage} must contain the repository toolchains ` + "(build or pull it yourself); this backend does not build images and never pulls them " + "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " + "writable paths, ro mounts for existing protected paths, read-denied paths and workspace " + "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded, " + `git credential helpers and SSH disabled, ${network}`;
+      return `${kind} container: image ${validImage} must contain the repository toolchains ` + "(build or pull it yourself); this backend does not build images and never pulls them " + "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " + "writable paths, ro mounts for existing protected paths, read-denied paths and workspace " + "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded " + "(image PATH and TMPDIR=/tmp kept), git credential helpers and SSH disabled, " + `${network}`;
     }
   };
 }

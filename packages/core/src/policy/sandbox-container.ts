@@ -102,6 +102,13 @@ const RESERVED_ENV_NAMES = new Set([
 ]);
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * Host variables that are never forwarded: the image supplies its own PATH, and TMPDIR points
+ * at the private /tmp tmpfs instead of the host temp directory.
+ */
+const HOST_ENV_SKIP = new Set(["PATH", "TMPDIR"]);
+const CONTAINER_TMPDIR = "TMPDIR=/tmp";
+
 function containsPath(parent: string, child: string): boolean {
   const rel = relative(resolve(parent), resolve(child));
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
@@ -238,10 +245,18 @@ function containerEnv(policy: SandboxPolicy): string[] {
   const args: string[] = [];
   const seen = new Set<string>();
   for (const name of policy.envPassthrough ?? []) {
-    if (!ENV_NAME.test(name) || RESERVED_ENV_NAMES.has(name) || seen.has(name)) continue;
+    if (
+      !ENV_NAME.test(name) ||
+      RESERVED_ENV_NAMES.has(name) ||
+      HOST_ENV_SKIP.has(name) ||
+      seen.has(name)
+    ) {
+      continue;
+    }
     seen.add(name);
     args.push("-e", name);
   }
+  args.push("-e", CONTAINER_TMPDIR);
   args.push("-e", NESTING_ENV);
   for (const entry of DENIAL_ENV) args.push("-e", entry);
   return args;
@@ -324,8 +339,9 @@ export function containerBackend(
         "(build or pull it yourself); this backend does not build images and never pulls them " +
         "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " +
         "writable paths, ro mounts for existing protected paths, read-denied paths and workspace " +
-        "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded, " +
-        `git credential helpers and SSH disabled, ${network}`
+        "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded " +
+        "(image PATH and TMPDIR=/tmp kept), git credential helpers and SSH disabled, " +
+        `${network}`
       );
     },
   };
