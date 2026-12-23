@@ -1,0 +1,59 @@
+# Tasks: add-linux-sandbox-backends
+
+## 1. loomwright
+- [ ] 1.1 Refactor `packages/core/src/policy/sandbox.ts` into `SandboxBackend`/`SandboxPolicy` types with the macOS backend in `sandbox-macos.ts`; keep all existing exports and Seatbelt output unchanged and update sandbox tests for the new type fields
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/policy/sandbox.ts, packages/core/src/policy/sandbox-macos.ts, packages/core/test/sandbox.test.ts
+- [ ] 1.2 Extend the security config schema, canonical render comment and completion for `security.sandbox` values, `security.network` and `security.container.image`; keep schema version 4 with no migration and update config/schema tests
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/config/schema.ts, packages/core/src/config/render.ts, test/config.test.ts, packages/core/test/render.test.ts, packages/core/test/runtime-config.test.ts, packages/core/test/context-v3.test.ts, packages/core/test/config-security.test.ts
+- [ ] 1.3 Implement the bubblewrap backend: argv flags/namespaces, private `/tmp`, read-only system/toolchain binds, writable-only mounts, read-denied masking, helper/SSH env neutralisation and network `--unshare-net`; add argv snapshot and policy unit tests
+  - repo: loomwright
+  - deps: 1.1
+  - touches: packages/core/src/policy/sandbox-bubblewrap.ts, packages/core/test/sandbox-bubblewrap.test.ts
+- [ ] 1.4 Implement the Docker/Podman container backend: argv flags, `--pull=never`, read-only rootfs, minimal rw/ro mounts, env passthrough, default network/`--network none`, image setting validation; add argv snapshot and mount unit tests
+  - repo: loomwright
+  - deps: 1.1
+  - touches: packages/core/src/policy/sandbox-container.ts, packages/core/test/sandbox-container.test.ts
+- [ ] 1.5 Add backend selection (`auto` order and explicit values with no fallback), `effectiveNetwork`, extended marker handling in `sandboxEnabled`, and policy builders carrying `readDenied`, network and `envPassthrough`; add selection and policy tests
+  - repo: loomwright
+  - deps: 1.1, 1.2, 1.3, 1.4
+  - touches: packages/core/src/policy/sandbox.ts, packages/core/src/policy/sandbox-select.ts, packages/core/test/sandbox.test.ts, packages/core/test/sandbox-select.test.ts
+- [ ] 1.6 Wire the selected backend through the gate runner, plugin shell hook, bench runner and opencode server env, pass network/image config env, preserve the `AI_FACTORY_SANDBOX` handshake and rebuild `templates/plugin/factory-plugin.txt`; update their tests
+  - repo: loomwright
+  - deps: 1.5
+  - touches: packages/core/src/gates/run.ts, packages/core/src/plugin/entry.ts, packages/core/src/bench/runner.ts, packages/core/src/runtime/adapters/opencode/env.ts, templates/plugin/factory-plugin.txt, packages/cli/test/gates-run.test.ts, packages/cli/test/bench-runner.test.ts, test/plugin.test.ts, packages/core/test/opencode-env.test.ts
+- [ ] 1.7 Apply `security.network` to dependency installs: leave `allow`/`install-only` unsandboxed and wrap `deny` installs in the active backend without network; pass security config from pipeline/quick installers and add tests
+  - repo: loomwright
+  - deps: 1.5
+  - touches: packages/core/src/gates/install.ts, packages/core/src/pipeline/install.ts, packages/core/src/pipeline/quick.ts, packages/core/src/pipeline/context.ts, packages/core/test/pipeline-install.test.ts, packages/cli/test/install-sandbox.test.ts
+- [ ] 1.8 Update doctor: report the selected backend and enforcement, warn clearly when off/unavailable, and add the `sandbox self-test` write-outside/canary-read/control probe with the nested-marker skip; add doctor tests
+  - repo: loomwright
+  - deps: 1.5
+  - touches: packages/core/src/doctor/doctor.ts, packages/core/src/doctor/sandbox-selftest.ts, packages/cli/test/doctor.test.ts, packages/core/test/doctor-sandbox.test.ts
+- [ ] 1.9 Add `sandboxDenialHint` for Seatbelt and bwrap/container denial signatures and append it to failed sandboxed gate output; add hint and gate-run tests
+  - repo: loomwright
+  - deps: 1.6
+  - touches: packages/core/src/policy/sandbox-hint.ts, packages/core/src/gates/run.ts, packages/core/test/sandbox-hint.test.ts, packages/cli/test/gates-run.test.ts
+- [ ] 1.10 Add escape-attempt tests (outside write, inside control write, canary credential read, git credential helper and ssh) parameterised by backend and skipped with a reason when the backend is unavailable
+  - repo: loomwright
+  - deps: 1.3, 1.4, 1.5
+  - touches: packages/core/test/sandbox-escape.test.ts
+- [ ] 1.11 Add fixture gate tests proving TypeScript, Go, Python and Rust gates run inside the active sandbox using cache env dirs, skipping only when the toolchain or backend is missing
+  - repo: loomwright
+  - deps: 1.6, 1.7
+  - touches: packages/cli/test/gates-sandbox.test.ts
+- [ ] 1.12 Provision bubblewrap on the Ubuntu CI job (install `bubblewrap` and allow unprivileged user namespaces when the runner restricts them) before the test command
+  - repo: loomwright
+  - deps: none
+  - touches: .github/workflows/ci.yml
+- [ ] 1.13 Write ADR-0065, index it, cross-reference ADR-0026, update configuration/troubleshooting/install/architecture docs and README, add the minor changeset, update docs tests and the deprecations handshake note
+  - repo: loomwright
+  - deps: none
+  - touches: docs/decisions/0065-linux-and-container-sandbox-backends.md, docs/decisions/README.md, docs/decisions/0026-hardening-and-sandbox.md, docs/guide/configuration.md, docs/guide/troubleshooting.md, docs/guide/install.md, docs/architecture.md, docs/deprecations.md, README.md, .changeset/add-linux-sandbox-backends.md, test/docs.test.ts
+- [ ] 1.14 Refresh `test/timings.json` for the new and changed test files after all test tasks land
+  - repo: loomwright
+  - deps: 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11
+  - touches: test/timings.json
