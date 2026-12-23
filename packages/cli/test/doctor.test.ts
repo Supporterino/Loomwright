@@ -5,6 +5,7 @@ import type { DoctorReport } from "@loomwright/core/doctor/doctor";
 import { gateExecutables } from "@loomwright/core/doctor/doctor";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { readLock } from "@loomwright/core/lock/lock";
+import { detectSandboxAvailability, selectSandboxBackend } from "@loomwright/core/policy/sandbox";
 import { claimActive } from "@loomwright/core/state/active";
 import {
   createInitialisedSingleRepoFixture,
@@ -16,6 +17,12 @@ import {
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, gitOut } from "../../../test/helpers.ts";
 import { runCli } from "../src/main.ts";
+
+const AUTO_SANDBOX = selectSandboxBackend(
+  "auto",
+  process.platform,
+  detectSandboxAvailability(process.platform, process.env, existsSync),
+).backend;
 
 describe("gateExecutables", () => {
   test("finds the programs a gate command runs, not builtins, keywords or variables", () => {
@@ -93,6 +100,18 @@ describe("doctor", () => {
       ),
     );
     await fixtureGit(root, "commit", "-q", "-am", "chore: mcp roles");
+  }
+
+  async function setSandbox(root: string, setting: string): Promise<void> {
+    const file = join(root, "factory.config.jsonc");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace(
+        /"sandbox": "[^"]*"/,
+        `"sandbox": ${JSON.stringify(setting)}`,
+      ),
+    );
+    await fixtureGit(root, "commit", "-q", "-am", `chore: sandbox ${setting}`);
   }
 
   /** Point the opencode tool at a stub for `version`, answering `--version` and `models`. */
@@ -274,6 +293,57 @@ esac
       }
     },
   );
+
+  test.skipIf(AUTO_SANDBOX === undefined)(
+    "scenario: doctor names the active backend and enforcement",
+    async () => {
+      const root = await installed(createSingleRepoFixture, { app: passAll });
+      const json = await report(root);
+      const sandbox = find(json, "sandbox");
+      expect(sandbox).toMatchObject({ status: "ok", section: "security" });
+      const expected = process.platform === "darwin" ? "macOS sandbox-exec" : "bubblewrap";
+      expect(sandbox?.detail).toContain(expected);
+      expect(sandbox?.detail).toContain("writes");
+      expect(sandbox?.detail).toContain("credential");
+      expect(sandbox?.detail).toMatch(/network/i);
+    },
+  );
+
+  test("scenario: doctor warns without a backend", async () => {
+    const root = await installed(createSingleRepoFixture, { app: passAll });
+    await setSandbox(root, "off");
+    const off = find(await report(root), "sandbox");
+    expect(off).toMatchObject({ status: "warn", section: "security" });
+    expect(off?.detail).toContain("off");
+    expect(off?.detail).toContain("unsandboxed");
+    expect(off?.fix).toContain("security.sandbox");
+    expect(find(await report(root), "sandbox self-test")).toBeUndefined();
+
+    const missing = process.platform === "darwin" ? "bubblewrap" : "macos";
+    await setSandbox(root, missing);
+    const warn = find(await report(root), "sandbox");
+    expect(warn).toMatchObject({ status: "warn", section: "security" });
+    expect(warn?.detail).toContain(missing);
+    expect(warn?.fix).toBeDefined();
+    expect(warn?.fix).not.toBe("");
+    expect(find(await report(root), "sandbox self-test")).toBeUndefined();
+  });
+
+  test.skipIf(AUTO_SANDBOX === undefined)("scenario: nested self-test is skipped", async () => {
+    const root = await installed(createSingleRepoFixture, { app: passAll });
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    process.env.AI_FACTORY_SANDBOX = "wrapped";
+    try {
+      const json = await report(root);
+      expect(find(json, "sandbox")).toMatchObject({ status: "ok" });
+      const selfTest = find(json, "sandbox self-test");
+      expect(selfTest).toMatchObject({ status: "warn", section: "security" });
+      expect(selfTest?.detail).toContain("nesting prevents");
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
 
   test("warns about proxy variables and checks the graphify env (audit C)", async () => {
     const root = await installed(createSingleRepoFixture, { app: passAll });
