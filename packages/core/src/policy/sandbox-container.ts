@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
+import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
 
 /**
  * Docker/Podman sandbox backend. The container runs with a read-only root filesystem, only
@@ -46,6 +47,9 @@ export interface ContainerBackendOptions {
   readonly gid?: number;
   /** Existence check for mount sources; defaults to `existsSync`. */
   readonly exists?: (path: string) => boolean;
+  /** Injectable host filesystem for masking read-denied paths in tests. */
+  readonly isDirectory?: (path: string) => boolean;
+  readonly readdir?: (path: string) => readonly MaskDirEntry[];
   /** Binary lookup for `detect`; defaults to searching `PATH`. */
   readonly which?: (binary: ContainerKind) => string | undefined;
   /** Platform used for the `PATH` lookup; defaults to `process.platform`. */
@@ -123,13 +127,44 @@ function forbiddenMount(path: string, policy: SandboxPolicy): string | undefined
   return undefined;
 }
 
+function hostOf(options: ContainerBackendOptions): MaskHost {
+  const exists = options.exists ?? existsSync;
+  return {
+    exists,
+    isDirectory:
+      options.isDirectory ??
+      ((path) => {
+        try {
+          return statSync(path).isDirectory();
+        } catch {
+          // A missing or unreadable path is not a directory.
+          return false;
+        }
+      }),
+    readdir:
+      options.readdir ??
+      ((path) => {
+        try {
+          return readdirSync(path, { withFileTypes: true }).map((entry) => ({
+            name: entry.name,
+            directory: entry.isDirectory(),
+            symlink: entry.isSymbolicLink(),
+          }));
+        } catch {
+          // An unreadable directory exposes nothing.
+          return [];
+        }
+      }),
+  };
+}
+
 /**
  * Minimal mounts: writable paths and writable-inside paths rw, existing read-only paths ro.
  * Ordered by policy phase (writable, read-only, writable-inside) so nested read-only protects a
  * worktree and writable-inside re-opens only git/cache children; later phases override earlier
  * ones for the same path.
  */
-function containerMounts(policy: SandboxPolicy, exists: (path: string) => boolean): string[] {
+function containerMounts(policy: SandboxPolicy, host: MaskHost): string[] {
   const mounts = new Map<string, { path: string; mode: "rw" | "ro" }>();
   const add = (path: string, mode: "rw" | "ro"): void => {
     const key = resolve(path);
@@ -144,7 +179,7 @@ function containerMounts(policy: SandboxPolicy, exists: (path: string) => boolea
         throw new ContainerPolicyError(`refusing to mount ${denied} writable (${path})`);
       }
       // Nonexistent sources are skipped: Docker/Podman would create them as host directories.
-      if (!exists(path)) continue;
+      if (!host.exists(path)) continue;
       add(path, "rw");
       writable.push(path);
     }
@@ -152,7 +187,7 @@ function containerMounts(policy: SandboxPolicy, exists: (path: string) => boolea
 
   addWritable(policy.writable);
   for (const path of policy.readOnly ?? []) {
-    if (!exists(path)) continue;
+    if (!host.exists(path)) continue;
     const denied = forbiddenMount(path, policy);
     if (denied !== undefined) {
       // Skipping a protected path inside a writable mount would silently make it writable.
@@ -168,9 +203,14 @@ function containerMounts(policy: SandboxPolicy, exists: (path: string) => boolea
   }
   addWritable(policy.writableInside ?? []);
 
+  const mountList = [...mounts.values()];
   // shortcut: nested ro binds inside a rw worktree rely on the runtime applying mounts in
   // argv order; upgrade to explicit per-path mount plans if a runtime ignores nested binds.
-  return [...mounts.values()].flatMap(({ path, mode }) => ["-v", `${path}:${path}:${mode}`]);
+  const mountArgs = mountList.flatMap(({ path, mode }) => ["-v", `${path}:${path}:${mode}`]);
+  const maskArgs = collectMaskPaths(policy, mountList, host).flatMap((path) =>
+    host.isDirectory(path) ? ["--tmpfs", path] : ["-v", `/dev/null:${path}:ro`],
+  );
+  return [...mountArgs, ...maskArgs];
 }
 
 function containerEnv(policy: SandboxPolicy): string[] {
@@ -222,7 +262,7 @@ export function containerBackend(
   options: ContainerBackendOptions = {},
 ): SandboxBackend {
   const image = options.image ?? DEFAULT_CONTAINER_IMAGE;
-  const exists = options.exists ?? existsSync;
+  const host = hostOf(options);
   const platform = options.platform ?? process.platform;
   const lookup =
     options.which ??
@@ -246,7 +286,7 @@ export function containerBackend(
         containerWorkdir(policy),
         "--tmpfs",
         "/tmp",
-        ...containerMounts(policy, exists),
+        ...containerMounts(policy, host),
         ...containerEnv(policy),
         ...containerNetwork(policy),
         validImage,
@@ -261,8 +301,9 @@ export function containerBackend(
         `${kind} container: image ${validImage} must contain the repository toolchains ` +
         "(build or pull it yourself); this backend does not build images and never pulls them " +
         "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " +
-        "writable paths, ro mounts for existing protected paths, no HOME/credential/socket " +
-        `mounts, only envPassthrough names forwarded, git credential helpers and SSH disabled, ${network}`
+        "writable paths, ro mounts for existing protected paths, read-denied paths and workspace " +
+        "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded, " +
+        `git credential helpers and SSH disabled, ${network}`
       );
     },
   };

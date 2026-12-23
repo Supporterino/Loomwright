@@ -10,6 +10,7 @@ import {
   DEFAULT_CONTAINER_IMAGE,
   validateContainerImage,
 } from "../src/policy/sandbox-container.ts";
+import type { MaskDirEntry } from "../src/policy/sandbox-mask.ts";
 
 const WT = "/ws/.factory/worktrees/change/app/1.1";
 
@@ -39,6 +40,30 @@ function envArgsOf(argv: readonly string[]): string[] {
     const value = argv[index + 1];
     return arg === "-e" && value !== undefined ? [value] : [];
   });
+}
+
+function fakeHost(
+  present: readonly string[],
+  directories: readonly string[],
+  entries: Readonly<Record<string, readonly MaskDirEntry[]>> = {},
+): {
+  readonly exists: (path: string) => boolean;
+  readonly isDirectory: (path: string) => boolean;
+  readonly readdir: (path: string) => readonly MaskDirEntry[];
+} {
+  const presentPaths = new Set(present);
+  const directoryPaths = new Set(directories);
+  return {
+    exists: (path) => presentPaths.has(path),
+    isDirectory: (path) => directoryPaths.has(path),
+    readdir: (path) => entries[path] ?? [],
+  };
+}
+
+function hasSequence(argv: readonly string[], sequence: readonly string[]): boolean {
+  return argv.some((_, start) =>
+    sequence.every((expected, offset) => argv[start + offset] === expected),
+  );
 }
 
 function expectedArgv(kind: "docker" | "podman"): string[] {
@@ -241,6 +266,80 @@ describe("container sandbox backend", () => {
         taskPolicy({ readOnly: [`${WT}/.factory/opencode`] }),
       ),
     ).toThrow(ContainerPolicyError);
+  });
+
+  test("scenario: credentials and secrets are not mounted", () => {
+    const secretDir = `${WT}/.secret-dir`;
+    const credentialFile = `${WT}/.git-credentials`;
+    const envFile = `${WT}/.env`;
+    const exampleFile = `${WT}/.env.example`;
+    const opencodeDir = `${WT}/.factory/opencode`;
+    const host = fakeHost(
+      [WT, secretDir, credentialFile, envFile, exampleFile, opencodeDir],
+      [WT, secretDir, opencodeDir],
+      {
+        [WT]: [
+          { name: ".env", directory: false },
+          { name: ".env.example", directory: false },
+          { name: ".secret-dir", directory: true },
+          { name: ".git-credentials", directory: false },
+          { name: ".factory", directory: true },
+        ],
+        [`${WT}/.factory`]: [{ name: "opencode", directory: true }],
+      },
+    );
+    const policy = taskPolicy({
+      writable: [WT],
+      readOnly: [],
+      writableInside: [],
+      readDenied: [secretDir, credentialFile],
+      denySecretReads: true,
+    });
+    const backend = containerBackend("docker", {
+      uid: 1000,
+      gid: 1000,
+      ...host,
+    });
+    const argv = backend.wrap(["/bin/sh", "-c", "true"], policy);
+    expect(hasSequence(argv, ["-v", `${WT}:${WT}:rw`])).toBe(true);
+    expect(hasSequence(argv, ["--tmpfs", secretDir])).toBe(true);
+    expect(hasSequence(argv, ["-v", `/dev/null:${credentialFile}:ro`])).toBe(true);
+    expect(hasSequence(argv, ["-v", `/dev/null:${envFile}:ro`])).toBe(true);
+    expect(hasSequence(argv, ["--tmpfs", opencodeDir])).toBe(true);
+    expect(argv).not.toContain(exampleFile);
+
+    const gateArgv = backend.wrap(["/bin/sh", "-c", "true"], {
+      ...policy,
+      denySecretReads: false,
+    });
+    expect(gateArgv).not.toContain(envFile);
+    expect(gateArgv).not.toContain(opencodeDir);
+    expect(hasSequence(gateArgv, ["--tmpfs", secretDir])).toBe(true);
+    expect(hasSequence(gateArgv, ["-v", `/dev/null:${credentialFile}:ro`])).toBe(true);
+  });
+
+  test("masks read-denied workspace state under a writable workspace root", () => {
+    const opencodeDir = "/ws/.factory/opencode";
+    const host = fakeHost(["/ws", opencodeDir], ["/ws", opencodeDir], {
+      "/ws": [{ name: ".factory", directory: true }],
+      "/ws/.factory": [{ name: "opencode", directory: true }],
+    });
+    const policy = taskPolicy({
+      writable: ["/ws"],
+      readOnly: [],
+      writableInside: [],
+      readDenied: [opencodeDir],
+      denySecretReads: true,
+    });
+    const argv = containerBackend("docker", { uid: 1000, gid: 1000, ...host }).wrap(
+      ["/bin/sh", "-c", "true"],
+      policy,
+    );
+    expect(hasSequence(argv, ["-v", "/ws:/ws:rw"])).toBe(true);
+    expect(hasSequence(argv, ["--tmpfs", opencodeDir])).toBe(true);
+    const mountAt = argv.indexOf("-v");
+    const maskAt = argv.indexOf("--tmpfs", mountAt);
+    expect(maskAt).toBeGreaterThan(mountAt);
   });
 
   test("scenario: only passthrough env is forwarded", () => {

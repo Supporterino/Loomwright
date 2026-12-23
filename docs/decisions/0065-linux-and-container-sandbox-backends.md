@@ -43,8 +43,9 @@ configurable container image are also needed without changing the default behavi
   and the effective network. `security.container.image` defaults to
   `loomwright/toolchains:latest`. The image must contain the repository toolchains; the
   backend never builds or pulls images. The placeholder tag is not published, so the operator
-  builds or pulls an image and sets the key. The backend never mounts `$HOME`, credential
-  paths, read-denied paths or the Docker/Podman socket.
+  builds or pulls an image and sets the key. It masks read-denied paths and workspace secrets
+  that fall inside writable mounts (`--tmpfs` for directories, a `/dev/null` bind for files),
+  and never mounts `$HOME`, credential paths outside those mounts or the Docker/Podman socket.
 - **Network policy.** `security.network` accepts `"allow"` (default), `"install-only"` and
   `"deny"`. `"allow"` allows network for shells, gates and installs. `"install-only"` allows
   network only for dependency installs and denies it for shells and gates. `"deny"` denies

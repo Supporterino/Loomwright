@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
+import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
 
 /**
  * Bubblewrap (`bwrap`) backend for Linux agent shells and gates (ADR-0065). It builds a new
@@ -68,14 +69,7 @@ const SCRUB_ENV = [
 
 const UNSET_ENV = [...new Set(SCRUB_ENV)].sort();
 
-const ENV_EXAMPLES = new Set(["example", "sample", "template", "dist", "defaults"]);
-const SECRET_DIR = /(^|\/)\.factory\/opencode$/i;
-
-export interface BubblewrapDirEntry {
-  readonly name: string;
-  readonly directory: boolean;
-  readonly symlink?: boolean;
-}
+export type BubblewrapDirEntry = MaskDirEntry;
 
 export interface BubblewrapArgvOptions {
   /** The `bwrap` executable; defaults to PATH lookup, then `/usr/bin/bwrap`. */
@@ -88,11 +82,7 @@ export interface BubblewrapArgvOptions {
   readonly readdir?: (path: string) => readonly BubblewrapDirEntry[];
 }
 
-interface Host {
-  exists(path: string): boolean;
-  isDirectory(path: string): boolean;
-  readdir(path: string): readonly BubblewrapDirEntry[];
-}
+type Host = MaskHost;
 
 interface Mount {
   readonly mode: "ro" | "rw";
@@ -161,54 +151,6 @@ function gitConfigCount(env: NodeJS.ProcessEnv): number {
   return Number.isSafeInteger(count) ? count : 0;
 }
 
-function isSecretBasename(name: string): boolean {
-  const lower = name.toLowerCase();
-  if (lower === ".env") return true;
-  if (lower.startsWith(".env.")) return !ENV_EXAMPLES.has(lower.slice(5));
-  if (lower === ".netrc" || lower === ".git-credentials" || lower === ".pypirc") return true;
-  if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(lower)) return true;
-  if (lower.includes("kubeconfig")) return true;
-  return lower.endsWith(".tfstate") || lower.endsWith(".tfstate.backup");
-}
-
-function collectSecretPaths(
-  host: Host,
-  root: string,
-  rel: string,
-  add: (path: string) => void,
-): void {
-  const dir = rel === "" ? root : join(root, rel);
-  const entries = [...host.readdir(dir)].sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-  );
-  for (const entry of entries) {
-    const relPath = rel === "" ? entry.name : `${rel}/${entry.name}`;
-    const path = join(root, relPath);
-    if (SECRET_DIR.test(relPath)) {
-      add(path);
-      continue;
-    }
-    if (isSecretBasename(entry.name)) {
-      add(path);
-      continue;
-    }
-    if (!entry.directory || entry.symlink === true) continue;
-    if (entry.name === "node_modules" || entry.name === ".git") continue;
-    collectSecretPaths(host, root, relPath, add);
-  }
-}
-
-/** Whether `path` is `parent` or below it; used to mask anything visible through a mount. */
-function isUnder(path: string, parent: string): boolean {
-  if (path === parent) return true;
-  const prefix = parent.endsWith("/") ? parent : `${parent}/`;
-  return path.startsWith(prefix);
-}
-
-function isVisible(path: string, mounts: readonly Mount[]): boolean {
-  return mounts.some((mount) => isUnder(path, mount.path) || isUnder(mount.path, path));
-}
-
 /** Build the `bwrap` argv for `command` under `policy`; pure, never spawns anything. */
 export function bubblewrapArgv(
   command: readonly string[],
@@ -238,24 +180,7 @@ export function bubblewrapArgv(
   for (const path of policy.readOnly ?? []) addMount("ro", path);
   for (const path of policy.writableInside ?? []) addMount("rw", path);
 
-  const masked: string[] = [];
-  const maskedSet = new Set<string>();
-  const addMask = (raw: string): void => {
-    const path = normPath(raw);
-    if (maskedSet.has(path) || !host.exists(path)) return;
-    maskedSet.add(path);
-    masked.push(path);
-  };
-  for (const raw of policy.readDenied ?? []) {
-    const path = normPath(raw);
-    if (isVisible(path, mounts)) addMask(path);
-  }
-  if (policy.denySecretReads === true) {
-    for (const raw of policy.writable) {
-      const root = normPath(raw);
-      if (host.exists(root)) collectSecretPaths(host, root, "", addMask);
-    }
-  }
+  const masked = collectMaskPaths(policy, mounts, host);
 
   const argv: string[] = [
     bwrapPath,
