@@ -3399,6 +3399,8 @@ function guard(workspace, event) {
         throw new Refused(`the search covers secret file \`${secret}\`; search specific directories instead`);
       return { ctx };
     }
+    case "execute":
+      return { ctx };
     default:
       return { ctx };
   }

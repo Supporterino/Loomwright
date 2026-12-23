@@ -837,6 +837,13 @@
       "default": {},
       "type": "object",
       "properties": {
+        "kind": {
+          "default": "opencode",
+          "type": "string",
+          "enum": [
+            "opencode"
+          ]
+        },
         "turnTimeoutMinutes": {
           "default": 60,
           "type": "integer",
@@ -1007,6 +1014,17 @@
             "auto",
             "off"
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "codeMode": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "additionalProperties": false
