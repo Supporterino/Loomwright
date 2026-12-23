@@ -160,9 +160,9 @@ function hostOf(options: ContainerBackendOptions): MaskHost {
 
 /**
  * Minimal mounts: writable paths and writable-inside paths rw, existing read-only paths ro.
- * Ordered by policy phase (writable, read-only, writable-inside) so nested read-only protects a
- * worktree and writable-inside re-opens only git/cache children; later phases override earlier
- * ones for the same path.
+ * Read-only ancestors of writable paths mount first so writable children win; remaining
+ * read-only paths follow writable (nested read-only protects a worktree) and writable-inside
+ * re-opens only git/cache children. Later phases override earlier ones for the same path.
  */
 function containerMounts(policy: SandboxPolicy, host: MaskHost): string[] {
   const mounts = new Map<string, { path: string; mode: "rw" | "ro" }>();
@@ -184,23 +184,36 @@ function containerMounts(policy: SandboxPolicy, host: MaskHost): string[] {
       writable.push(path);
     }
   };
-
-  addWritable(policy.writable);
-  for (const path of policy.readOnly ?? []) {
-    if (!host.exists(path)) continue;
-    const denied = forbiddenMount(path, policy);
-    if (denied !== undefined) {
-      // Skipping a protected path inside a writable mount would silently make it writable.
-      const parent = writable.find((candidate) => containsPath(candidate, path));
-      if (parent !== undefined) {
-        throw new ContainerPolicyError(
-          `refusing to omit read-only mount for ${path} (${denied}) inside ${parent}`,
-        );
+  const addReadOnly = (paths: readonly string[]): void => {
+    for (const path of paths) {
+      if (!host.exists(path)) continue;
+      const denied = forbiddenMount(path, policy);
+      if (denied !== undefined) {
+        // Skipping a protected path inside a writable mount would silently make it writable.
+        const parent = writable.find((candidate) => containsPath(candidate, path));
+        if (parent !== undefined) {
+          throw new ContainerPolicyError(
+            `refusing to omit read-only mount for ${path} (${denied}) inside ${parent}`,
+          );
+        }
+        continue;
       }
-      continue;
+      add(path, "ro");
     }
-    add(path, "ro");
-  }
+  };
+
+  const readOnly = policy.readOnly ?? [];
+  const writableResolved = policy.writable.map((path) => resolve(path));
+  const parentReadOnly = readOnly.filter((path) => {
+    const target = resolve(path);
+    return writableResolved.some(
+      (writablePath) => target !== writablePath && containsPath(target, writablePath),
+    );
+  });
+  const otherReadOnly = readOnly.filter((path) => !parentReadOnly.includes(path));
+  addReadOnly(parentReadOnly);
+  addWritable(policy.writable);
+  addReadOnly(otherReadOnly);
   addWritable(policy.writableInside ?? []);
 
   const mountList = [...mounts.values()];

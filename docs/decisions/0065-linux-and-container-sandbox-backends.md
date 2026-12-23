@@ -33,9 +33,11 @@ configurable container image are also needed without changing the default behavi
 - **Bubblewrap confinement.** `bwrap` runs with `--die-with-parent`, PID, IPC and UTS
   namespaces, a private `/tmp`, read-only system and host toolchain binds, and read-write
   binds only for the policy's writable paths. It re-applies protected read-only paths and
-  writable paths inside the workspace (git admin and object dirs, `.factory/cache`). It never
-  exposes read-denied paths, host `/tmp` or workspace paths outside `writable`. It disables
-  git credential helpers and SSH with environment settings and clears `SSH_AUTH_SOCK`. It adds
+  writable paths inside the workspace (git admin and object dirs, `.factory/cache`). A
+  read-only workspace parent listed in `readOnly` (for read-only roles and the architect) is
+  bound before writable children so those children win. It never exposes read-denied paths,
+  host `/tmp` or writable workspace paths outside `writable`. It disables git credential
+  helpers and SSH with environment settings and clears `SSH_AUTH_SOCK`. It adds
   `--unshare-net` only when the effective network is denied.
 - **Container confinement.** `docker` and `podman` run
   `<cli> run --rm --init --pull=never --read-only` with the configured image, the workdir,
@@ -70,7 +72,9 @@ configurable container image are also needed without changing the default behavi
   outside its session, read credential files or run git and SSH helpers. It does not defend
   the host, the kernel or a user account that can already run arbitrary code.
 - **Protected behaviour.**
-  - Writes outside the session's directories fail.
+  - Writes outside the session's directories fail. Read-only roles and the architect can read
+    the workspace read-only in Linux and container sandboxes (the architect's two folders stay
+    writable).
   - Factory files and `.git` stay read-only inside the worktree, while git admin and objects
     plus `.factory/cache` stay writable. A linked worktree's common git dir (HEAD, refs,
     config) is mounted read-only so git can resolve refs inside Linux and container sandboxes.

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
 
@@ -91,6 +91,11 @@ interface Mount {
 
 const normPath = (path: string): string => resolve(path);
 
+const isStrictAncestor = (parent: string, child: string): boolean => {
+  const rel = relative(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+};
+
 /** Resolve `bwrap` from PATH, then fall back to `/usr/bin/bwrap`; undefined when absent. */
 export function resolveBwrapPath(
   env: NodeJS.ProcessEnv = process.env,
@@ -176,8 +181,14 @@ export function bubblewrapArgv(
   if (home !== undefined) {
     for (const sub of TOOLCHAIN_RO_SUBPATHS) addMount("ro", join(home, sub));
   }
+  const readOnly = policy.readOnly ?? [];
+  const writablePaths = policy.writable.map(normPath);
+  for (const path of readOnly) {
+    if (writablePaths.some((writable) => isStrictAncestor(normPath(path), writable)))
+      addMount("ro", path);
+  }
   for (const path of policy.writable) addMount("rw", path);
-  for (const path of policy.readOnly ?? []) addMount("ro", path);
+  for (const path of readOnly) addMount("ro", path);
   for (const path of policy.writableInside ?? []) addMount("rw", path);
 
   const masked = collectMaskPaths(policy, mounts, host);

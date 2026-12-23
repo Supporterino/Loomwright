@@ -306,7 +306,10 @@ function sandboxNetworkSetting(): NetworkSetting {
   return value === "allow" || value === "install-only" || value === "deny" ? value : "allow";
 }
 
-/** What a session's programs may write: its worktree, or for the architect its two folders. */
+/**
+ * What a session's programs may write: its worktree, or for the architect its two folders.
+ * Other roles read the workspace read-only, so mount backends bind it as `readOnly`.
+ */
 function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
@@ -322,6 +325,7 @@ function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
   return {
     workspace,
     writable,
+    readOnly: [workspace],
     denySecretReads: true,
     readDenied: sandboxReadDenied(workspace, home, true),
     network,

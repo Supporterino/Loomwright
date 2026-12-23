@@ -531,6 +531,33 @@ describe("bubblewrap argv", () => {
     expect(mountIndex(argv, "--bind", join(common, "objects"))).toBeGreaterThan(commonAt);
   });
 
+  test("scenario: read-only roles read the workspace read-only", () => {
+    const children = [
+      join(WORKSPACE, "openspec", "changes", "c"),
+      join(WORKSPACE, ".factory", "context", "c"),
+    ];
+    const host = fakeHost([WORKSPACE, ...children], [WORKSPACE, ...children]);
+    const readOnlyArgv = bubblewrapArgv(
+      ["/bin/sh", "-c", "true"],
+      snapshotPolicy({ writable: [], readOnly: [WORKSPACE], writableInside: [] }),
+      { bwrapPath: "/usr/bin/bwrap", env: {}, ...host },
+    );
+    expect(mountIndex(readOnlyArgv, "--ro-bind", WORKSPACE)).toBeGreaterThan(-1);
+    expect(mountIndex(readOnlyArgv, "--bind", WORKSPACE)).toBe(-1);
+    for (const child of children) expect(mountIndex(readOnlyArgv, "--bind", child)).toBe(-1);
+
+    const architectArgv = bubblewrapArgv(
+      ["/bin/sh", "-c", "true"],
+      snapshotPolicy({ writable: children, readOnly: [WORKSPACE], writableInside: [] }),
+      { bwrapPath: "/usr/bin/bwrap", env: {}, ...host },
+    );
+    const workspaceAt = mountIndex(architectArgv, "--ro-bind", WORKSPACE);
+    expect(workspaceAt).toBeGreaterThan(-1);
+    for (const child of children) {
+      expect(mountIndex(architectArgv, "--bind", child)).toBeGreaterThan(workspaceAt);
+    }
+  });
+
   test("scenario: credentials and secrets are not mounted", () => {
     const secretDir = join(WORKTREE, ".ssh");
     const secretFile = join(WORKTREE, ".env");

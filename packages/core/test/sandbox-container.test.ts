@@ -273,6 +273,33 @@ describe("container sandbox backend", () => {
     expect(mounts.indexOf(`${common}/objects:${common}/objects:rw`)).toBeGreaterThan(commonAt);
   });
 
+  test("scenario: container read-only roles read the workspace read-only", () => {
+    const children = ["/ws/openspec/changes/c", "/ws/.factory/context/c"];
+    const backend = containerBackend("docker", {
+      uid: 1000,
+      gid: 1000,
+      ...fakeHost(["/ws", ...children], ["/ws", ...children]),
+    });
+    const readOnlyArgv = backend.wrap(
+      ["/bin/sh", "-c", "true"],
+      taskPolicy({ writable: [], readOnly: ["/ws"], writableInside: [] }),
+    );
+    const readOnlyMounts = mountsOf(readOnlyArgv);
+    expect(readOnlyMounts).toContain("/ws:/ws:ro");
+    expect(readOnlyMounts.some((mount) => mount.endsWith(":rw"))).toBe(false);
+
+    const architectArgv = backend.wrap(
+      ["/bin/sh", "-c", "true"],
+      taskPolicy({ writable: children, readOnly: ["/ws"], writableInside: [] }),
+    );
+    const mounts = mountsOf(architectArgv);
+    const workspaceAt = mounts.indexOf("/ws:/ws:ro");
+    expect(workspaceAt).toBeGreaterThan(-1);
+    for (const child of children) {
+      expect(mounts.indexOf(`${child}:${child}:rw`)).toBeGreaterThan(workspaceAt);
+    }
+  });
+
   test("refuses a forbidden read-only path inside a writable mount (scenario: container mounts stay minimal)", () => {
     const present = new Set([WT, `${WT}/.factory/opencode`]);
     const backend = containerBackend("docker", {

@@ -489,6 +489,37 @@ describe("plugin guards", () => {
     }
   });
 
+  // scenario: read-only roles read the workspace read-only
+  test("scenario: read-only roles read the workspace read-only", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    try {
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(await call("rev", "reviewer", "shell", { command: "echo review" })).toBeUndefined();
+      const reviewEvent = { command: "echo review", shell: "/bin/sh", env: { PATH: "/bin" } };
+      create(reviewEvent);
+      expect(reviewEvent.command).toContain(`'--ro-bind' '${ws}' '${ws}'`);
+      expect(reviewEvent.command).not.toContain(`'--bind' '${ws}' '${ws}'`);
+
+      expect(await call("arch", "architect", "shell", { command: "echo arch" })).toBeUndefined();
+      const archEvent = { command: "echo arch", shell: "/bin/sh", env: { PATH: "/bin" } };
+      create(archEvent);
+      const workspaceAt = archEvent.command.indexOf(`'--ro-bind' '${ws}' '${ws}'`);
+      const changesAt = archEvent.command.indexOf(
+        `'--bind' '${join(ws, "openspec", "changes", ID)}'`,
+      );
+      expect(workspaceAt).toBeGreaterThan(-1);
+      expect(changesAt).toBeGreaterThan(workspaceAt);
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
   test("refuses factory agents without a session context", async () => {
     expect(await call("nope", "implementer-app", "shell", { command: "ls" })).toContain(
       "no session context",
