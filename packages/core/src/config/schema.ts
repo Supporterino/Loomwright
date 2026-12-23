@@ -317,15 +317,8 @@ export const DEFAULT_GRAPH_EXCLUDE = [
 ] as const;
 
 const SANDBOX_SETTINGS = ["auto", "bubblewrap", "docker", "podman", "macos", "off"] as const;
-type SandboxSettingValue = (typeof SANDBOX_SETTINGS)[number];
 
-const SandboxSetting = z.enum(SANDBOX_SETTINGS).default("auto");
-
-// shortcut: parsed type stays "auto" | "off" until the sandbox callers accept the new backends;
-// validation and runtime values already cover every backend.
-const SecuritySandbox = SandboxSetting as unknown as z.ZodDefault<
-  z.ZodType<"auto" | "off", SandboxSettingValue>
->;
+const SecuritySandbox = z.enum(SANDBOX_SETTINGS).default("auto");
 
 const ContainerImage = z
   .string()
