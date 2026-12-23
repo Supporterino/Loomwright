@@ -400,7 +400,9 @@ describe("plugin guards", () => {
       const wrappedEnv: Record<string, string | undefined> = { PATH: "/bin" };
       const wrapped = { command: "echo marked", shell: "/bin/sh", env: wrappedEnv };
       create(wrapped);
-      expect(wrapped.command).toContain("sandbox-exec");
+      expect(wrapped.command).toStartWith(
+        "export AI_FACTORY_SANDBOX=wrapped; exec '/usr/bin/sandbox-exec' -p",
+      );
       expect(wrapped.command).toContain("AI_FACTORY_SANDBOX=wrapped");
       expect(wrappedEnv).toEqual({ PATH: "/bin", AI_FACTORY_SANDBOX: "wrapped" });
 
@@ -416,6 +418,74 @@ describe("plugin guards", () => {
     } finally {
       if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
       else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  // scenario: the plugin wraps shells per backend and marks the child
+  test("scenario: the plugin wraps shells per backend and marks the child", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = {
+      sandbox: process.env.AI_FACTORY_SANDBOX,
+      network: process.env.AI_FACTORY_SANDBOX_NETWORK,
+      image: process.env.AI_FACTORY_SANDBOX_IMAGE,
+    };
+    try {
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      delete process.env.AI_FACTORY_SANDBOX_NETWORK;
+      delete process.env.AI_FACTORY_SANDBOX_IMAGE;
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo marked" }),
+      ).toBeUndefined();
+      const bwrapEnv: Record<string, string | undefined> = { PATH: "/bin" };
+      const bwrap = { command: "echo marked", shell: "/bin/sh", env: bwrapEnv };
+      create(bwrap);
+      expect(bwrap.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; exec ");
+      expect(bwrap.command).toContain("bwrap");
+      expect(bwrap.command).toContain("--die-with-parent");
+      expect(bwrap.command).not.toContain("--unshare-net");
+      expect(bwrap.command).toContain("AI_FACTORY_SANDBOX=wrapped");
+      expect(bwrapEnv).toEqual({ PATH: "/bin", AI_FACTORY_SANDBOX: "wrapped" });
+
+      process.env.AI_FACTORY_SANDBOX_NETWORK = "deny";
+      process.env.AI_FACTORY_SANDBOX_IMAGE = "registry.example/tools:1";
+      for (const kind of ["docker", "podman"] as const) {
+        process.env.AI_FACTORY_SANDBOX = kind;
+        const command = `echo container-${kind}`;
+        expect(await call("impl", "implementer-app", "shell", { command })).toBeUndefined();
+        const containerEnv: Record<string, string | undefined> = { PATH: "/bin" };
+        const container = { command, shell: "/bin/sh", env: containerEnv };
+        create(container);
+        expect(container.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; exec ");
+        expect(container.command).toContain(`'${kind}'`);
+        expect(container.command).toContain("'run'");
+        expect(container.command).toContain("'--read-only'");
+        expect(container.command).toContain("'--pull=never'");
+        expect(container.command).toContain("registry.example/tools:1");
+        expect(container.command).toContain("'--network' 'none'");
+        expect(containerEnv).toEqual({ PATH: "/bin", AI_FACTORY_SANDBOX: "wrapped" });
+      }
+
+      for (const marker of ["wrapped", "off"]) {
+        process.env.AI_FACTORY_SANDBOX = marker;
+        const command = `echo ${marker}`;
+        expect(await call("impl", "implementer-app", "shell", { command })).toBeUndefined();
+        const plainEnv: Record<string, string | undefined> = { PATH: "/bin" };
+        const plain = { command, shell: "/bin/sh", env: plainEnv };
+        create(plain);
+        expect(plain.command).toBe(command);
+        expect(plainEnv).toEqual({ PATH: "/bin" });
+      }
+    } finally {
+      if (saved.sandbox === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved.sandbox;
+      if (saved.network === undefined) delete process.env.AI_FACTORY_SANDBOX_NETWORK;
+      else process.env.AI_FACTORY_SANDBOX_NETWORK = saved.network;
+      if (saved.image === undefined) delete process.env.AI_FACTORY_SANDBOX_IMAGE;
+      else process.env.AI_FACTORY_SANDBOX_IMAGE = saved.image;
     }
   });
 

@@ -18,10 +18,19 @@ import { isSecretPath } from "../policy/paths.ts";
 import { realPathOf } from "../policy/realpath.ts";
 import {
   checkoutPolicy,
+  effectiveNetwork,
+  envPassthroughNames,
+  macosBackend,
+  type NetworkSetting,
+  type SandboxBackend,
   type SandboxPolicy,
   sandboxCommand,
+  sandboxReadDenied,
   seatbeltProfile,
+  wrapShell,
 } from "../policy/sandbox.ts";
+import { bubblewrapBackend } from "../policy/sandbox-bubblewrap.ts";
+import { containerBackend } from "../policy/sandbox-container.ts";
 import {
   checkEdit,
   parseSessionContext,
@@ -292,11 +301,17 @@ function approveShell(command: string, ctx: SessionContext): void {
   approvedShells.set(command, [...(approvedShells.get(command) ?? []), ctx]);
 }
 
+function sandboxNetworkSetting(): NetworkSetting {
+  const value = process.env.AI_FACTORY_SANDBOX_NETWORK;
+  return value === "allow" || value === "install-only" || value === "deny" ? value : "allow";
+}
+
 /** What a session's programs may write: its worktree, or for the architect its two folders. */
 function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
-  if (ctx.role === "implementer" || ctx.role === "tester")
-    return { ...checkoutPolicy(workspace, ctx.directory), denySecretReads: true };
   const home = process.env.HOME;
+  const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
+  if (ctx.role === "implementer" || ctx.role === "tester")
+    return checkoutPolicy(workspace, ctx.directory, [], home, { denySecretReads: true, network });
   const writable =
     ctx.role === "architect"
       ? [
@@ -304,7 +319,31 @@ function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
           join(workspace, ".factory", "context", ctx.changeId),
         ]
       : [];
-  return { workspace, writable, denySecretReads: true, ...(home === undefined ? {} : { home }) };
+  return {
+    workspace,
+    writable,
+    denySecretReads: true,
+    readDenied: sandboxReadDenied(workspace, home, true),
+    network,
+    envPassthrough: envPassthroughNames(),
+    ...(home === undefined ? {} : { home }),
+  };
+}
+
+function backendForToken(token: string): SandboxBackend | undefined {
+  switch (token) {
+    case "seatbelt":
+      return macosBackend;
+    case "bubblewrap":
+      return bubblewrapBackend;
+    case "docker":
+    case "podman": {
+      const image = process.env.AI_FACTORY_SANDBOX_IMAGE;
+      return containerBackend(token, image === undefined || image === "" ? {} : { image });
+    }
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -322,15 +361,18 @@ function onShellCreate(workspace: string, event: ShellCreateEvent): void {
     for (const name of ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD", ...scrub])
       delete event.env[name];
   }
-  if (process.env.AI_FACTORY_SANDBOX === "seatbelt") {
+  const marker = process.env.AI_FACTORY_SANDBOX;
+  const backend = marker === undefined ? undefined : backendForToken(marker);
+  if (backend !== undefined) {
     const shell =
       typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
+    const policy = sandboxPolicy(workspace, ctx);
+    const wrapped =
+      backend.id === "macos"
+        ? sandboxCommand(seatbeltProfile(policy), shell, event.command)
+        : wrapShell(backend.wrap([shell, "-c", event.command], policy));
     // Mark the wrapped command in the line itself: opencode may omit the shell event's `env`.
-    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${sandboxCommand(
-      seatbeltProfile(sandboxPolicy(workspace, ctx)),
-      shell,
-      event.command,
-    )}`;
+    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${wrapped}`;
     if (event.env !== undefined) event.env.AI_FACTORY_SANDBOX = "wrapped";
   }
 }

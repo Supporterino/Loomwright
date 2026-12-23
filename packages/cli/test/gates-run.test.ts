@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { FactoryConfig, type FactoryConfigInput } from "@loomwright/core/config/schema";
+import { FactoryConfig } from "@loomwright/core/config/schema";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { cacheEnv, installDeps } from "@loomwright/core/gates/install";
 import { runGates } from "@loomwright/core/gates/run";
+import { selectSandboxBackend } from "@loomwright/core/policy/sandbox";
 import {
   createInitialisedSubmoduleFixture,
   createSingleRepoFixture,
@@ -14,17 +15,23 @@ import {
 import { cli, gitOut } from "../../../test/helpers.ts";
 
 const M = "a/b";
-function singleConfig(overrides: Record<string, string>): FactoryConfig {
-  const input: FactoryConfigInput = {
+function singleConfig(
+  overrides: Record<string, string>,
+  security?: Record<string, unknown>,
+): FactoryConfig {
+  const input = {
     schemaVersion: 2,
     layout: "single",
     repos: [{ name: "app", path: ".", languages: ["typescript"] }],
     models: { orchestrator: M, architect: M, reviewer: M, implementer: M, tester: M, explorer: M },
     gates: { overrides: { app: overrides } },
+    ...(security === undefined ? {} : { security }),
   };
   return FactoryConfig.parse(input);
 }
 
+const hasBwrap =
+  process.platform === "linux" && selectSandboxBackend("bubblewrap").backend !== undefined;
 const hasGo = Bun.which("go") !== null;
 
 describe("runGates (single repo, override commands)", () => {
@@ -41,19 +48,19 @@ describe("runGates (single repo, override commands)", () => {
   });
   afterEach(() => fx.cleanup());
 
-  const run = (overrides: Record<string, string>) =>
-    runGates({
+  const run = (overrides: Record<string, string>, security?: Record<string, unknown>) => {
+    const config = singleConfig(overrides, security);
+    const repo = config.repos[0];
+    if (repo === undefined) throw new Error("no repo");
+    return runGates({
       root: fx.root,
-      config: singleConfig(overrides),
-      repo:
-        singleConfig(overrides).repos[0] ??
-        (() => {
-          throw new Error("no repo");
-        })(),
+      config,
+      repo,
       worktree: fx.root,
       mode: "task",
       base,
     });
+  };
 
   test("passes, fails with compacted output, and skips tests after a failure", async () => {
     const ok = await run({
@@ -251,6 +258,59 @@ describe("runGates (single repo, override commands)", () => {
           });
           expect(wrapped.results.find((r) => r.type === "format")?.status).toBe("pass");
         }
+      } finally {
+        if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+        else process.env.AI_FACTORY_SANDBOX = saved;
+      }
+    },
+  );
+
+  // scenario: a gate that is already inside a profile is not wrapped again
+  test("scenario: a gate that is already inside a profile is not wrapped again under every backend", async () => {
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    try {
+      process.env.AI_FACTORY_SANDBOX = "wrapped";
+      for (const sandbox of ["auto", "macos", "bubblewrap", "docker", "podman"]) {
+        const report = await run(
+          {
+            format:
+              'test "$AI_FACTORY_SANDBOX" = off && test "$AI_FACTORY_SANDBOX_NETWORK" = deny && test "$AI_FACTORY_SANDBOX_IMAGE" = custom/image:1',
+            lint: "skip",
+            types: "skip",
+            test: "skip",
+            testAffected: "skip",
+          },
+          { sandbox, network: "deny", container: { image: "custom/image:1" } },
+        );
+        expect(report.results.find((r) => r.type === "format")?.status, sandbox).toBe("pass");
+      }
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  // scenario: gates and bench accept scripts are wrapped by the selected backend
+  test.skipIf(!hasBwrap)(
+    "scenario: gates and bench accept scripts are wrapped by the selected backend (bubblewrap)",
+    async () => {
+      const saved = process.env.AI_FACTORY_SANDBOX;
+      mkdirSync(join(fx.root, ".factory"), { recursive: true });
+      try {
+        process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+        const report = await run(
+          {
+            format:
+              'test "$AI_FACTORY_SANDBOX" = wrapped && test "$AI_FACTORY_SANDBOX_NETWORK" = allow && ! touch .factory/gate-was-here',
+            lint: "skip",
+            types: "skip",
+            test: "skip",
+            testAffected: "skip",
+          },
+          { sandbox: "bubblewrap", network: "allow" },
+        );
+        expect(report.results.find((r) => r.type === "format")?.status).toBe("pass");
+        expect(existsSync(join(fx.root, ".factory/gate-was-here"))).toBe(false);
       } finally {
         if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
         else process.env.AI_FACTORY_SANDBOX = saved;

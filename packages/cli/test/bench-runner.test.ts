@@ -24,7 +24,7 @@ import {
 import { type GoldenTask, loadTask } from "@loomwright/core/bench/tasks";
 import type { Io } from "@loomwright/core/io";
 import { readFactoryEnv } from "@loomwright/core/legacy-names";
-import { sandboxEnabled } from "@loomwright/core/policy/sandbox";
+import { sandboxEnabled, selectSandboxBackend } from "@loomwright/core/policy/sandbox";
 import { newRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
 import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
@@ -193,20 +193,71 @@ describe("bench runner: pure helpers", () => {
     expect(readdirSync(outside)).toEqual([]);
   });
 
-  test("accept script cannot write outside its workspace root (macOS sandbox)", async () => {
+  // scenario: gates and bench accept scripts are wrapped by the selected backend
+  test("scenario: gates and bench accept scripts are wrapped by the selected backend (accept cannot write outside root)", async () => {
     // test/setup.ts turns the sandbox off for the suite; this test needs it on.
     const saved = process.env.AI_FACTORY_SANDBOX;
     delete process.env.AI_FACTORY_SANDBOX;
     try {
-      if (!sandboxEnabled("auto")) return; // no sandbox-exec on this machine
+      if (!sandboxEnabled("auto")) return; // no backend on this machine
       const root = join(tmp, "ws");
       mkdirSync(root, { recursive: true });
-      const task = makeTask({}, `echo x > "${join(tmp, "escaped.txt")}"\n`);
+      const task = makeTask(
+        {},
+        `test "$AI_FACTORY_SANDBOX" = wrapped\necho x > "${join(tmp, "escaped.txt")}"\n`,
+      );
       const res = await runAccept(root, task, "done", null);
       expect(res.passed).toBe(false);
       expect(existsSync(join(tmp, "escaped.txt"))).toBe(false);
     } finally {
       if (saved !== undefined) process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  test.skipIf(
+    process.platform !== "linux" || selectSandboxBackend("bubblewrap").backend === undefined,
+  )("scenario: bench accept scripts are wrapped by the selected bubblewrap backend", async () => {
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    delete process.env.AI_FACTORY_SANDBOX;
+    try {
+      const root = join(tmp, "ws");
+      mkdirSync(root, { recursive: true });
+      const task = makeTask({}, 'test "$AI_FACTORY_SANDBOX" = wrapped\n');
+      const res = await runAccept(root, task, "done", null, "bubblewrap");
+      expect(res.passed).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  test("scenario: bench accept already inside a profile is not wrapped again", async () => {
+    const saved = {
+      sandbox: process.env.AI_FACTORY_SANDBOX,
+      network: process.env.AI_FACTORY_SANDBOX_NETWORK,
+      image: process.env.AI_FACTORY_SANDBOX_IMAGE,
+    };
+    delete process.env.AI_FACTORY_SANDBOX_NETWORK;
+    delete process.env.AI_FACTORY_SANDBOX_IMAGE;
+    process.env.AI_FACTORY_SANDBOX = "wrapped";
+    try {
+      const root = join(tmp, "ws");
+      mkdirSync(root, { recursive: true });
+      for (const sandbox of ["auto", "bubblewrap", "docker", "podman"] as const) {
+        const task = makeTask(
+          {},
+          'test "$AI_FACTORY_SANDBOX" = off && test "$AI_FACTORY_SANDBOX_NETWORK" = allow && test "$AI_FACTORY_SANDBOX_IMAGE" = loomwright/toolchains:latest\n',
+        );
+        const res = await runAccept(root, task, "done", null, sandbox);
+        expect(res.passed, sandbox).toBe(true);
+      }
+    } finally {
+      if (saved.sandbox === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved.sandbox;
+      if (saved.network === undefined) delete process.env.AI_FACTORY_SANDBOX_NETWORK;
+      else process.env.AI_FACTORY_SANDBOX_NETWORK = saved.network;
+      if (saved.image === undefined) delete process.env.AI_FACTORY_SANDBOX_IMAGE;
+      else process.env.AI_FACTORY_SANDBOX_IMAGE = saved.image;
     }
   });
 
