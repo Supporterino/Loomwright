@@ -1,8 +1,8 @@
 // Loomwright opencode plugin — generated from packages/core/src/plugin/entry.ts; do not edit.
 // @bun
 // packages/core/src/plugin/entry.ts
-import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync3, statSync as statSync3 } from "fs";
-import { isAbsolute as isAbsolute4, join as join9, relative as relative3, resolve as resolve5 } from "path";
+import { existsSync as existsSync5, readdirSync as readdirSync4, readFileSync as readFileSync3, statSync as statSync3 } from "fs";
+import { isAbsolute as isAbsolute5, join as join10, relative as relative4, resolve as resolve6 } from "path";
 
 // packages/core/src/approval/approval.ts
 import { createHash } from "crypto";
@@ -281,8 +281,8 @@ function realPathOf(abs, depth = 0) {
 }
 
 // packages/core/src/policy/sandbox.ts
-import { existsSync as existsSync3, readFileSync as readFileSync2 } from "fs";
-import { isAbsolute, join as join5, resolve as resolve2 } from "path";
+import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync2 } from "fs";
+import { isAbsolute as isAbsolute2, join as join6, resolve as resolve3 } from "path";
 
 // packages/core/src/policy/sandbox-macos.ts
 import { join as join4 } from "path";
@@ -382,28 +382,273 @@ function seatbeltProfile(policy) {
   return lines.join(`
 `);
 }
+
+// packages/core/src/policy/sandbox-bubblewrap.ts
+var SCRUB_ENV = [
+  "OPENCODE_PASSWORD",
+  "OPENCODE_SERVER_PASSWORD",
+  "OPENCODE_DB",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_BASE_URL",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "OPENAI_ORG_ID",
+  "GOOGLE_GENERATIVE_AI_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GOOGLE_CLOUD_PROJECT",
+  "GOOGLE_CLOUD_LOCATION",
+  "VERTEX_LOCATION",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_REGION",
+  "AWS_PROFILE",
+  "AWS_BEARER_TOKEN_BEDROCK",
+  "AZURE_API_KEY",
+  "AZURE_RESOURCE_NAME",
+  "AZURE_OPENAI_API_KEY",
+  "AZURE_OPENAI_ENDPOINT",
+  "OPENROUTER_API_KEY",
+  "MISTRAL_API_KEY",
+  "GROQ_API_KEY",
+  "XAI_API_KEY",
+  "DEEPSEEK_API_KEY",
+  "GITLAB_TOKEN",
+  "GITLAB_INSTANCE_URL",
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+  "GL_TOKEN",
+  "BITBUCKET_TOKEN",
+  "SSH_AUTH_SOCK"
+];
+var UNSET_ENV = [...new Set(SCRUB_ENV)].sort();
+var ENV_EXAMPLES = new Set(["example", "sample", "template", "dist", "defaults"]);
+
+// packages/core/src/policy/sandbox-container.ts
+import { existsSync as existsSync3 } from "fs";
+import { delimiter, isAbsolute, join as join5, relative, resolve as resolve2 } from "path";
+var DEFAULT_CONTAINER_IMAGE = "loomwright/toolchains:latest";
+
+class ContainerImageError extends Error {
+  constructor(image) {
+    super(`security.container.image must be a non-empty image reference without whitespace or a ` + `leading "-" (got ${JSON.stringify(image)})`);
+    this.name = "ContainerImageError";
+  }
+}
+
+class ContainerPolicyError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ContainerPolicyError";
+  }
+}
+function validateContainerImage(image) {
+  if (image.length === 0 || /\s/.test(image) || image.startsWith("-")) {
+    throw new ContainerImageError(image);
+  }
+  return image;
+}
+var HOME_CREDENTIAL_PATHS = [
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".gnupg",
+  ".config/gcloud",
+  ".config/gh",
+  ".config/op",
+  ".local/share/opencode",
+  ".docker",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+  ".vault-token",
+  ".pgpass",
+  ".cargo/credentials",
+  ".cargo/credentials.toml",
+  ".terraform.d/credentials.tfrc.json",
+  "Library/Keychains"
+];
+var RUNTIME_SOCKETS = ["/var/run/docker.sock", "/run/podman/podman.sock"];
+var DENIAL_ENV = [
+  "GIT_ASKPASS=/bin/false",
+  "SSH_ASKPASS=/bin/false",
+  "GIT_TERMINAL_PROMPT=0",
+  "SSH_AUTH_SOCK=",
+  "GIT_CONFIG_COUNT=1",
+  "GIT_CONFIG_KEY_0=credential.helper",
+  "GIT_CONFIG_VALUE_0="
+];
+var RESERVED_ENV_NAMES = new Set(DENIAL_ENV.map((entry) => entry.slice(0, entry.indexOf("="))));
+var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function containsPath(parent, child) {
+  const rel = relative(resolve2(parent), resolve2(child));
+  return rel === "" || !rel.startsWith("..") && !isAbsolute(rel);
+}
+function forbiddenMount(path, policy) {
+  const target = resolve2(path);
+  if (policy.home !== undefined) {
+    const home = resolve2(policy.home);
+    if (target === home)
+      return "the home directory";
+    for (const rel of HOME_CREDENTIAL_PATHS) {
+      const credential = join5(home, rel);
+      if (containsPath(credential, target))
+        return `credential path ${credential}`;
+    }
+  }
+  for (const denied of policy.readDenied ?? []) {
+    if (containsPath(denied, target))
+      return `read-denied path ${denied}`;
+  }
+  for (const socket of RUNTIME_SOCKETS) {
+    if (resolve2(socket) === target)
+      return `runtime socket ${socket}`;
+  }
+  const segments = target.split(/[\\/]/);
+  if (segments.some((segment, index) => segment === ".factory" && segments[index + 1] === "opencode")) {
+    return "opencode state";
+  }
+  return;
+}
+function containerMounts(policy, exists) {
+  const mounts = new Map;
+  const add = (path, mode) => {
+    const key = resolve2(path);
+    mounts.delete(key);
+    mounts.set(key, { path, mode });
+  };
+  const writable = [];
+  const addWritable = (paths) => {
+    for (const path of paths) {
+      const denied = forbiddenMount(path, policy);
+      if (denied !== undefined) {
+        throw new ContainerPolicyError(`refusing to mount ${denied} writable (${path})`);
+      }
+      if (!exists(path))
+        continue;
+      add(path, "rw");
+      writable.push(path);
+    }
+  };
+  addWritable(policy.writable);
+  for (const path of policy.readOnly ?? []) {
+    if (!exists(path))
+      continue;
+    const denied = forbiddenMount(path, policy);
+    if (denied !== undefined) {
+      const parent = writable.find((candidate) => containsPath(candidate, path));
+      if (parent !== undefined) {
+        throw new ContainerPolicyError(`refusing to omit read-only mount for ${path} (${denied}) inside ${parent}`);
+      }
+      continue;
+    }
+    add(path, "ro");
+  }
+  addWritable(policy.writableInside ?? []);
+  return [...mounts.values()].flatMap(({ path, mode }) => ["-v", `${path}:${path}:${mode}`]);
+}
+function containerEnv(policy) {
+  const args = [];
+  const seen = new Set;
+  for (const name of policy.envPassthrough ?? []) {
+    if (!ENV_NAME.test(name) || RESERVED_ENV_NAMES.has(name) || seen.has(name))
+      continue;
+    seen.add(name);
+    args.push("-e", name);
+  }
+  for (const entry of DENIAL_ENV)
+    args.push("-e", entry);
+  return args;
+}
+function containerNetwork(policy) {
+  return policy.network === "deny" ? ["--network", "none"] : [];
+}
+function containerWorkdir(policy) {
+  return policy.writable[0] ?? policy.workspace;
+}
+function containerUser(uid, gid) {
+  const effectiveUid = uid ?? (typeof process.getuid === "function" ? process.getuid() : 1000);
+  const effectiveGid = gid ?? (typeof process.getgid === "function" ? process.getgid() : 1000);
+  return `${effectiveUid}:${effectiveGid}`;
+}
+function findOnPath(binary, env, exists, platform) {
+  const pathValue = env.PATH ?? env.Path ?? "";
+  const names = platform === "win32" ? [binary, `${binary}.exe`] : [binary];
+  for (const dir of pathValue.split(delimiter)) {
+    if (dir.length === 0)
+      continue;
+    for (const name of names) {
+      const candidate = join5(dir, name);
+      if (exists(candidate))
+        return candidate;
+    }
+  }
+  return;
+}
+function containerBackend(kind, options = {}) {
+  const image = options.image ?? DEFAULT_CONTAINER_IMAGE;
+  const exists = options.exists ?? existsSync3;
+  const platform = options.platform ?? process.platform;
+  const lookup = options.which ?? ((binary) => findOnPath(binary, process.env, existsSync3, platform));
+  return {
+    id: kind,
+    detect: () => lookup(kind) !== undefined,
+    wrap: (command, policy) => {
+      const validImage = validateContainerImage(image);
+      return [
+        kind,
+        "run",
+        "--rm",
+        "--init",
+        "--pull=never",
+        "--read-only",
+        "--user",
+        containerUser(options.uid, options.gid),
+        "--workdir",
+        containerWorkdir(policy),
+        "--tmpfs",
+        "/tmp",
+        ...containerMounts(policy, exists),
+        ...containerEnv(policy),
+        ...containerNetwork(policy),
+        validImage,
+        ...command
+      ];
+    },
+    describe: (policy) => {
+      const validImage = validateContainerImage(image);
+      const network = policy.network === "deny" ? "network denied (--network none)" : "default network";
+      return `${kind} container: image ${validImage} must contain the repository toolchains ` + "(build or pull it yourself); this backend does not build images and never pulls them " + "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " + "writable paths, ro mounts for existing protected paths, no HOME/credential/socket " + `mounts, only envPassthrough names forwarded, git credential helpers and SSH disabled, ${network}`;
+    }
+  };
+}
+var dockerBackend = containerBackend("docker");
+var podmanBackend = containerBackend("podman");
 // packages/core/src/policy/sandbox.ts
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 function sandboxCommand(profile, shell, command) {
   return `exec ${shQuote(SANDBOX_EXEC)} -p ${shQuote(profile)} ${shQuote(shell)} -c ${shQuote(command)}`;
 }
 function gitWritableDirs(worktree) {
-  const dotGit = join5(worktree, ".git");
+  const dotGit = join6(worktree, ".git");
   let gitDir = dotGit;
   try {
     const text = readFileSync2(dotGit, "utf8");
     const m = text.match(/^gitdir:\s*(.+)$/m);
     if (m?.[1])
-      gitDir = isAbsolute(m[1].trim()) ? m[1].trim() : resolve2(worktree, m[1].trim());
+      gitDir = isAbsolute2(m[1].trim()) ? m[1].trim() : resolve3(worktree, m[1].trim());
   } catch {
-    return [join5(dotGit, "index"), join5(dotGit, "index.lock"), join5(dotGit, "objects")];
+    return [join6(dotGit, "index"), join6(dotGit, "index.lock"), join6(dotGit, "objects")];
   }
   let common = gitDir;
   try {
-    const rel = readFileSync2(join5(gitDir, "commondir"), "utf8").trim();
-    common = isAbsolute(rel) ? rel : resolve2(gitDir, rel);
+    const rel = readFileSync2(join6(gitDir, "commondir"), "utf8").trim();
+    common = isAbsolute2(rel) ? rel : resolve3(gitDir, rel);
   } catch {}
-  return [gitDir, join5(common, "objects")];
+  return [gitDir, join6(common, "objects")];
 }
 function protectedInWorktree(worktree) {
   return [
@@ -417,20 +662,161 @@ function protectedInWorktree(worktree) {
     "factory.lock.json",
     "openspec/specs",
     ".gitmodules"
-  ].map((p) => join5(worktree, p));
+  ].map((p) => join6(worktree, p));
 }
-function checkoutPolicy(workspace, dir, extra = [], home = process.env.HOME) {
+var SANDBOX_HOME_READ_DENY = [
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".gnupg",
+  ".config/gcloud",
+  ".config/gh",
+  ".config/op",
+  ".local/share/opencode",
+  ".docker/config.json",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+  ".vault-token",
+  ".pgpass",
+  ".cargo/credentials",
+  ".cargo/credentials.toml",
+  ".terraform.d/credentials.tfrc.json",
+  "Library/Keychains"
+];
+var WORKSPACE_SECRET_ROOTS = [
+  ".env",
+  ".netrc",
+  ".git-credentials",
+  ".pypirc",
+  "id_rsa",
+  "id_dsa",
+  "id_ecdsa",
+  "id_ed25519",
+  ".kube/config",
+  ".factory/opencode"
+];
+var ENV_EXAMPLE_NAMES = new Set(["example", "sample", "template", "dist", "defaults"]);
+var SECRET_DIR = /(^|\/)\.factory\/opencode$/i;
+var SKIP_SCAN_NAMES = new Set([
+  ".git",
+  "node_modules",
+  "vendor",
+  "target",
+  "dist",
+  "build",
+  ".cache"
+]);
+var SKIP_SCAN_DIRS = new Set([
+  ".factory/cache",
+  ".factory/runs",
+  ".factory/logs",
+  ".factory/build"
+]);
+function isWorkspaceSecretName(name) {
+  const lower = name.toLowerCase();
+  if (lower === ".env")
+    return true;
+  if (lower.startsWith(".env."))
+    return !ENV_EXAMPLE_NAMES.has(lower.slice(5));
+  if (lower === ".netrc" || lower === ".git-credentials" || lower === ".pypirc")
+    return true;
+  if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(lower))
+    return true;
+  if (lower.includes("kubeconfig"))
+    return true;
+  return lower.endsWith(".tfstate") || lower.endsWith(".tfstate.backup");
+}
+function collectWorkspaceSecrets(root, rel, add) {
+  const dir = rel === "" ? root : join6(root, rel);
+  let entries;
+  try {
+    entries = readdirSync3(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  const sorted = [...entries].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  for (const entry of sorted) {
+    const relPath = rel === "" ? entry.name : `${rel}/${entry.name}`;
+    const path = join6(root, relPath);
+    if (SECRET_DIR.test(relPath)) {
+      add(path);
+      continue;
+    }
+    if (isWorkspaceSecretName(entry.name)) {
+      add(path);
+      continue;
+    }
+    if (!entry.isDirectory() || entry.isSymbolicLink())
+      continue;
+    if (SKIP_SCAN_NAMES.has(entry.name) || SKIP_SCAN_DIRS.has(relPath))
+      continue;
+    collectWorkspaceSecrets(root, relPath, add);
+  }
+}
+function sandboxReadDenied(workspace, home = process.env.HOME, includeWorkspaceSecrets = true) {
+  const denied = [];
+  const add = (path) => {
+    if (!denied.includes(path))
+      denied.push(path);
+  };
+  if (home !== undefined) {
+    for (const rel of SANDBOX_HOME_READ_DENY)
+      add(join6(home, rel));
+  }
+  if (includeWorkspaceSecrets) {
+    for (const rel of WORKSPACE_SECRET_ROOTS)
+      add(join6(workspace, rel));
+    collectWorkspaceSecrets(workspace, "", add);
+  }
+  return denied;
+}
+var SANDBOX_ENV_PASSTHROUGH = [
+  "npm_config_cache",
+  "npm_config_store_dir",
+  "BUN_INSTALL_CACHE_DIR",
+  "YARN_CACHE_FOLDER",
+  "UV_CACHE_DIR",
+  "GOMODCACHE",
+  "GOCACHE",
+  "GOLANGCI_LINT_CACHE",
+  "CARGO_TARGET_DIR",
+  "PATH",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "LC_MESSAGES",
+  "LC_NUMERIC",
+  "LC_TIME",
+  "LC_COLLATE",
+  "LC_MONETARY",
+  "TMPDIR",
+  "CI",
+  "NO_COLOR",
+  "TERM"
+];
+function envPassthroughNames() {
+  return [...SANDBOX_ENV_PASSTHROUGH];
+}
+function checkoutPolicy(workspace, dir, extra = [], home = process.env.HOME, options = {}) {
+  const denySecretReads = options.denySecretReads === true;
   return {
     workspace,
     writable: [dir],
     readOnly: protectedInWorktree(dir),
     writableInside: [...gitWritableDirs(dir), ...extra],
-    ...home === undefined ? {} : { home }
+    readDenied: sandboxReadDenied(workspace, home, denySecretReads),
+    ...home === undefined ? {} : { home },
+    network: options.network ?? "allow",
+    envPassthrough: envPassthroughNames(),
+    denySecretReads
   };
 }
 
 // packages/core/src/policy/scope.ts
-import { isAbsolute as isAbsolute2, normalize, relative, resolve as resolve3 } from "path";
+import { isAbsolute as isAbsolute3, normalize, relative as relative2, resolve as resolve4 } from "path";
 
 // packages/core/src/tasks/glob.ts
 var cache = new Map;
@@ -506,9 +892,9 @@ var architectDirs = (changeId) => [
 ];
 var IMPLEMENTING_ROLES = new Set(["implementer", "tester"]);
 function checkEdit(ctx, path, approval) {
-  const abs = normalize(isAbsolute2(path) ? path : resolve3(ctx.directory, path));
-  const rel = relative(ctx.directory, abs);
-  if (rel === "" || rel.startsWith("..") || isAbsolute2(rel)) {
+  const abs = normalize(isAbsolute3(path) ? path : resolve4(ctx.directory, path));
+  const rel = relative2(ctx.directory, abs);
+  if (rel === "" || rel.startsWith("..") || isAbsolute3(rel)) {
     return {
       allowed: false,
       reason: `\`${path}\` is outside your ${ctx.role === "architect" ? "workspace" : "worktree"}`
@@ -570,7 +956,7 @@ function patchPaths(patchText) {
 }
 
 // packages/core/src/policy/secrets.ts
-import { join as join6 } from "path";
+import { join as join7 } from "path";
 var GLOB = /[*?[]/;
 function segmentRegExp(segment) {
   let body = "";
@@ -623,14 +1009,14 @@ function globMatchesSecret(pattern, readdir) {
       const next = [];
       for (const dir of paths) {
         if (re === undefined) {
-          next.push(join6(dir, segment));
+          next.push(join7(dir, segment));
           continue;
         }
         for (const name of readdir(dir) ?? []) {
           if (++seen > 5000)
             return;
           if (re.test(name))
-            next.push(join6(dir, name));
+            next.push(join7(dir, name));
         }
       }
       paths = next;
@@ -671,7 +1057,7 @@ function findSecretUnder(dir, readdir, maxEntries = 20000) {
         return childRel;
       if (SKIP.has(name))
         continue;
-      const found = walk(join6(abs, name), childRel, depth + 1);
+      const found = walk(join7(abs, name), childRel, depth + 1);
       if (found !== undefined)
         return found;
     }
@@ -685,11 +1071,11 @@ function mentionedSecret(code) {
 }
 
 // packages/core/src/policy/session-files.ts
-import { join as join7 } from "path";
-var sessionContextFile = (workspace, sessionId) => join7(workspace, ".factory", "sessions", `${sessionId}.json`);
+import { join as join8 } from "path";
+var sessionContextFile = (workspace, sessionId) => join8(workspace, ".factory", "sessions", `${sessionId}.json`);
 
 // packages/core/src/policy/shell.ts
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute3, join as join8, normalize as normalize2, relative as relative2, resolve as resolve4 } from "path";
+import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute4, join as join9, normalize as normalize2, relative as relative3, resolve as resolve5 } from "path";
 
 // packages/core/src/policy/script-text.ts
 function execSinkLiterals(source) {
@@ -1526,14 +1912,14 @@ function resolvePath(state, word) {
   });
   if (w.includes("$"))
     return;
-  if (isAbsolute3(w))
+  if (isAbsolute4(w))
     return normalize2(w);
-  return state.cwd === undefined ? undefined : normalize2(resolve4(state.cwd, w));
+  return state.cwd === undefined ? undefined : normalize2(resolve5(state.cwd, w));
 }
 var real = (state, abs) => state.ctx.realpath?.(abs) ?? abs;
 var within = (abs, dir) => {
-  const rel = relative2(dir, abs);
-  return rel === "" || !rel.startsWith("..") && !isAbsolute3(rel);
+  const rel = relative3(dir, abs);
+  return rel === "" || !rel.startsWith("..") && !isAbsolute4(rel);
 };
 function tempDirs(state) {
   return ["/tmp", "/private/tmp", state.ctx.env?.TMPDIR].filter((d) => !!d).flatMap((d) => [normalize2(d), real(state, normalize2(d))]);
@@ -1542,7 +1928,7 @@ function locate(state, abs) {
   const target = real(state, abs);
   const root = real(state, state.ctx.root);
   if (within(target, root))
-    return { real: target, rel: relative2(root, target), temp: false };
+    return { real: target, rel: relative3(root, target), temp: false };
   const ws = state.ctx.workspace;
   if (ws !== undefined && within(target, real(state, ws)))
     return { real: target, temp: false };
@@ -2030,7 +2416,7 @@ function checkPackageScript(state, tool, args) {
   if (sub === undefined || state.cwd === undefined)
     return;
   const dir = state.cwd;
-  const text = state.ctx.readFile?.(join8(dir, "package.json"));
+  const text = state.ctx.readFile?.(join9(dir, "package.json"));
   let scripts = {};
   try {
     scripts = (text === undefined ? {} : JSON.parse(text).scripts) ?? {};
@@ -2125,7 +2511,7 @@ function checkMake(state, args) {
   if (base === undefined)
     return;
   const names = file !== undefined ? [file] : ["GNUmakefile", "makefile", "Makefile"];
-  const text = names.map((n) => state.ctx.readFile?.(resolve4(base, n))).find((t) => t !== undefined);
+  const text = names.map((n) => state.ctx.readFile?.(resolve5(base, n))).find((t) => t !== undefined);
   if (text === undefined)
     return;
   const { vars, rules, first } = parseMakefile(text);
@@ -2481,7 +2867,7 @@ function checkRm(state, args) {
     const abs = resolvePath(state, t);
     if (abs === undefined)
       return block(`rm \`${t}\` depends on an unknown variable or directory`);
-    const where = locate(state, join8(real(state, dirname3(abs)), basename2(abs)));
+    const where = locate(state, join9(real(state, dirname3(abs)), basename2(abs)));
     if (where.rel === undefined) {
       if (!where.temp)
         block(`rm \`${t}\` is outside the session directory`);
@@ -2497,14 +2883,14 @@ function checkLn(state, args) {
   const symbolic = flags(args).has("-s") || flags(args).has("--symbolic");
   const dir = optionValues(args, "t", ["--target-directory"])[0];
   const p = positionals(args).filter((x) => x !== dir);
-  const pairs = dir !== undefined ? p.map((t) => ({ target: t, link: join8(dir, basename2(t)) })) : p.length === 1 ? [{ target: p[0] ?? "", link: basename2(p[0] ?? "") }] : p.slice(0, -1).map((t) => ({
+  const pairs = dir !== undefined ? p.map((t) => ({ target: t, link: join9(dir, basename2(t)) })) : p.length === 1 ? [{ target: p[0] ?? "", link: basename2(p[0] ?? "") }] : p.slice(0, -1).map((t) => ({
     target: t,
-    link: p.length > 2 ? join8(p.at(-1) ?? "", basename2(t)) : p.at(-1) ?? ""
+    link: p.length > 2 ? join9(p.at(-1) ?? "", basename2(t)) : p.at(-1) ?? ""
   }));
   for (const { target, link } of pairs) {
     checkWrite(state, link, "ln creates");
     const linkAbs = resolvePath(state, link);
-    const targetAbs = symbolic && !isAbsolute3(target) && !target.startsWith("~") && !target.startsWith("$") ? linkAbs === undefined ? undefined : resolve4(dirname3(linkAbs), target) : resolvePath(state, target);
+    const targetAbs = symbolic && !isAbsolute4(target) && !target.startsWith("~") && !target.startsWith("$") ? linkAbs === undefined ? undefined : resolve5(dirname3(linkAbs), target) : resolvePath(state, target);
     if (targetAbs === undefined)
       block(`ln target \`${target}\` depends on an unknown variable`);
     const where = locate(state, targetAbs);
@@ -3304,17 +3690,17 @@ function checkEditReal(ctx, path, approved) {
   const verdict = checkEdit(ctx, path, approved);
   if (!verdict.allowed)
     throw new Refused(verdict.reason);
-  const abs = isAbsolute4(path) ? path : resolve5(ctx.directory, path);
+  const abs = isAbsolute5(path) ? path : resolve6(ctx.directory, path);
   const realDir = realPathOf(ctx.directory);
   const realAbs = realPathOf(abs);
-  const rel = relative3(realDir, realAbs);
-  if (rel === "" || rel.startsWith("..") || isAbsolute4(rel))
+  const rel = relative4(realDir, realAbs);
+  if (rel === "" || rel.startsWith("..") || isAbsolute5(rel))
     throw new Refused(`\`${path}\` resolves outside your directory through a symlink`);
-  const real = checkEdit(ctx, join9(ctx.directory, rel), approved);
+  const real = checkEdit(ctx, join10(ctx.directory, rel), approved);
   if (!real.allowed)
     throw new Refused(`${real.reason} (through a symlink at \`${path}\`)`);
 }
-var isSecretReal = (directory, path) => isSecretPath(path) || isSecretPath(realPathOf(isAbsolute4(path) ? path : resolve5(directory, path)));
+var isSecretReal = (directory, path) => isSecretPath(path) || isSecretPath(realPathOf(isAbsolute5(path) ? path : resolve6(directory, path)));
 
 class Refused extends Error {
   constructor(reason) {
@@ -3335,7 +3721,7 @@ function guard(workspace, event) {
     case "shell": {
       const command = field(input, "command") ?? "";
       const workdir = field(input, "workdir");
-      const cwd = workdir === undefined ? ctx.directory : resolve5(ctx.directory, workdir);
+      const cwd = workdir === undefined ? ctx.directory : resolve6(ctx.directory, workdir);
       const root = ctx.role === "architect" ? ctx.workspace : ctx.directory;
       if (!`${cwd}/`.startsWith(`${root}/`) && cwd !== root)
         throw new Refused(`workdir ${workdir} is outside your directory`);
@@ -3344,7 +3730,7 @@ function guard(workspace, event) {
         root,
         env: process.env,
         readFile: readText,
-        exists: (abs) => existsSync4(abs),
+        exists: (abs) => existsSync5(abs),
         readdir: listDir,
         realpath: realPathOf,
         workspace: ctx.workspace
@@ -3372,7 +3758,7 @@ function guard(workspace, event) {
       const path = field(input, "path", "filePath") ?? "";
       if (isSecretReal(ctx.directory, path))
         throw new Refused(`\`${path}\` is a secret file`);
-      const abs = isAbsolute4(path) ? path : join9(ctx.directory, path);
+      const abs = isAbsolute5(path) ? path : join10(ctx.directory, path);
       try {
         const st = statSync3(abs);
         const stamp = `${st.mtimeMs}:${st.size}`;
@@ -3390,10 +3776,10 @@ function guard(workspace, event) {
       const path = field(input, "path");
       if (path !== undefined && isSecretReal(ctx.directory, path))
         throw new Refused(`\`${path}\` is a secret file`);
-      const root = path === undefined ? ctx.directory : resolve5(ctx.directory, path);
+      const root = path === undefined ? ctx.directory : resolve6(ctx.directory, path);
       if (event.tool === "glob") {
         const pattern = field(input, "pattern") ?? "";
-        const hit = globMatchesSecret(isAbsolute4(pattern) ? pattern : join9(root, pattern), listDir);
+        const hit = globMatchesSecret(isAbsolute5(pattern) ? pattern : join10(root, pattern), listDir);
         if (hit !== undefined)
           throw new Refused(`\`${pattern}\` matches secret file \`${hit}\``);
         return { ctx };
@@ -3434,7 +3820,7 @@ var summarize = (input, tool) => {
 };
 var listDir = (abs) => {
   try {
-    return readdirSync3(abs);
+    return readdirSync4(abs);
   } catch {
     return;
   }
@@ -3448,8 +3834,8 @@ function sandboxPolicy(workspace, ctx) {
     return { ...checkoutPolicy(workspace, ctx.directory), denySecretReads: true };
   const home = process.env.HOME;
   const writable = ctx.role === "architect" ? [
-    join9(ctx.directory, "openspec", "changes", ctx.changeId),
-    join9(workspace, ".factory", "context", ctx.changeId)
+    join10(ctx.directory, "openspec", "changes", ctx.changeId),
+    join10(workspace, ".factory", "context", ctx.changeId)
   ] : [];
   return { workspace, writable, denySecretReads: true, ...home === undefined ? {} : { home } };
 }

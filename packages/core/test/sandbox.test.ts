@@ -4,25 +4,31 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  checkoutPolicy,
+  envPassthroughNames,
   macosBackend,
   protectedInWorktree,
+  SANDBOX_ENV_PASSTHROUGH,
   SANDBOX_EXEC,
   type SandboxPolicy,
   sandboxArgv,
   sandboxCommand,
   sandboxEnabled,
+  sandboxReadDenied,
   seatbeltProfile,
 } from "../src/policy/sandbox.ts";
 
 describe("sandboxEnabled", () => {
-  test("macOS with sandbox-exec unless switched off; nowhere else yet", () => {
+  test("macOS auto needs sandbox-exec and Linux auto needs bwrap", () => {
     expect(sandboxEnabled("auto", "darwin", () => true, {})).toBe(true);
     expect(sandboxEnabled("off", "darwin", () => true, {})).toBe(false);
     expect(sandboxEnabled("auto", "darwin", () => false, {})).toBe(false);
-    expect(sandboxEnabled("auto", "linux", () => true, {})).toBe(false);
+    expect(sandboxEnabled("auto", "linux", () => true, {})).toBe(true);
+    expect(sandboxEnabled("auto", "linux", () => false, {})).toBe(false);
+    expect(sandboxEnabled("auto", "win32", () => true, {})).toBe(false);
   });
 
-  test("the marker turns wrapping off", () => {
+  test("scenario: the marker turns wrapping off", () => {
     expect(sandboxEnabled("auto", "darwin", () => true, {})).toBe(true);
     expect(sandboxEnabled("auto", "darwin", () => true, { AI_FACTORY_SANDBOX: "wrapped" })).toBe(
       false,
@@ -31,6 +37,23 @@ describe("sandboxEnabled", () => {
     expect(sandboxEnabled("auto", "darwin", () => true, { AI_FACTORY_SANDBOX: "seatbelt" })).toBe(
       true,
     );
+    expect(sandboxEnabled("auto", "linux", () => true, { AI_FACTORY_SANDBOX: "bubblewrap" })).toBe(
+      true,
+    );
+    expect(sandboxEnabled("auto", "linux", () => true, { AI_FACTORY_SANDBOX: "wrapped" })).toBe(
+      false,
+    );
+    expect(sandboxEnabled("auto", "linux", () => true, { AI_FACTORY_SANDBOX: "off" })).toBe(false);
+  });
+
+  test("scenario: auto selects bubblewrap on Linux only when available", () => {
+    expect(sandboxEnabled("auto", "linux", (p) => p === "/usr/bin/bwrap", {})).toBe(true);
+    expect(sandboxEnabled("auto", "linux", () => false, {})).toBe(false);
+    expect(sandboxEnabled("off", "linux", () => true, {})).toBe(false);
+    expect(sandboxEnabled("auto", "linux", () => true, { AI_FACTORY_SANDBOX: "wrapped" })).toBe(
+      false,
+    );
+    expect(sandboxEnabled("auto", "linux", () => true, { AI_FACTORY_SANDBOX: "off" })).toBe(false);
   });
 
   test("the Seatbelt suite passes while itself under a profile", () => {
@@ -111,6 +134,122 @@ describe("SandboxBackend and SandboxPolicy", () => {
     const deny = seatbeltProfile({ ...policy, network: "deny" });
     expect(deny).toBe(allow);
     expect(seatbeltProfile(policy)).toBe(allow);
+  });
+});
+
+describe("policy builders", () => {
+  test("scenario: a task worktree policy describes every boundary", () => {
+    const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-policy-"));
+    try {
+      const workspace = join(base, "ws");
+      const worktree = join(workspace, ".factory", "worktrees", "c", "app", "1.1");
+      const gitDir = join(workspace, ".git", "worktrees", "1.1");
+      const objects = join(workspace, ".git", "objects");
+      const cache = join(workspace, ".factory", "cache");
+      const home = join(base, "home");
+      mkdirSync(worktree, { recursive: true });
+      mkdirSync(gitDir, { recursive: true });
+      mkdirSync(objects, { recursive: true });
+      mkdirSync(join(workspace, ".factory", "opencode"), { recursive: true });
+      writeFileSync(join(gitDir, "commondir"), "../..\n");
+      writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
+      writeFileSync(join(workspace, ".env"), "ROOT=1\n");
+      writeFileSync(join(worktree, ".env"), "TOKEN=x\n");
+      writeFileSync(join(workspace, ".env.example"), "TOKEN=\n");
+      writeFileSync(join(workspace, ".factory", "opencode", "opencode.db"), "credential\n");
+
+      const policy = checkoutPolicy(workspace, worktree, [cache], home, {
+        network: "deny",
+        denySecretReads: true,
+      });
+      expect(policy.workspace).toBe(workspace);
+      expect(policy.writable).toEqual([worktree]);
+      expect(policy.readOnly).toEqual(protectedInWorktree(worktree));
+      expect(policy.writableInside).toEqual([gitDir, objects, cache]);
+      expect(policy.home).toBe(home);
+      expect(policy.network).toBe("deny");
+      expect(policy.denySecretReads).toBe(true);
+      expect(policy.readDenied).toContain(join(home, ".ssh"));
+      expect(policy.readDenied).toContain(join(home, ".aws"));
+      expect(policy.readDenied).toContain(join(workspace, ".env"));
+      expect(policy.readDenied).toContain(join(worktree, ".env"));
+      expect(policy.readDenied).toContain(join(workspace, ".factory", "opencode"));
+      expect(policy.readDenied).not.toContain(join(workspace, ".env.example"));
+      const expectedEnv = [
+        "npm_config_cache",
+        "npm_config_store_dir",
+        "BUN_INSTALL_CACHE_DIR",
+        "YARN_CACHE_FOLDER",
+        "UV_CACHE_DIR",
+        "GOMODCACHE",
+        "GOCACHE",
+        "GOLANGCI_LINT_CACHE",
+        "CARGO_TARGET_DIR",
+        "PATH",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TMPDIR",
+        "CI",
+        "NO_COLOR",
+        "TERM",
+      ];
+      for (const name of expectedEnv) expect(policy.envPassthrough).toContain(name);
+      expect(policy.envPassthrough).not.toContain("GH_TOKEN");
+      expect(policy.envPassthrough).not.toContain("ANTHROPIC_API_KEY");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("checkout policy defaults to network allow and keeps workspace secrets for gates", () => {
+    const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-policy-"));
+    try {
+      const workspace = join(base, "ws");
+      const worktree = join(workspace, ".factory", "worktrees", "c", "app", "1.1");
+      const home = join(base, "home");
+      mkdirSync(worktree, { recursive: true });
+      mkdirSync(join(workspace, ".factory", "opencode"), { recursive: true });
+      writeFileSync(join(worktree, ".env"), "TOKEN=x\n");
+      const policy = checkoutPolicy(workspace, worktree, [], home);
+      expect(policy.network).toBe("allow");
+      expect(policy.denySecretReads).toBe(false);
+      expect(policy.readDenied).toContain(join(home, ".ssh"));
+      expect(policy.readDenied).not.toContain(join(worktree, ".env"));
+      expect(policy.readDenied).not.toContain(join(workspace, ".factory", "opencode"));
+      expect(policy.envPassthrough).toEqual(envPassthroughNames());
+      expect(envPassthroughNames()).toEqual([...SANDBOX_ENV_PASSTHROUGH]);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("sandboxReadDenied names workspace secrets but not example files", () => {
+    const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-secrets-"));
+    try {
+      const workspace = join(base, "ws");
+      const home = join(base, "home");
+      mkdirSync(join(workspace, "nested"), { recursive: true });
+      writeFileSync(join(workspace, ".env"), "A=1\n");
+      writeFileSync(join(workspace, ".env.local"), "A=2\n");
+      for (const suffix of ["example", "sample", "template", "dist", "defaults"]) {
+        writeFileSync(join(workspace, `.env.${suffix}`), "A=\n");
+      }
+      writeFileSync(join(workspace, "nested", "id_ed25519"), "key\n");
+      writeFileSync(join(workspace, "nested", "terraform.tfstate"), "{}\n");
+
+      const denied = sandboxReadDenied(workspace, home);
+      expect(denied).toContain(join(home, ".npmrc"));
+      expect(denied).toContain(join(workspace, ".env"));
+      expect(denied).toContain(join(workspace, ".env.local"));
+      expect(denied).toContain(join(workspace, "nested", "id_ed25519"));
+      expect(denied).toContain(join(workspace, "nested", "terraform.tfstate"));
+      expect(denied).toContain(join(workspace, ".factory", "opencode"));
+      for (const suffix of ["example", "sample", "template", "dist", "defaults"]) {
+        expect(denied).not.toContain(join(workspace, `.env.${suffix}`));
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
 

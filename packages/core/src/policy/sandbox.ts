@@ -1,24 +1,37 @@
-import { existsSync, readFileSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { SANDBOX_EXEC } from "./sandbox-macos.ts";
+import { detectSandboxAvailability, selectSandboxBackend } from "./sandbox-select.ts";
 
 /**
  * OS sandbox for code agents control: their shell commands and the gates (ADR-0026). The
  * shell parser judges what a command says; the sandbox enforces what any program it starts
  * may do, however it was written (Python, a script, a symlink trick).
  *
- * macOS: `sandbox-exec` with a Seatbelt profile (`sandbox-macos.ts`). Other platforms: none
- * yet (`doctor` warns).
+ * macOS: `sandbox-exec` with a Seatbelt profile (`sandbox-macos.ts`). Linux: `bwrap`
+ * (`sandbox-bubblewrap.ts`). Docker and Podman containers are opt-in (`sandbox-container.ts`).
  */
 
 export { macosBackend, SANDBOX_EXEC, sandboxArgv, seatbeltProfile } from "./sandbox-macos.ts";
+export type {
+  NetworkSetting,
+  SandboxAvailability,
+  SandboxPhase,
+  SandboxSelection,
+} from "./sandbox-select.ts";
+export {
+  detectSandboxAvailability,
+  effectiveNetwork,
+  selectSandboxBackend,
+} from "./sandbox-select.ts";
 
-export type SandboxSetting = "auto" | "off";
+export type SandboxSetting = "auto" | "off" | "bubblewrap" | "docker" | "podman" | "macos";
 
 /**
  * Whether to sandbox on this machine. `AI_FACTORY_SANDBOX` carries the state: `wrapped` means
- * the current command already runs inside a profile and macOS cannot nest one, `off` means the
- * setting is disabled for this process (for example the opencode server's).
+ * the current command already runs inside a profile and cannot nest one, `off` means the
+ * setting is disabled for this process (for example the opencode server's). Backend tokens
+ * (`seatbelt`, `bubblewrap`, `docker`, `podman`) are not nesting markers; selection decides.
  */
 export function sandboxEnabled(
   setting: SandboxSetting,
@@ -28,7 +41,8 @@ export function sandboxEnabled(
 ): boolean {
   const marker = env.AI_FACTORY_SANDBOX;
   if (marker === "wrapped" || marker === "off") return false;
-  return setting !== "off" && platform === "darwin" && exists(SANDBOX_EXEC);
+  const availability = detectSandboxAvailability(platform, env, exists);
+  return selectSandboxBackend(setting, platform, availability, env).backend !== undefined;
 }
 
 export interface SandboxBackend {
@@ -117,6 +131,160 @@ export function protectedInWorktree(worktree: string): string[] {
   ].map((p) => join(worktree, p));
 }
 
+/** Credential paths under `$HOME` no sandboxed program may read. */
+export const SANDBOX_HOME_READ_DENY = [
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".gnupg",
+  ".config/gcloud",
+  ".config/gh",
+  ".config/op",
+  ".local/share/opencode",
+  ".docker/config.json",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+  ".vault-token",
+  ".pgpass",
+  ".cargo/credentials",
+  ".cargo/credentials.toml",
+  ".terraform.d/credentials.tfrc.json",
+  "Library/Keychains",
+] as const;
+
+/** Workspace secret candidates always named even when absent. */
+const WORKSPACE_SECRET_ROOTS = [
+  ".env",
+  ".netrc",
+  ".git-credentials",
+  ".pypirc",
+  "id_rsa",
+  "id_dsa",
+  "id_ecdsa",
+  "id_ed25519",
+  ".kube/config",
+  ".factory/opencode",
+] as const;
+
+const ENV_EXAMPLE_NAMES = new Set(["example", "sample", "template", "dist", "defaults"]);
+const SECRET_DIR = /(^|\/)\.factory\/opencode$/i;
+const SKIP_SCAN_NAMES = new Set([
+  ".git",
+  "node_modules",
+  "vendor",
+  "target",
+  "dist",
+  "build",
+  ".cache",
+]);
+const SKIP_SCAN_DIRS = new Set([
+  ".factory/cache",
+  ".factory/runs",
+  ".factory/logs",
+  ".factory/build",
+]);
+
+function isWorkspaceSecretName(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (lower === ".env") return true;
+  if (lower.startsWith(".env.")) return !ENV_EXAMPLE_NAMES.has(lower.slice(5));
+  if (lower === ".netrc" || lower === ".git-credentials" || lower === ".pypirc") return true;
+  if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(lower)) return true;
+  if (lower.includes("kubeconfig")) return true;
+  return lower.endsWith(".tfstate") || lower.endsWith(".tfstate.backup");
+}
+
+function collectWorkspaceSecrets(root: string, rel: string, add: (path: string) => void): void {
+  const dir = rel === "" ? root : join(root, rel);
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    // A missing or unreadable directory exposes nothing.
+    return;
+  }
+  const sorted = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of sorted) {
+    const relPath = rel === "" ? entry.name : `${rel}/${entry.name}`;
+    const path = join(root, relPath);
+    if (SECRET_DIR.test(relPath)) {
+      add(path);
+      continue;
+    }
+    if (isWorkspaceSecretName(entry.name)) {
+      add(path);
+      continue;
+    }
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+    if (SKIP_SCAN_NAMES.has(entry.name) || SKIP_SCAN_DIRS.has(relPath)) continue;
+    collectWorkspaceSecrets(root, relPath, add);
+  }
+}
+
+/**
+ * Paths no sandboxed program may read: `$HOME` credential paths plus workspace secret files
+ * (agent shells only; example/template env files stay readable).
+ */
+export function sandboxReadDenied(
+  workspace: string,
+  home: string | undefined = process.env.HOME,
+  includeWorkspaceSecrets = true,
+): string[] {
+  const denied: string[] = [];
+  const add = (path: string): void => {
+    if (!denied.includes(path)) denied.push(path);
+  };
+  if (home !== undefined) {
+    for (const rel of SANDBOX_HOME_READ_DENY) add(join(home, rel));
+  }
+  if (includeWorkspaceSecrets) {
+    for (const rel of WORKSPACE_SECRET_ROOTS) add(join(workspace, rel));
+    collectWorkspaceSecrets(workspace, "", add);
+  }
+  return denied;
+}
+
+/** Environment variable names the sandbox may pass through (caches and safe session vars). */
+export const SANDBOX_ENV_PASSTHROUGH = [
+  "npm_config_cache",
+  "npm_config_store_dir",
+  "BUN_INSTALL_CACHE_DIR",
+  "YARN_CACHE_FOLDER",
+  "UV_CACHE_DIR",
+  "GOMODCACHE",
+  "GOCACHE",
+  "GOLANGCI_LINT_CACHE",
+  "CARGO_TARGET_DIR",
+  "PATH",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "LC_MESSAGES",
+  "LC_NUMERIC",
+  "LC_TIME",
+  "LC_COLLATE",
+  "LC_MONETARY",
+  "TMPDIR",
+  "CI",
+  "NO_COLOR",
+  "TERM",
+] as const;
+
+/** A mutable copy of the shared environment passthrough names for a policy. */
+export function envPassthroughNames(): string[] {
+  return [...SANDBOX_ENV_PASSTHROUGH];
+}
+
+export interface CheckoutPolicyOptions {
+  /** Effective network mode for this command; defaults to `"allow"`. */
+  readonly network?: "allow" | "deny";
+  /** Agent shells deny workspace secret reads too; gates keep reading `.env` (default false). */
+  readonly denySecretReads?: boolean;
+}
+
 /**
  * The policy for programs working in one checkout (an agent's worktree, or a gate's): write
  * the checkout except factory files and `.git`, plus git's index/objects and `extra`.
@@ -126,12 +294,18 @@ export function checkoutPolicy(
   dir: string,
   extra: readonly string[] = [],
   home: string | undefined = process.env.HOME,
+  options: CheckoutPolicyOptions = {},
 ): SandboxPolicy {
+  const denySecretReads = options.denySecretReads === true;
   return {
     workspace,
     writable: [dir],
     readOnly: protectedInWorktree(dir),
     writableInside: [...gitWritableDirs(dir), ...extra],
+    readDenied: sandboxReadDenied(workspace, home, denySecretReads),
     ...(home === undefined ? {} : { home }),
+    network: options.network ?? "allow",
+    envPassthrough: envPassthroughNames(),
+    denySecretReads,
   };
 }
