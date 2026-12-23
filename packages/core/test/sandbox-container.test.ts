@@ -253,6 +253,26 @@ describe("container sandbox backend", () => {
     }
   });
 
+  test("scenario: linked worktree common git dir is mounted read-only before writes", () => {
+    const common = "/ws/.git";
+    const admin = `${common}/worktrees/1.1`;
+    const policy = taskPolicy({
+      readOnly: [`${WT}/.git`, common],
+      writableInside: [admin, `${common}/objects`, "/ws/.factory/cache"],
+    });
+    const backend = containerBackend("docker", {
+      uid: 1000,
+      gid: 1000,
+      exists: () => true,
+    });
+    const argv = backend.wrap(["/bin/sh", "-c", "true"], policy);
+    const mounts = mountsOf(argv);
+    const commonAt = mounts.indexOf(`${common}:${common}:ro`);
+    expect(commonAt).toBeGreaterThan(-1);
+    expect(mounts.indexOf(`${admin}:${admin}:rw`)).toBeGreaterThan(commonAt);
+    expect(mounts.indexOf(`${common}/objects:${common}/objects:rw`)).toBeGreaterThan(commonAt);
+  });
+
   test("refuses a forbidden read-only path inside a writable mount (scenario: container mounts stay minimal)", () => {
     const present = new Set([WT, `${WT}/.factory/opencode`]);
     const backend = containerBackend("docker", {

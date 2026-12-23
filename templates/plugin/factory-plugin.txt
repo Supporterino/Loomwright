@@ -893,23 +893,35 @@ function wrapShell(argv) {
 function sandboxCommand(profile, shell, command) {
   return `exec ${shQuote(SANDBOX_EXEC)} -p ${shQuote(profile)} ${shQuote(shell)} -c ${shQuote(command)}`;
 }
-function gitWritableDirs(worktree) {
+function linkedGitDirs(worktree) {
   const dotGit = join7(worktree, ".git");
-  let gitDir = dotGit;
+  let admin = dotGit;
   try {
     const text = readFileSync2(dotGit, "utf8");
     const m = text.match(/^gitdir:\s*(.+)$/m);
     if (m?.[1])
-      gitDir = isAbsolute2(m[1].trim()) ? m[1].trim() : resolve5(worktree, m[1].trim());
+      admin = isAbsolute2(m[1].trim()) ? m[1].trim() : resolve5(worktree, m[1].trim());
   } catch {
+    return;
+  }
+  let common = admin;
+  try {
+    const rel = readFileSync2(join7(admin, "commondir"), "utf8").trim();
+    common = isAbsolute2(rel) ? rel : resolve5(admin, rel);
+  } catch {}
+  return { admin, common };
+}
+function gitWritableDirs(worktree) {
+  const dotGit = join7(worktree, ".git");
+  const dirs = linkedGitDirs(worktree);
+  if (dirs === undefined) {
     return [join7(dotGit, "index"), join7(dotGit, "index.lock"), join7(dotGit, "objects")];
   }
-  let common = gitDir;
-  try {
-    const rel = readFileSync2(join7(gitDir, "commondir"), "utf8").trim();
-    common = isAbsolute2(rel) ? rel : resolve5(gitDir, rel);
-  } catch {}
-  return [gitDir, join7(common, "objects")];
+  return [dirs.admin, join7(dirs.common, "objects")];
+}
+function gitCommonDir(worktree) {
+  const dirs = linkedGitDirs(worktree);
+  return dirs !== undefined && dirs.common !== dirs.admin ? dirs.common : undefined;
 }
 function protectedInWorktree(worktree) {
   return [
@@ -1063,10 +1075,11 @@ function envPassthroughNames() {
 }
 function checkoutPolicy(workspace, dir, extra = [], home = process.env.HOME, options = {}) {
   const denySecretReads = options.denySecretReads === true;
+  const commonGitDir = gitCommonDir(dir);
   return {
     workspace,
     writable: [dir],
-    readOnly: protectedInWorktree(dir),
+    readOnly: [...protectedInWorktree(dir), ...commonGitDir === undefined ? [] : [commonGitDir]],
     writableInside: [...gitWritableDirs(dir), ...extra],
     readDenied: sandboxReadDenied(workspace, home, denySecretReads),
     ...home === undefined ? {} : { home },

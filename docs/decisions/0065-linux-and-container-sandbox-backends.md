@@ -72,7 +72,8 @@ configurable container image are also needed without changing the default behavi
 - **Protected behaviour.**
   - Writes outside the session's directories fail.
   - Factory files and `.git` stay read-only inside the worktree, while git admin and objects
-    plus `.factory/cache` stay writable.
+    plus `.factory/cache` stay writable. A linked worktree's common git dir (HEAD, refs,
+    config) is mounted read-only so git can resolve refs inside Linux and container sandboxes.
   - Credential files under `$HOME` and read-denied paths stay unreadable; agent shells cannot
     read workspace secrets when `denySecretReads` is true.
   - Git credential helpers and SSH are disabled.

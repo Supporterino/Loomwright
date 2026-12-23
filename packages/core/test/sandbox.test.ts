@@ -6,6 +6,8 @@ import { join } from "node:path";
 import {
   checkoutPolicy,
   envPassthroughNames,
+  gitCommonDir,
+  gitWritableDirs,
   macosBackend,
   protectedInWorktree,
   SANDBOX_ENV_PASSTHROUGH,
@@ -164,7 +166,7 @@ describe("policy builders", () => {
       });
       expect(policy.workspace).toBe(workspace);
       expect(policy.writable).toEqual([worktree]);
-      expect(policy.readOnly).toEqual(protectedInWorktree(worktree));
+      expect(policy.readOnly).toEqual([...protectedInWorktree(worktree), join(workspace, ".git")]);
       expect(policy.writableInside).toEqual([gitDir, objects, cache]);
       expect(policy.home).toBe(home);
       expect(policy.network).toBe("deny");
@@ -247,6 +249,34 @@ describe("policy builders", () => {
       for (const suffix of ["example", "sample", "template", "dist", "defaults"]) {
         expect(denied).not.toContain(join(workspace, `.env.${suffix}`));
       }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("scenario: a linked worktree mounts its common git dir read-only", () => {
+    const base = mkdtempSync(join(tmpdir(), "loomwright-sandbox-common-git-"));
+    try {
+      const workspace = join(base, "ws");
+      const worktree = join(workspace, ".factory", "worktrees", "c", "app", "1.1");
+      const admin = join(workspace, ".git", "worktrees", "1.1");
+      mkdirSync(worktree, { recursive: true });
+      mkdirSync(admin, { recursive: true });
+      writeFileSync(join(admin, "commondir"), "../..\n");
+      writeFileSync(join(worktree, ".git"), `gitdir: ${admin}\n`);
+
+      const common = join(workspace, ".git");
+      expect(gitCommonDir(worktree)).toBe(common);
+      expect(gitWritableDirs(worktree)).toEqual([admin, join(common, "objects")]);
+      const policy = checkoutPolicy(workspace, worktree, [], undefined);
+      expect(policy.readOnly).toContain(common);
+      expect(policy.writableInside).toEqual([admin, join(common, "objects")]);
+
+      const plain = join(base, "plain");
+      mkdirSync(join(plain, ".git"), { recursive: true });
+      expect(gitCommonDir(plain)).toBeUndefined();
+      const plainPolicy = checkoutPolicy(workspace, plain, [], undefined);
+      expect(plainPolicy.readOnly).toEqual(protectedInWorktree(plain));
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

@@ -11,7 +11,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitWritableDirs, protectedInWorktree, type SandboxPolicy } from "../src/policy/sandbox.ts";
+import {
+  gitCommonDir,
+  gitWritableDirs,
+  protectedInWorktree,
+  type SandboxPolicy,
+} from "../src/policy/sandbox.ts";
 import {
   type BubblewrapDirEntry,
   BWRAP_FALLBACK,
@@ -506,6 +511,26 @@ describe("bubblewrap argv", () => {
     expect(mountIndex(argv, "--bind", join(GIT, "objects"))).toBeGreaterThan(gitReadOnlyAt);
   });
 
+  test("scenario: linked worktree common git dir is mounted read-only before writes", () => {
+    const common = join(WORKSPACE, ".git");
+    const admin = join(common, "worktrees", "1.1");
+    const policy = snapshotPolicy({
+      readOnly: [...protectedInWorktree(WORKTREE), common],
+      writableInside: [admin, join(common, "objects"), CACHE],
+    });
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      exists: () => true,
+      isDirectory: () => false,
+      readdir: () => [],
+    });
+    const commonAt = mountIndex(argv, "--ro-bind", common);
+    expect(commonAt).toBeGreaterThan(-1);
+    expect(mountIndex(argv, "--bind", admin)).toBeGreaterThan(commonAt);
+    expect(mountIndex(argv, "--bind", join(common, "objects"))).toBeGreaterThan(commonAt);
+  });
+
   test("scenario: credentials and secrets are not mounted", () => {
     const secretDir = join(WORKTREE, ".ssh");
     const secretFile = join(WORKTREE, ".env");
@@ -673,10 +698,11 @@ function makeFixture(prefix: string): Fixture {
 }
 
 function livePolicy(fx: Fixture, overrides: Partial<SandboxPolicy> = {}): SandboxPolicy {
+  const common = gitCommonDir(fx.wt);
   return {
     workspace: fx.ws,
     writable: [fx.wt],
-    readOnly: protectedInWorktree(fx.wt),
+    readOnly: [...protectedInWorktree(fx.wt), ...(common === undefined ? [] : [common])],
     writableInside: [...gitWritableDirs(fx.wt), fx.cache],
     readDenied: [join(fx.home, ".aws"), join(fx.home, ".ssh"), join(fx.home, ".config", "gh")],
     home: fx.home,

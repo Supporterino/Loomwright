@@ -90,29 +90,53 @@ export function sandboxCommand(profile: string, shell: string, command: string):
   return `exec ${shQuote(SANDBOX_EXEC)} -p ${shQuote(profile)} ${shQuote(shell)} -c ${shQuote(command)}`;
 }
 
+interface GitDirs {
+  readonly admin: string;
+  readonly common: string;
+}
+
+/** Resolve a linked worktree's admin and common git dirs; undefined for a plain `.git` dir. */
+function linkedGitDirs(worktree: string): GitDirs | undefined {
+  const dotGit = join(worktree, ".git");
+  let admin = dotGit;
+  try {
+    const text = readFileSync(dotGit, "utf8");
+    const m = text.match(/^gitdir:\s*(.+)$/m);
+    if (m?.[1]) admin = isAbsolute(m[1].trim()) ? m[1].trim() : resolve(worktree, m[1].trim());
+  } catch {
+    // `.git` is a directory (a plain checkout): its index and objects live there.
+    return undefined;
+  }
+  let common = admin;
+  try {
+    const rel = readFileSync(join(admin, "commondir"), "utf8").trim();
+    common = isAbsolute(rel) ? rel : resolve(admin, rel);
+  } catch {
+    // Not a linked worktree: the gitdir is the common dir.
+  }
+  return { admin, common };
+}
+
 /**
  * Git directories a worktree needs to write for `git status`/`git add`: its own admin dir
  * (`.git` file → gitdir) and the shared object store. Refs, config and hooks stay read-only.
  */
 export function gitWritableDirs(worktree: string): string[] {
   const dotGit = join(worktree, ".git");
-  let gitDir = dotGit;
-  try {
-    const text = readFileSync(dotGit, "utf8");
-    const m = text.match(/^gitdir:\s*(.+)$/m);
-    if (m?.[1]) gitDir = isAbsolute(m[1].trim()) ? m[1].trim() : resolve(worktree, m[1].trim());
-  } catch {
-    // `.git` is a directory (a plain checkout): its index and objects live there.
+  const dirs = linkedGitDirs(worktree);
+  if (dirs === undefined) {
     return [join(dotGit, "index"), join(dotGit, "index.lock"), join(dotGit, "objects")];
   }
-  let common = gitDir;
-  try {
-    const rel = readFileSync(join(gitDir, "commondir"), "utf8").trim();
-    common = isAbsolute(rel) ? rel : resolve(gitDir, rel);
-  } catch {
-    // Not a linked worktree: the gitdir is the common dir.
-  }
-  return [gitDir, join(common, "objects")];
+  return [dirs.admin, join(dirs.common, "objects")];
+}
+
+/**
+ * The shared git dir (HEAD, refs, config) a linked worktree must read; undefined when `.git`
+ * is its own directory. Callers mount it read-only so git can resolve refs and config.
+ */
+export function gitCommonDir(worktree: string): string | undefined {
+  const dirs = linkedGitDirs(worktree);
+  return dirs !== undefined && dirs.common !== dirs.admin ? dirs.common : undefined;
 }
 
 /** Factory-owned paths inside a worktree (single-repo layout) that agents must not write. */
@@ -297,10 +321,11 @@ export function checkoutPolicy(
   options: CheckoutPolicyOptions = {},
 ): SandboxPolicy {
   const denySecretReads = options.denySecretReads === true;
+  const commonGitDir = gitCommonDir(dir);
   return {
     workspace,
     writable: [dir],
-    readOnly: protectedInWorktree(dir),
+    readOnly: [...protectedInWorktree(dir), ...(commonGitDir === undefined ? [] : [commonGitDir])],
     writableInside: [...gitWritableDirs(dir), ...extra],
     readDenied: sandboxReadDenied(workspace, home, denySecretReads),
     ...(home === undefined ? {} : { home }),
