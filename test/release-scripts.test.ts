@@ -136,6 +136,16 @@ describe("release workflows", () => {
     expect(RELEASE_WORKFLOW).toContain('"$PREFIX/bin/loomwright" --version');
   });
 
+  test("Ubuntu CI installs bubblewrap before bun run test and keeps macos-latest", () => {
+    const install = CI_WORKFLOW.indexOf("apt-get install -y bubblewrap");
+    const testStep = CI_WORKFLOW.indexOf("run: bun run test");
+    expect(install).toBeGreaterThan(-1);
+    expect(testStep).toBeGreaterThan(install);
+    expect(CI_WORKFLOW).toContain("if: runner.os == 'Linux'");
+    expect(CI_WORKFLOW).toContain("kernel.apparmor_restrict_unprivileged_userns=0");
+    expect(CI_WORKFLOW).toContain("os: [ubuntu-24.04, macos-latest]");
+  });
+
   test("trusted publishing is untouched", () => {
     expect(RELEASE_WORKFLOW).toMatch(/^\s+environment: npm$/m);
     expect(RELEASE_WORKFLOW).toMatch(/^\s+id-token: write$/m);
