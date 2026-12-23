@@ -314,7 +314,10 @@ function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
   if (ctx.role === "implementer" || ctx.role === "tester")
-    return checkoutPolicy(workspace, ctx.directory, [], home, { denySecretReads: true, network });
+    return checkoutPolicy(workspace, ctx.directory, [join(workspace, ".factory", "cache")], home, {
+      denySecretReads: true,
+      network,
+    });
   const writable =
     ctx.role === "architect"
       ? [

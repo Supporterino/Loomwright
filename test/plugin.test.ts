@@ -434,6 +434,8 @@ describe("plugin guards", () => {
       image: process.env.AI_FACTORY_SANDBOX_IMAGE,
     };
     try {
+      const cache = join(ws, ".factory", "cache");
+      mkdirSync(cache, { recursive: true });
       process.env.AI_FACTORY_SANDBOX = "bubblewrap";
       delete process.env.AI_FACTORY_SANDBOX_NETWORK;
       delete process.env.AI_FACTORY_SANDBOX_IMAGE;
@@ -447,6 +449,7 @@ describe("plugin guards", () => {
       expect(bwrap.command).toContain("bwrap");
       expect(bwrap.command).toContain("--die-with-parent");
       expect(bwrap.command).not.toContain("--unshare-net");
+      expect(bwrap.command).toContain(`'--bind' '${cache}' '${cache}'`);
       expect(bwrap.command).toContain("AI_FACTORY_SANDBOX=wrapped");
       expect(bwrapEnv).toEqual({ PATH: "/bin", AI_FACTORY_SANDBOX: "wrapped" });
 
@@ -466,6 +469,7 @@ describe("plugin guards", () => {
         expect(container.command).toContain("'--pull=never'");
         expect(container.command).toContain("registry.example/tools:1");
         expect(container.command).toContain("'--network' 'none'");
+        expect(container.command).toContain(`'-v' '${cache}:${cache}:rw'`);
         expect(containerEnv).toEqual({ PATH: "/bin", AI_FACTORY_SANDBOX: "wrapped" });
       }
 
