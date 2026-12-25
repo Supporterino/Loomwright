@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
+import { SANDBOX_HOME_READ_DENY } from "./sandbox-home-deny.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
 import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
@@ -57,30 +58,6 @@ export interface ContainerBackendOptions {
   readonly platform?: NodeJS.Platform;
 }
 
-/** Credential paths under `$HOME` that are never mounted. */
-const HOME_CREDENTIAL_PATHS = [
-  ".ssh",
-  ".aws",
-  ".azure",
-  ".kube",
-  ".gnupg",
-  ".config/gcloud",
-  ".config/gh",
-  ".config/op",
-  ".local/share/opencode",
-  ".docker",
-  ".netrc",
-  ".npmrc",
-  ".pypirc",
-  ".git-credentials",
-  ".vault-token",
-  ".pgpass",
-  ".cargo/credentials",
-  ".cargo/credentials.toml",
-  ".terraform.d/credentials.tfrc.json",
-  "Library/Keychains",
-];
-
 const RUNTIME_SOCKETS = ["/var/run/docker.sock", "/run/podman/podman.sock"];
 
 /** Credential helpers and SSH are disabled inside the container. */
@@ -120,7 +97,7 @@ function forbiddenMount(path: string, policy: SandboxPolicy): string | undefined
   if (policy.home !== undefined) {
     const home = resolve(policy.home);
     if (target === home) return "the home directory";
-    for (const rel of HOME_CREDENTIAL_PATHS) {
+    for (const rel of SANDBOX_HOME_READ_DENY) {
       const credential = join(home, rel);
       if (containsPath(credential, target)) return `credential path ${credential}`;
     }

@@ -284,6 +284,30 @@ function realPathOf(abs, depth = 0) {
 import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync2, statSync as statSync5 } from "fs";
 import { isAbsolute as isAbsolute6, join as join7, resolve as resolve6 } from "path";
 
+// packages/core/src/policy/sandbox-home-deny.ts
+var SANDBOX_HOME_READ_DENY = [
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".gnupg",
+  ".config/gcloud",
+  ".config/gh",
+  ".config/op",
+  ".local/share/opencode",
+  ".docker",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+  ".vault-token",
+  ".pgpass",
+  ".cargo/credentials",
+  ".cargo/credentials.toml",
+  ".terraform.d/credentials.tfrc.json",
+  "Library/Keychains"
+];
+
 // packages/core/src/policy/sandbox-macos.ts
 import { existsSync as existsSync3 } from "fs";
 import { isAbsolute, join as join4, relative } from "path";
@@ -334,28 +358,6 @@ var HOME_WRITE_DENY = [
   "go/bin"
 ];
 var SYSTEM_WRITE_DENY = ["/opt/homebrew", "/usr/local/bin", "/usr/local/sbin"];
-var HOME_READ_DENY = [
-  ".ssh",
-  ".aws",
-  ".azure",
-  ".kube",
-  ".gnupg",
-  ".config/gcloud",
-  ".config/gh",
-  ".config/op",
-  ".local/share/opencode",
-  ".docker/config.json",
-  ".netrc",
-  ".npmrc",
-  ".pypirc",
-  ".git-credentials",
-  ".vault-token",
-  ".pgpass",
-  ".cargo/credentials",
-  ".cargo/credentials.toml",
-  ".terraform.d/credentials.tfrc.json",
-  "Library/Keychains"
-];
 var sbString = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
 var subpath = (p) => `(subpath ${sbString(realPathOf(p))})`;
 var isStrictAncestor = (parent, child) => {
@@ -379,7 +381,7 @@ function seatbeltProfile(policy) {
     lines.push(`(allow file-write* ${(policy.writableInside ?? []).map(subpath).join(" ")})`);
   if (home !== undefined) {
     lines.push(`(deny file-write* ${HOME_WRITE_DENY.map((p) => subpath(join4(home, p))).join(" ")})`);
-    lines.push(`(deny file-read* ${HOME_READ_DENY.map((p) => subpath(join4(home, p))).join(" ")})`);
+    lines.push(`(deny file-read* ${SANDBOX_HOME_READ_DENY.map((p) => subpath(join4(home, p))).join(" ")})`);
   }
   lines.push(`(deny file-write* ${SYSTEM_WRITE_DENY.map(subpath).join(" ")})`);
   if (policy.denySecretReads === true)
@@ -7134,28 +7136,6 @@ function validateContainerImage(image) {
   }
   return image;
 }
-var HOME_CREDENTIAL_PATHS = [
-  ".ssh",
-  ".aws",
-  ".azure",
-  ".kube",
-  ".gnupg",
-  ".config/gcloud",
-  ".config/gh",
-  ".config/op",
-  ".local/share/opencode",
-  ".docker",
-  ".netrc",
-  ".npmrc",
-  ".pypirc",
-  ".git-credentials",
-  ".vault-token",
-  ".pgpass",
-  ".cargo/credentials",
-  ".cargo/credentials.toml",
-  ".terraform.d/credentials.tfrc.json",
-  "Library/Keychains"
-];
 var RUNTIME_SOCKETS = ["/var/run/docker.sock", "/run/podman/podman.sock"];
 var DENIAL_ENV = [
   "GIT_ASKPASS=/bin/false",
@@ -7184,7 +7164,7 @@ function forbiddenMount(path, policy) {
     const home = resolve5(policy.home);
     if (target === home)
       return "the home directory";
-    for (const rel of HOME_CREDENTIAL_PATHS) {
+    for (const rel of SANDBOX_HOME_READ_DENY) {
       const credential = join6(home, rel);
       if (containsPath(credential, target))
         return `credential path ${credential}`;
@@ -7433,28 +7413,6 @@ function protectedInWorktree(worktree) {
     ".gitmodules"
   ].map((p) => join7(worktree, p));
 }
-var SANDBOX_HOME_READ_DENY = [
-  ".ssh",
-  ".aws",
-  ".azure",
-  ".kube",
-  ".gnupg",
-  ".config/gcloud",
-  ".config/gh",
-  ".config/op",
-  ".local/share/opencode",
-  ".docker/config.json",
-  ".netrc",
-  ".npmrc",
-  ".pypirc",
-  ".git-credentials",
-  ".vault-token",
-  ".pgpass",
-  ".cargo/credentials",
-  ".cargo/credentials.toml",
-  ".terraform.d/credentials.tfrc.json",
-  "Library/Keychains"
-];
 var WORKSPACE_SECRET_ROOTS = [
   ".env",
   ".netrc",

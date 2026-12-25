@@ -24,6 +24,7 @@ import {
   protectedInWorktree,
   SANDBOX_ENV_PASSTHROUGH,
   SANDBOX_EXEC,
+  SANDBOX_HOME_READ_DENY,
   type SandboxPolicy,
   sandboxArgv,
   sandboxCommand,
@@ -33,7 +34,7 @@ import {
   selectSandboxBackend,
 } from "../src/policy/sandbox.ts";
 import { bubblewrapArgv } from "../src/policy/sandbox-bubblewrap.ts";
-import { containerBackend } from "../src/policy/sandbox-container.ts";
+import { ContainerPolicyError, containerBackend } from "../src/policy/sandbox-container.ts";
 import { createSecretScanCache, type SecretScanHost } from "../src/policy/sandbox-mask.ts";
 
 describe("sandboxEnabled", () => {
@@ -144,6 +145,22 @@ describe("SandboxBackend and SandboxPolicy", () => {
     expect(profile).toContain("(deny file-read-data");
     expect(profile).toContain("\\.env(\\.[^/]*)?");
     expect(profile).toContain("\\.env\\.(example|sample|template|dist|defaults)");
+  });
+
+  test("the shared HOME credential list protects every sandbox backend", () => {
+    const home = "/tmp/ai-factory-sbx-home";
+    const policy = basePolicy();
+    const profile = seatbeltProfile(policy);
+    const denied = sandboxReadDenied(policy.workspace, home, false);
+    const docker = containerBackend("docker");
+    for (const rel of SANDBOX_HOME_READ_DENY) {
+      const path = join(home, rel);
+      expect(profile).toContain(`(subpath "${realPathOf(path)}")`);
+      expect(denied).toContain(path);
+      expect(() => docker.wrap(["/bin/sh"], { ...policy, writable: [path] })).toThrow(
+        ContainerPolicyError,
+      );
+    }
   });
 
   test("macOS ignores the network setting", () => {

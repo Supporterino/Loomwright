@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { SANDBOX_HOME_READ_DENY } from "./sandbox-home-deny.ts";
 import { SANDBOX_EXEC } from "./sandbox-macos.ts";
 import {
   createSecretScanCache,
@@ -18,6 +19,7 @@ import { detectSandboxAvailability, selectSandboxBackend } from "./sandbox-selec
  * (`sandbox-bubblewrap.ts`). Docker and Podman containers are opt-in (`sandbox-container.ts`).
  */
 
+export { SANDBOX_HOME_READ_DENY } from "./sandbox-home-deny.ts";
 export { macosBackend, SANDBOX_EXEC, sandboxArgv, seatbeltProfile } from "./sandbox-macos.ts";
 export type {
   NetworkSetting,
@@ -167,30 +169,6 @@ export function protectedInWorktree(worktree: string): string[] {
     ".gitmodules",
   ].map((p) => join(worktree, p));
 }
-
-/** Credential paths under `$HOME` no sandboxed program may read. */
-export const SANDBOX_HOME_READ_DENY = [
-  ".ssh",
-  ".aws",
-  ".azure",
-  ".kube",
-  ".gnupg",
-  ".config/gcloud",
-  ".config/gh",
-  ".config/op",
-  ".local/share/opencode",
-  ".docker/config.json",
-  ".netrc",
-  ".npmrc",
-  ".pypirc",
-  ".git-credentials",
-  ".vault-token",
-  ".pgpass",
-  ".cargo/credentials",
-  ".cargo/credentials.toml",
-  ".terraform.d/credentials.tfrc.json",
-  "Library/Keychains",
-] as const;
 
 /** Workspace secret candidates always named even when absent. */
 const WORKSPACE_SECRET_ROOTS = [

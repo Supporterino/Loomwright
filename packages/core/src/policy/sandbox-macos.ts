@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { realPathOf } from "./realpath.ts";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
+import { SANDBOX_HOME_READ_DENY } from "./sandbox-home-deny.ts";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
@@ -59,30 +60,6 @@ const HOME_WRITE_DENY = [
 /** Directories on PATH where a planted binary would shadow a tool the factory runs. */
 const SYSTEM_WRITE_DENY = ["/opt/homebrew", "/usr/local/bin", "/usr/local/sbin"];
 
-/** Credentials no agent program may read. */
-const HOME_READ_DENY = [
-  ".ssh",
-  ".aws",
-  ".azure",
-  ".kube",
-  ".gnupg",
-  ".config/gcloud",
-  ".config/gh",
-  ".config/op",
-  ".local/share/opencode",
-  ".docker/config.json",
-  ".netrc",
-  ".npmrc",
-  ".pypirc",
-  ".git-credentials",
-  ".vault-token",
-  ".pgpass",
-  ".cargo/credentials",
-  ".cargo/credentials.toml",
-  ".terraform.d/credentials.tfrc.json",
-  "Library/Keychains",
-];
-
 const sbString = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const subpath = (p: string): string => `(subpath ${sbString(realPathOf(p))})`;
 
@@ -114,7 +91,9 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
     lines.push(
       `(deny file-write* ${HOME_WRITE_DENY.map((p) => subpath(join(home, p))).join(" ")})`,
     );
-    lines.push(`(deny file-read* ${HOME_READ_DENY.map((p) => subpath(join(home, p))).join(" ")})`);
+    lines.push(
+      `(deny file-read* ${SANDBOX_HOME_READ_DENY.map((p) => subpath(join(home, p))).join(" ")})`,
+    );
   }
   lines.push(`(deny file-write* ${SYSTEM_WRITE_DENY.map(subpath).join(" ")})`);
   if (policy.denySecretReads === true) lines.push(...secretReadRules(policy.workspace));
