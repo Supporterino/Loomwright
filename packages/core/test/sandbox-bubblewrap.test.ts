@@ -566,7 +566,7 @@ describe("bubblewrap argv", () => {
     expect(mountIndex(argv, "--bind", join(GIT, "objects"))).toBeGreaterThan(gitWritableAt);
   });
 
-  test("scenario: missing protected worktree paths are masked", () => {
+  test("scenario: protected worktree paths stay read-only: absent paths are skipped", () => {
     const host = fakeHost([WORKTREE, GIT], [WORKTREE, GIT]);
     const policy = snapshotPolicy({
       writable: [WORKTREE],
@@ -583,26 +583,19 @@ describe("bubblewrap argv", () => {
     expect(writableAt).toBeGreaterThan(-1);
     const gitAt = mountIndex(argv, "--ro-bind", GIT);
     expect(gitAt).toBeGreaterThan(writableAt);
+    // Absent paths must not be mounted or masked: bwrap would create them inside the rw bind.
     for (const name of [
       ".opencode",
       ".agents/skills",
       ".factory",
       "factory-records",
       "openspec/specs",
+      "AGENTS.md",
+      "factory.config.jsonc",
+      "factory.lock.json",
+      ".gitmodules",
     ]) {
-      const path = join(WORKTREE, name);
-      const maskAt = argv.findIndex(
-        (token, index) => token === "--tmpfs" && argv[index + 1] === path,
-      );
-      expect(maskAt, name).toBeGreaterThan(writableAt);
-    }
-    for (const name of ["AGENTS.md", "factory.config.jsonc", "factory.lock.json", ".gitmodules"]) {
-      const path = join(WORKTREE, name);
-      const maskAt = argv.findIndex(
-        (token, index) =>
-          token === "--ro-bind" && argv[index + 1] === "/dev/null" && argv[index + 2] === path,
-      );
-      expect(maskAt, name).toBeGreaterThan(writableAt);
+      expect(argv, name).not.toContain(join(WORKTREE, name));
     }
   });
 

@@ -241,7 +241,7 @@ describe("container sandbox backend", () => {
       `${WT}/.git/objects:${WT}/.git/objects:rw`,
       "/ws/.factory/cache:/ws/.factory/cache:rw",
     ]);
-    expect(hasSequence(argv, ["--tmpfs", `${WT}/.opencode`])).toBe(true);
+    expect(argv).not.toContain(`${WT}/.opencode`);
     const joined = argv.join(" ");
     for (const forbidden of [
       "/ws/.factory/opencode",
@@ -253,7 +253,7 @@ describe("container sandbox backend", () => {
     }
   });
 
-  test("scenario: missing protected worktree paths are masked", () => {
+  test("scenario: protected worktree paths stay read-only: absent paths are skipped", () => {
     const gitDir = `${WT}/.git`;
     const host = fakeHost([WT, gitDir], [WT, gitDir]);
     const policy = taskPolicy({
@@ -265,20 +265,20 @@ describe("container sandbox backend", () => {
       ["/bin/sh", "-c", "true"],
       policy,
     );
-    const mounts = mountsOf(argv);
-    expect(mounts[0]).toBe(`${WT}:${WT}:rw`);
-    expect(mounts).toContain(`${gitDir}:${gitDir}:ro`);
+    expect(mountsOf(argv)).toEqual([`${WT}:${WT}:rw`, `${gitDir}:${gitDir}:ro`]);
+    // Absent paths must not be masked: the runtime would create them inside the rw bind.
     for (const name of [
       ".opencode",
       ".agents/skills",
       ".factory",
       "factory-records",
       "openspec/specs",
+      "AGENTS.md",
+      "factory.config.jsonc",
+      "factory.lock.json",
+      ".gitmodules",
     ]) {
-      expect(hasSequence(argv, ["--tmpfs", `${WT}/${name}`]), name).toBe(true);
-    }
-    for (const name of ["AGENTS.md", "factory.config.jsonc", "factory.lock.json", ".gitmodules"]) {
-      expect(mounts, name).toContain(`/dev/null:${WT}/${name}:ro`);
+      expect(argv, name).not.toContain(`${WT}/${name}`);
     }
   });
 

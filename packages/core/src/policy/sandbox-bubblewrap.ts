@@ -3,7 +3,7 @@ import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { scrubList } from "../runtime/credentials.ts";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
-import { missingReadOnlyPaths, resolveMountOverrides } from "./sandbox-mounts.ts";
+import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
 /**
  * Bubblewrap (`bwrap`) backend for Linux agent shells and gates (ADR-0065). It builds a new
@@ -156,12 +156,10 @@ export function bubblewrapArgv(
   for (const path of readOnly) addMount("ro", path);
   for (const path of policy.writableInside ?? []) addMount("rw", path);
 
-  const writableMounts = mounts.filter((mount) => mount.mode === "rw").map((mount) => mount.path);
   const masked = collectMaskPaths(policy, mounts, host).map((path) => ({
     path,
     directory: host.isDirectory(path),
   }));
-  masked.push(...missingReadOnlyPaths(policy, host, writableMounts));
 
   const argv: string[] = [
     bwrapPath,

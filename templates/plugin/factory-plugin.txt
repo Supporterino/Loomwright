@@ -6882,34 +6882,11 @@ function scrubList() {
 }
 
 // packages/core/src/policy/sandbox-mounts.ts
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute3, relative as relative3, resolve as resolve3 } from "path";
+import { dirname as dirname3, isAbsolute as isAbsolute3, relative as relative3, resolve as resolve3 } from "path";
 var isStrictAncestor2 = (parent, child) => {
   const rel = relative3(parent, child);
   return rel !== "" && !rel.startsWith("..") && !isAbsolute3(rel);
 };
-function looksLikeDirectory(path) {
-  const name = basename2(path);
-  if (name === ".git" || name === ".gitmodules")
-    return false;
-  return !name.includes(".", 1);
-}
-function missingReadOnlyPaths(policy, host, writable) {
-  const writablePaths = writable.map((path) => resolve3(path));
-  if (writablePaths.length === 0)
-    return [];
-  const missing = [];
-  const seen = new Set;
-  for (const raw of policy.readOnly ?? []) {
-    const path = resolve3(raw);
-    if (seen.has(path) || host.exists(path))
-      continue;
-    if (!writablePaths.some((parent) => isStrictAncestor2(parent, path)))
-      continue;
-    seen.add(path);
-    missing.push({ path, directory: looksLikeDirectory(path) });
-  }
-  return missing;
-}
 function resolveMountOverrides(policy, host) {
   const readOnly = (policy.readOnly ?? []).map((path) => resolve3(path));
   const readOnlySet = new Set(readOnly);
@@ -7052,12 +7029,10 @@ function bubblewrapArgv(command, policy, options = {}) {
     addMount("ro", path);
   for (const path of policy.writableInside ?? [])
     addMount("rw", path);
-  const writableMounts = mounts.filter((mount) => mount.mode === "rw").map((mount) => mount.path);
   const masked = collectMaskPaths(policy, mounts, host).map((path) => ({
     path,
     directory: host.isDirectory(path)
   }));
-  masked.push(...missingReadOnlyPaths(policy, host, writableMounts));
   const argv = [
     bwrapPath,
     "--die-with-parent",
@@ -7273,7 +7248,6 @@ function containerMounts(policy, host) {
     path,
     directory: host.isDirectory(path)
   }));
-  masked.push(...missingReadOnlyPaths(policy, host, writable));
   const maskArgs = masked.flatMap((mask) => mask.directory ? ["--tmpfs", mask.path] : ["-v", `/dev/null:${mask.path}:ro`]);
   return [...mountArgs, ...maskArgs];
 }
@@ -7821,7 +7795,7 @@ import { join as join9 } from "path";
 var sessionContextFile = (workspace, sessionId) => join9(workspace, ".factory", "sessions", `${sessionId}.json`);
 
 // packages/core/src/policy/shell.ts
-import { basename as basename3, dirname as dirname4, isAbsolute as isAbsolute8, join as join10, normalize as normalize2, relative as relative7, resolve as resolve8 } from "path";
+import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute8, join as join10, normalize as normalize2, relative as relative7, resolve as resolve8 } from "path";
 
 // packages/core/src/policy/script-text.ts
 function execSinkLiterals(source) {
@@ -9613,7 +9587,7 @@ function checkRm(state, args) {
     const abs = resolvePath(state, t);
     if (abs === undefined)
       return block(`rm \`${t}\` depends on an unknown variable or directory`);
-    const where = locate(state, join10(real(state, dirname4(abs)), basename3(abs)));
+    const where = locate(state, join10(real(state, dirname4(abs)), basename2(abs)));
     if (where.rel === undefined) {
       if (!where.temp)
         block(`rm \`${t}\` is outside the session directory`);
@@ -9629,9 +9603,9 @@ function checkLn(state, args) {
   const symbolic = flags(args).has("-s") || flags(args).has("--symbolic");
   const dir = optionValues(args, "t", ["--target-directory"])[0];
   const p = positionals(args).filter((x) => x !== dir);
-  const pairs = dir !== undefined ? p.map((t) => ({ target: t, link: join10(dir, basename3(t)) })) : p.length === 1 ? [{ target: p[0] ?? "", link: basename3(p[0] ?? "") }] : p.slice(0, -1).map((t) => ({
+  const pairs = dir !== undefined ? p.map((t) => ({ target: t, link: join10(dir, basename2(t)) })) : p.length === 1 ? [{ target: p[0] ?? "", link: basename2(p[0] ?? "") }] : p.slice(0, -1).map((t) => ({
     target: t,
-    link: p.length > 2 ? join10(p.at(-1) ?? "", basename3(t)) : p.at(-1) ?? ""
+    link: p.length > 2 ? join10(p.at(-1) ?? "", basename2(t)) : p.at(-1) ?? ""
   }));
   for (const { target, link } of pairs) {
     checkWrite(state, link, "ln creates");

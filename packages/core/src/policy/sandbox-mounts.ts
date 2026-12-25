@@ -1,4 +1,4 @@
-import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { SandboxPolicy } from "./sandbox.ts";
 import type { MaskHost } from "./sandbox-mask.ts";
 
@@ -15,43 +15,6 @@ const isStrictAncestor = (parent: string, child: string): boolean => {
   const rel = relative(parent, child);
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 };
-
-export interface MissingReadOnlyPath {
-  readonly path: string;
-  readonly directory: boolean;
-}
-
-/** Protected paths without a file-like name are directories (tmpfs); dotted names are files. */
-function looksLikeDirectory(path: string): boolean {
-  const name = basename(path);
-  if (name === ".git" || name === ".gitmodules") return false;
-  return !name.includes(".", 1);
-}
-
-/**
- * Missing `readOnly` paths inside a mounted writable path would otherwise be creatable through
- * the rw bind. Backends reserve them with an empty read-only placeholder mask.
- * shortcut: the absent mount target is created by the runtime inside the rw bind; upgrade if a
- * backend can reserve absent paths without touching the host.
- */
-export function missingReadOnlyPaths(
-  policy: SandboxPolicy,
-  host: MaskHost,
-  writable: readonly string[],
-): MissingReadOnlyPath[] {
-  const writablePaths = writable.map((path) => resolve(path));
-  if (writablePaths.length === 0) return [];
-  const missing: MissingReadOnlyPath[] = [];
-  const seen = new Set<string>();
-  for (const raw of policy.readOnly ?? []) {
-    const path = resolve(raw);
-    if (seen.has(path) || host.exists(path)) continue;
-    if (!writablePaths.some((parent) => isStrictAncestor(parent, path))) continue;
-    seen.add(path);
-    missing.push({ path, directory: looksLikeDirectory(path) });
-  }
-  return missing;
-}
 
 /**
  * A missing writableInside child of a read-only directory (git's `.git/index.lock`) cannot be

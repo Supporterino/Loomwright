@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
-import { missingReadOnlyPaths, resolveMountOverrides } from "./sandbox-mounts.ts";
+import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
 /**
  * Docker/Podman sandbox backend. The container runs with a read-only root filesystem, only
@@ -239,7 +239,6 @@ function containerMounts(policy: SandboxPolicy, host: MaskHost): string[] {
     path,
     directory: host.isDirectory(path),
   }));
-  masked.push(...missingReadOnlyPaths(policy, host, writable));
   const maskArgs = masked.flatMap((mask) =>
     mask.directory ? ["--tmpfs", mask.path] : ["-v", `/dev/null:${mask.path}:ro`],
   );

@@ -71,7 +71,7 @@ The sandbox keeps these writable `.factory/cache` directories for agent shells, 
 | `GOLANGCI_LINT_CACHE`   | `.factory/cache/golangci-lint`       |
 | `CARGO_TARGET_DIR`      | `.factory/cache/cargo-target/<repo>` |
 
-The bubblewrap backend also bind-mounts host toolchain roots read-only. Protected worktree paths are mounted read-only or masked even when they do not exist yet, so sandboxed commands cannot create them.
+The bubblewrap backend also bind-mounts host toolchain roots read-only. Existing protected worktree paths are mounted read-only or masked; absent ones are left unmasked so the runtime does not create placeholder files in the worktree.
 
 ## Edit the configuration
 
