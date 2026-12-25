@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -705,6 +706,84 @@ describe("bubblewrap argv", () => {
     expect(gateArgv).not.toContain(opencodeDir);
   });
 
+  test("bwrap masks symlinked secrets at their resolved target", () => {
+    const secretLink = join(WORKTREE, ".env");
+    const secretTarget = join(WORKTREE, "secrets", "local.env");
+    const outsideLink = join(WORKTREE, ".netrc");
+    const outsideTarget = "/bwrap-outside/secrets.env";
+    const host = fakeHost(
+      [WORKTREE, secretLink, secretTarget, outsideLink],
+      [WORKTREE, join(WORKTREE, "secrets")],
+      {
+        [WORKTREE]: [
+          { name: ".env", directory: false, symlink: true },
+          { name: ".netrc", directory: false, symlink: true },
+        ],
+      },
+    );
+    const links = new Map([
+      [secretLink, secretTarget],
+      [outsideLink, outsideTarget],
+    ]);
+    const policy = snapshotPolicy({
+      writable: [WORKTREE],
+      readOnly: [],
+      writableInside: [],
+      readDenied: [],
+      denySecretReads: true,
+    });
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      ...host,
+      realpath: (path) => links.get(path) ?? path,
+    });
+    expect(hasSequence(argv, ["--ro-bind", "/dev/null", secretTarget])).toBe(true);
+    expect(hasSequence(argv, ["--ro-bind", "/dev/null", secretLink])).toBe(false);
+    expect(hasSequence(argv, ["--ro-bind", "/dev/null", outsideLink])).toBe(false);
+    expect(argv).not.toContain(outsideTarget);
+  });
+
+  test("bwrap resolves symlinked protected paths inside mounts and skips escaping ones", () => {
+    const opencodeLink = join(WORKTREE, ".opencode");
+    const opencodeTarget = join(WORKTREE, "real-opencode");
+    const agentsLink = join(WORKTREE, "AGENTS.md");
+    const outsideTarget = "/bwrap-outside/AGENTS.md";
+    const host = fakeHost(
+      [WORKTREE, opencodeLink, opencodeTarget, agentsLink],
+      [WORKTREE, opencodeTarget],
+      {
+        [WORKTREE]: [
+          { name: ".opencode", directory: true, symlink: true },
+          { name: "AGENTS.md", directory: false, symlink: true },
+        ],
+      },
+    );
+    const links = new Map([
+      [opencodeLink, opencodeTarget],
+      [agentsLink, outsideTarget],
+    ]);
+    const policy = snapshotPolicy({
+      writable: [WORKTREE],
+      readOnly: [opencodeLink, agentsLink],
+      writableInside: [],
+      readDenied: [],
+      denySecretReads: false,
+    });
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      ...host,
+      realpath: (path) => links.get(path) ?? path,
+    });
+    const worktreeAt = mountIndex(argv, "--bind", WORKTREE);
+    expect(worktreeAt).toBeGreaterThan(-1);
+    expect(mountIndex(argv, "--ro-bind", opencodeTarget)).toBeGreaterThan(worktreeAt);
+    expect(mountIndex(argv, "--ro-bind", opencodeLink)).toBe(-1);
+    expect(mountIndex(argv, "--ro-bind", agentsLink)).toBe(-1);
+    expect(argv).not.toContain(outsideTarget);
+  });
+
   test("credential masking skips dependency, build and cache directories", () => {
     const src = join(WORKTREE, "src");
     const factoryDir = join(WORKTREE, ".factory");
@@ -1037,6 +1116,23 @@ describe.skipIf(!LIVE.usable)(
       expect(runShell("cat .env.example", policy, fx.wt).stdout).toBe("TOKEN=\n");
       const loose = livePolicy(fx, { denySecretReads: false });
       expect(runShell("cat .env", loose, fx.wt).stdout).toBe("TOKEN=x\n");
+    });
+
+    test("bwrap masks symlinked secrets and protects symlinked paths", () => {
+      const fx = makeFixture("lw-bwrap-symlinks-");
+      mkdirSync(join(fx.wt, "secrets"), { recursive: true });
+      writeFileSync(join(fx.wt, "secrets", "local.env"), "TOKEN=symlink\n");
+      symlinkSync("secrets/local.env", join(fx.wt, ".env"));
+      mkdirSync(join(fx.wt, "real-opencode", "agents"), { recursive: true });
+      writeFileSync(join(fx.wt, "real-opencode", "agents", "a.md"), "agent\n");
+      symlinkSync("real-opencode", join(fx.wt, ".opencode"));
+      const policy = livePolicy(fx);
+
+      const catEnv = runShell("cat .env", policy, fx.wt);
+      expect(catEnv.stdout).not.toContain("TOKEN=symlink");
+      expect(runShell("grep -r TOKEN=symlink .", policy, fx.wt).status).not.toBe(0);
+      expect(runShell("echo x > .opencode/agents/a.md", policy, fx.wt).status).not.toBe(0);
+      expect(readFileSync(join(fx.wt, "real-opencode", "agents", "a.md"), "utf8")).toBe("agent\n");
     });
 
     test("scenario: host toolchains are readable but not writable", () => {

@@ -6998,12 +6998,41 @@ function bubblewrapArgv(command, policy, options = {}) {
   const env = options.env ?? process.env;
   const bwrapPath = options.bwrapPath ?? resolveBwrapPath(env, host.exists) ?? BWRAP_FALLBACK;
   const home = policy.home === undefined ? undefined : normPath(policy.home);
+  const realpath = options.realpath ?? realPathOf;
+  const realMounts = new Map;
+  const realMountOf = (path) => {
+    const cached = realMounts.get(path);
+    if (cached !== undefined)
+      return cached;
+    const real = normPath(realpath(path));
+    realMounts.set(path, real);
+    return real;
+  };
+  const resolveNested = (path, current) => {
+    if (!current.some((mount) => isStrictAncestor3(mount.path, path)))
+      return path;
+    const real = normPath(realpath(path));
+    if (real === path)
+      return path;
+    for (const mount of current) {
+      const realMount = realMountOf(mount.path);
+      if (!isStrictAncestor3(realMount, real))
+        continue;
+      return resolve4(mount.path, relative4(realMount, real));
+    }
+    return;
+  };
   const mounts = [];
   const seenMounts = new Set;
   const addMount = (mode, raw) => {
-    const path = normPath(raw);
+    const candidate = normPath(raw);
+    if (!host.exists(candidate))
+      return;
+    const path = resolveNested(candidate, mounts);
+    if (path === undefined)
+      return;
     const key = `${mode}:${path}`;
-    if (seenMounts.has(key) || !host.exists(path))
+    if (seenMounts.has(key))
       return;
     seenMounts.add(key);
     mounts.push({ mode, path });
@@ -7029,10 +7058,15 @@ function bubblewrapArgv(command, policy, options = {}) {
     addMount("ro", path);
   for (const path of policy.writableInside ?? [])
     addMount("rw", path);
-  const masked = collectMaskPaths(policy, mounts, host).map((path) => ({
-    path,
-    directory: host.isDirectory(path)
-  }));
+  const masked = [];
+  const maskedPaths = new Set;
+  for (const raw of collectMaskPaths(policy, mounts, host)) {
+    const path = resolveNested(normPath(raw), mounts);
+    if (path === undefined || maskedPaths.has(path))
+      continue;
+    maskedPaths.add(path);
+    masked.push({ path, directory: host.isDirectory(path) });
+  }
   const argv = [
     bwrapPath,
     "--die-with-parent",

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { scrubList } from "../runtime/credentials.ts";
+import { realPathOf } from "./realpath.ts";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
 import { resolveMountOverrides } from "./sandbox-mounts.ts";
@@ -43,6 +44,7 @@ export interface BubblewrapArgvOptions {
   readonly exists?: (path: string) => boolean;
   readonly isDirectory?: (path: string) => boolean;
   readonly readdir?: (path: string) => readonly BubblewrapDirEntry[];
+  readonly realpath?: (path: string) => string;
 }
 
 type Host = MaskHost;
@@ -129,13 +131,41 @@ export function bubblewrapArgv(
   const env = options.env ?? process.env;
   const bwrapPath = options.bwrapPath ?? resolveBwrapPath(env, host.exists) ?? BWRAP_FALLBACK;
   const home = policy.home === undefined ? undefined : normPath(policy.home);
+  const realpath = options.realpath ?? realPathOf;
+  const realMounts = new Map<string, string>();
+  const realMountOf = (path: string): string => {
+    const cached = realMounts.get(path);
+    if (cached !== undefined) return cached;
+    const real = normPath(realpath(path));
+    realMounts.set(path, real);
+    return real;
+  };
+  /**
+   * A destination under an existing mount can already exist there as a host symlink, and
+   * bwrap refuses to mount on a symlink destination. Resolve such paths to their target
+   * inside a mounted root, or skip them when the target escapes every mount.
+   */
+  const resolveNested = (path: string, current: readonly Mount[]): string | undefined => {
+    if (!current.some((mount) => isStrictAncestor(mount.path, path))) return path;
+    const real = normPath(realpath(path));
+    if (real === path) return path;
+    for (const mount of current) {
+      const realMount = realMountOf(mount.path);
+      if (!isStrictAncestor(realMount, real)) continue;
+      return resolve(mount.path, relative(realMount, real));
+    }
+    return undefined;
+  };
 
   const mounts: Mount[] = [];
   const seenMounts = new Set<string>();
   const addMount = (mode: Mount["mode"], raw: string): void => {
-    const path = normPath(raw);
+    const candidate = normPath(raw);
+    if (!host.exists(candidate)) return;
+    const path = resolveNested(candidate, mounts);
+    if (path === undefined) return;
     const key = `${mode}:${path}`;
-    if (seenMounts.has(key) || !host.exists(path)) return;
+    if (seenMounts.has(key)) return;
     seenMounts.add(key);
     mounts.push({ mode, path });
   };
@@ -156,10 +186,14 @@ export function bubblewrapArgv(
   for (const path of readOnly) addMount("ro", path);
   for (const path of policy.writableInside ?? []) addMount("rw", path);
 
-  const masked = collectMaskPaths(policy, mounts, host).map((path) => ({
-    path,
-    directory: host.isDirectory(path),
-  }));
+  const masked: { path: string; directory: boolean }[] = [];
+  const maskedPaths = new Set<string>();
+  for (const raw of collectMaskPaths(policy, mounts, host)) {
+    const path = resolveNested(normPath(raw), mounts);
+    if (path === undefined || maskedPaths.has(path)) continue;
+    maskedPaths.add(path);
+    masked.push({ path, directory: host.isDirectory(path) });
+  }
 
   const argv: string[] = [
     bwrapPath,
