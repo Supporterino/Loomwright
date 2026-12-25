@@ -566,6 +566,46 @@ describe("bubblewrap argv", () => {
     expect(mountIndex(argv, "--bind", join(GIT, "objects"))).toBeGreaterThan(gitWritableAt);
   });
 
+  test("scenario: missing protected worktree paths are masked", () => {
+    const host = fakeHost([WORKTREE, GIT], [WORKTREE, GIT]);
+    const policy = snapshotPolicy({
+      writable: [WORKTREE],
+      readOnly: protectedInWorktree(WORKTREE),
+      writableInside: [],
+      readDenied: [],
+    });
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      ...host,
+    });
+    const writableAt = mountIndex(argv, "--bind", WORKTREE);
+    expect(writableAt).toBeGreaterThan(-1);
+    const gitAt = mountIndex(argv, "--ro-bind", GIT);
+    expect(gitAt).toBeGreaterThan(writableAt);
+    for (const name of [
+      ".opencode",
+      ".agents/skills",
+      ".factory",
+      "factory-records",
+      "openspec/specs",
+    ]) {
+      const path = join(WORKTREE, name);
+      const maskAt = argv.findIndex(
+        (token, index) => token === "--tmpfs" && argv[index + 1] === path,
+      );
+      expect(maskAt, name).toBeGreaterThan(writableAt);
+    }
+    for (const name of ["AGENTS.md", "factory.config.jsonc", "factory.lock.json", ".gitmodules"]) {
+      const path = join(WORKTREE, name);
+      const maskAt = argv.findIndex(
+        (token, index) =>
+          token === "--ro-bind" && argv[index + 1] === "/dev/null" && argv[index + 2] === path,
+      );
+      expect(maskAt, name).toBeGreaterThan(writableAt);
+    }
+  });
+
   test("scenario: linked worktree common git dir is mounted read-only before writes", () => {
     const common = join(WORKSPACE, ".git");
     const admin = join(common, "worktrees", "1.1");

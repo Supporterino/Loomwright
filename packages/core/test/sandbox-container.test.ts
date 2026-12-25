@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseConfigText } from "../src/config/load.ts";
-import type { SandboxPolicy } from "../src/policy/sandbox.ts";
+import { protectedInWorktree, type SandboxPolicy } from "../src/policy/sandbox.ts";
 import {
   ContainerImageError,
   ContainerPolicyError,
@@ -241,15 +241,44 @@ describe("container sandbox backend", () => {
       `${WT}/.git/objects:${WT}/.git/objects:rw`,
       "/ws/.factory/cache:/ws/.factory/cache:rw",
     ]);
+    expect(hasSequence(argv, ["--tmpfs", `${WT}/.opencode`])).toBe(true);
     const joined = argv.join(" ");
     for (const forbidden of [
-      `${WT}/.opencode`,
       "/ws/.factory/opencode",
       "/home/dev",
       "/var/run/docker.sock",
       "/run/podman/podman.sock",
     ]) {
       expect(joined).not.toContain(forbidden);
+    }
+  });
+
+  test("scenario: missing protected worktree paths are masked", () => {
+    const gitDir = `${WT}/.git`;
+    const host = fakeHost([WT, gitDir], [WT, gitDir]);
+    const policy = taskPolicy({
+      writable: [WT],
+      readOnly: protectedInWorktree(WT),
+      writableInside: [],
+    });
+    const argv = containerBackend("docker", { uid: 1000, gid: 1000, ...host }).wrap(
+      ["/bin/sh", "-c", "true"],
+      policy,
+    );
+    const mounts = mountsOf(argv);
+    expect(mounts[0]).toBe(`${WT}:${WT}:rw`);
+    expect(mounts).toContain(`${gitDir}:${gitDir}:ro`);
+    for (const name of [
+      ".opencode",
+      ".agents/skills",
+      ".factory",
+      "factory-records",
+      "openspec/specs",
+    ]) {
+      expect(hasSequence(argv, ["--tmpfs", `${WT}/${name}`]), name).toBe(true);
+    }
+    for (const name of ["AGENTS.md", "factory.config.jsonc", "factory.lock.json", ".gitmodules"]) {
+      expect(mounts, name).toContain(`/dev/null:${WT}/${name}:ro`);
     }
   });
 

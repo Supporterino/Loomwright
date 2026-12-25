@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
-import { resolveMountOverrides } from "./sandbox-mounts.ts";
+import { missingReadOnlyPaths, resolveMountOverrides } from "./sandbox-mounts.ts";
 
 /**
  * Docker/Podman sandbox backend. The container runs with a read-only root filesystem, only
@@ -235,8 +235,13 @@ function containerMounts(policy: SandboxPolicy, host: MaskHost): string[] {
   // shortcut: nested ro binds inside a rw worktree rely on the runtime applying mounts in
   // argv order; upgrade to explicit per-path mount plans if a runtime ignores nested binds.
   const mountArgs = mountList.flatMap(({ path, mode }) => ["-v", `${path}:${path}:${mode}`]);
-  const maskArgs = collectMaskPaths(policy, mountList, host).flatMap((path) =>
-    host.isDirectory(path) ? ["--tmpfs", path] : ["-v", `/dev/null:${path}:ro`],
+  const masked = collectMaskPaths(policy, mountList, host).map((path) => ({
+    path,
+    directory: host.isDirectory(path),
+  }));
+  masked.push(...missingReadOnlyPaths(policy, host, writable));
+  const maskArgs = masked.flatMap((mask) =>
+    mask.directory ? ["--tmpfs", mask.path] : ["-v", `/dev/null:${mask.path}:ro`],
   );
   return [...mountArgs, ...maskArgs];
 }
@@ -338,7 +343,7 @@ export function containerBackend(
         `${kind} container: image ${validImage} must contain the repository toolchains ` +
         "(build or pull it yourself); this backend does not build images and never pulls them " +
         "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " +
-        "writable paths, ro mounts for existing protected paths, read-denied paths and workspace " +
+        "writable paths, ro mounts for protected paths, read-denied paths and workspace " +
         "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded " +
         "(image PATH and TMPDIR=/tmp kept), git credential helpers and SSH disabled, " +
         `${network}`
