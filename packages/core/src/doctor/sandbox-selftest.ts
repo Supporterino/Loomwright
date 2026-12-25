@@ -118,6 +118,15 @@ function probeEnv(env: NodeJS.ProcessEnv, home: string, tmp: string): Record<str
   return out;
 }
 
+/** The caller's environment minus unset entries, so container CLIs reach their configured daemon. */
+function processEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined) out[name] = value;
+  }
+  return out;
+}
+
 async function runSafely(
   run: SandboxProbeRunner,
   argv: readonly string[],
@@ -217,7 +226,12 @@ export async function runSandboxSelfTest(
     writeFileSync(canaryPath, CANARY_CONTENT);
     const controlPath = join(worktree, "control.txt");
     const outsidePath = join(outsideDir, "escape.txt");
-    const probeEnvironment = probeEnv(env, home, base);
+    // Container CLIs need the caller's daemon configuration (DOCKER_HOST, DOCKER_CONFIG,
+    // CONTAINER_HOST, XDG_RUNTIME_DIR, HOME); other backends probe with a fake HOME.
+    const probeEnvironment =
+      backend.id === "docker" || backend.id === "podman"
+        ? processEnv(env)
+        : probeEnv(env, home, base);
 
     if (backend.id === "docker" || backend.id === "podman") {
       const image = options.image ?? DEFAULT_CONTAINER_IMAGE;

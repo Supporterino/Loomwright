@@ -528,4 +528,71 @@ describe("runSandboxSelfTest", () => {
     expect(calls).toHaveLength(4);
     expect(readdirSync(tmp)).toEqual([]);
   });
+
+  test("container self-test passes the container runtime environment to image inspect and probes", async () => {
+    for (const kind of ["docker", "podman"] as const) {
+      const tmp = tempRoot();
+      const seen: Record<string, string>[] = [];
+      const runner = fakeRunner();
+      const runtimeEnv = {
+        PATH: "/usr/bin:/bin",
+        HOME: "/home/operator",
+        DOCKER_HOST: "ssh://docker.example",
+        DOCKER_CONFIG: "/home/operator/.docker",
+        CONTAINER_HOST: "unix:///run/user/1000/podman/podman.sock",
+        XDG_RUNTIME_DIR: "/run/user/1000",
+      };
+      const run: SandboxProbeRunner = async (argv, options) => {
+        seen.push(options.env);
+        if (argv[1] === "image" && argv[2] === "inspect") {
+          return { code: 0, stdout: "[]", stderr: "" };
+        }
+        return runner.run(argv, options);
+      };
+      const result = await runSandboxSelfTest(fakeBackend(kind), {
+        tmpDir: tmp,
+        env: runtimeEnv,
+        image: "registry.example/tools:1",
+        run,
+      });
+      expect(result.status).toBe("ok");
+      expect(seen).toHaveLength(4);
+      for (const probeEnv of seen) {
+        expect(probeEnv.HOME).toBe("/home/operator");
+        expect(probeEnv.DOCKER_HOST).toBe("ssh://docker.example");
+        expect(probeEnv.DOCKER_CONFIG).toBe("/home/operator/.docker");
+        expect(probeEnv.CONTAINER_HOST).toBe("unix:///run/user/1000/podman/podman.sock");
+        expect(probeEnv.XDG_RUNTIME_DIR).toBe("/run/user/1000");
+      }
+      expect(readdirSync(tmp)).toEqual([]);
+    }
+  });
+
+  test("bubblewrap self-test keeps the fake HOME and drops container runtime variables", async () => {
+    const tmp = tempRoot();
+    const seen: Record<string, string>[] = [];
+    const runner = fakeRunner();
+    const run: SandboxProbeRunner = async (argv, options) => {
+      seen.push(options.env);
+      return runner.run(argv, options);
+    };
+    const result = await runSandboxSelfTest(fakeBackend("bubblewrap"), {
+      tmpDir: tmp,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: "/home/operator",
+        DOCKER_HOST: "ssh://docker.example",
+        XDG_RUNTIME_DIR: "/run/user/1000",
+      },
+      run,
+    });
+    expect(result.status).toBe("ok");
+    expect(seen).toHaveLength(3);
+    for (const probeEnv of seen) {
+      expect(probeEnv.HOME).not.toBe("/home/operator");
+      expect(probeEnv.DOCKER_HOST).toBeUndefined();
+      expect(probeEnv.XDG_RUNTIME_DIR).toBeUndefined();
+    }
+    expect(readdirSync(tmp)).toEqual([]);
+  });
 });
