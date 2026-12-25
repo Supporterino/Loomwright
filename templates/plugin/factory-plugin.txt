@@ -281,7 +281,7 @@ function realPathOf(abs, depth = 0) {
 }
 
 // packages/core/src/policy/sandbox.ts
-import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync2, statSync as statSync5 } from "fs";
+import { existsSync as existsSync6, mkdirSync as mkdirSync3, readdirSync as readdirSync5, readFileSync as readFileSync2, statSync as statSync5 } from "fs";
 import { isAbsolute as isAbsolute6, join as join7, resolve as resolve6 } from "path";
 
 // packages/core/src/policy/sandbox-home-deny.ts
@@ -7509,6 +7509,26 @@ var SANDBOX_ENV_PASSTHROUGH = [
 function envPassthroughNames() {
   return [...SANDBOX_ENV_PASSTHROUGH];
 }
+function cacheEnvFor(root, repoName) {
+  const cache = join7(root, ".factory", "cache");
+  const env = {
+    npm_config_cache: join7(cache, "npm"),
+    npm_config_store_dir: join7(cache, "pnpm-store"),
+    BUN_INSTALL_CACHE_DIR: join7(cache, "bun"),
+    YARN_CACHE_FOLDER: join7(cache, "yarn"),
+    UV_CACHE_DIR: join7(cache, "uv"),
+    GOMODCACHE: join7(cache, "go", "mod"),
+    GOCACHE: join7(cache, "go", "build"),
+    GOLANGCI_LINT_CACHE: join7(cache, "golangci-lint"),
+    CARGO_TARGET_DIR: join7(cache, "cargo-target", repoName)
+  };
+  for (const dir of Object.values(env))
+    mkdirSync3(dir, { recursive: true });
+  return env;
+}
+function shellEnvExports(env) {
+  return Object.entries(env).map(([name, value]) => `export ${name}=${shQuote(value)}; `).join("");
+}
 function checkoutPolicy(workspace, dir, extra = [], home = process.env.HOME, options = {}) {
   const denySecretReads = options.denySecretReads === true;
   const scan = denySecretReads && options.scanWorkspaceSecrets !== false;
@@ -10608,9 +10628,14 @@ function onShellCreate(workspace, event) {
     const cwd = event.cwd === undefined ? ctx.directory : resolve9(ctx.directory, event.cwd);
     const policy = { ...sandboxPolicy(workspace, ctx, backend.id !== "macos"), cwd };
     const wrapped = backend.id === "macos" ? sandboxCommand(seatbeltProfile(policy), shell, event.command) : wrapShell(backend.wrap([shell, "-c", event.command], policy));
-    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${wrapped}`;
-    if (event.env !== undefined)
+    const cache = backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
+    const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
+    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;
+    if (event.env !== undefined) {
       event.env.AI_FACTORY_SANDBOX = "wrapped";
+      if (cache !== undefined)
+        Object.assign(event.env, cache);
+    }
   }
 }
 var entry_default = {

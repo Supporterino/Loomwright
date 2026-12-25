@@ -436,6 +436,17 @@ describe("plugin guards", () => {
     try {
       const cache = join(ws, ".factory", "cache");
       mkdirSync(cache, { recursive: true });
+      const cacheEnvValues = {
+        npm_config_cache: join(cache, "npm"),
+        npm_config_store_dir: join(cache, "pnpm-store"),
+        BUN_INSTALL_CACHE_DIR: join(cache, "bun"),
+        YARN_CACHE_FOLDER: join(cache, "yarn"),
+        UV_CACHE_DIR: join(cache, "uv"),
+        GOMODCACHE: join(cache, "go", "mod"),
+        GOCACHE: join(cache, "go", "build"),
+        GOLANGCI_LINT_CACHE: join(cache, "golangci-lint"),
+        CARGO_TARGET_DIR: join(cache, "cargo-target", "app"),
+      };
       process.env.AI_FACTORY_SANDBOX = "bubblewrap";
       delete process.env.AI_FACTORY_SANDBOX_NETWORK;
       delete process.env.AI_FACTORY_SANDBOX_IMAGE;
@@ -445,13 +456,19 @@ describe("plugin guards", () => {
       const bwrapEnv: Record<string, string | undefined> = { PATH: "/bin" };
       const bwrap = { command: "echo marked", shell: "/bin/sh", env: bwrapEnv };
       create(bwrap);
-      expect(bwrap.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; exec ");
+      expect(bwrap.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; ");
+      expect(bwrap.command).toContain(`export GOCACHE='${cacheEnvValues.GOCACHE}'; `);
+      expect(bwrap.command).toContain("; exec ");
       expect(bwrap.command).toContain("bwrap");
       expect(bwrap.command).toContain("--die-with-parent");
       expect(bwrap.command).not.toContain("--unshare-net");
       expect(bwrap.command).toContain(`'--bind' '${cache}' '${cache}'`);
       expect(bwrap.command).toContain("AI_FACTORY_SANDBOX=wrapped");
-      expect(bwrapEnv).toEqual({ PATH: "/bin", AI_FACTORY_SANDBOX: "wrapped" });
+      expect(bwrapEnv).toEqual({
+        PATH: "/bin",
+        ...cacheEnvValues,
+        AI_FACTORY_SANDBOX: "wrapped",
+      });
 
       process.env.AI_FACTORY_SANDBOX_NETWORK = "deny";
       process.env.AI_FACTORY_SANDBOX_IMAGE = "registry.example/tools:1";
@@ -462,7 +479,10 @@ describe("plugin guards", () => {
         const containerEnv: Record<string, string | undefined> = { PATH: "/bin" };
         const container = { command, shell: "/bin/sh", env: containerEnv };
         create(container);
-        expect(container.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; exec ");
+        expect(container.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; ");
+        expect(container.command).toContain(
+          `export CARGO_TARGET_DIR='${cacheEnvValues.CARGO_TARGET_DIR}'; `,
+        );
         expect(container.command).toContain(`'${kind}'`);
         expect(container.command).toContain("'run'");
         expect(container.command).toContain("'--read-only'");
@@ -470,7 +490,11 @@ describe("plugin guards", () => {
         expect(container.command).toContain("registry.example/tools:1");
         expect(container.command).toContain("'--network' 'none'");
         expect(container.command).toContain(`'-v' '${cache}:${cache}:rw'`);
-        expect(containerEnv).toEqual({ PATH: "/bin", AI_FACTORY_SANDBOX: "wrapped" });
+        expect(containerEnv).toEqual({
+          PATH: "/bin",
+          ...cacheEnvValues,
+          AI_FACTORY_SANDBOX: "wrapped",
+        });
       }
 
       for (const marker of ["wrapped", "off"]) {
@@ -490,6 +514,46 @@ describe("plugin guards", () => {
       else process.env.AI_FACTORY_SANDBOX_NETWORK = saved.network;
       if (saved.image === undefined) delete process.env.AI_FACTORY_SANDBOX_IMAGE;
       else process.env.AI_FACTORY_SANDBOX_IMAGE = saved.image;
+    }
+  });
+
+  // scenario: agent shells get the cache environment before wrapping
+  test("scenario: agent shells get the cache environment before wrapping", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    try {
+      const cache = join(ws, ".factory", "cache");
+      const gocache = join(cache, "go", "build");
+      const cargo = join(cache, "cargo-target", "app");
+
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "go test ./..." }),
+      ).toBeUndefined();
+      const noEnv = { command: "go test ./...", shell: "/bin/sh" };
+      create(noEnv);
+      expect(noEnv.command).toContain(`export GOCACHE='${gocache}'; `);
+      expect(noEnv.command).toContain(`export CARGO_TARGET_DIR='${cargo}'; `);
+      expect(noEnv.command).toContain("exec ");
+      expect(noEnv.command).toContain("bwrap");
+
+      process.env.AI_FACTORY_SANDBOX = "docker";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "go test ./..." }),
+      ).toBeUndefined();
+      const dockerEnv: Record<string, string | undefined> = { PATH: "/bin" };
+      const dockerEvent = { command: "go test ./...", shell: "/bin/sh", env: dockerEnv };
+      create(dockerEvent);
+      expect(dockerEnv.GOCACHE).toBe(gocache);
+      expect(dockerEnv.CARGO_TARGET_DIR).toBe(cargo);
+      expect(dockerEvent.command).toContain(`export GOCACHE='${gocache}'; `);
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
     }
   });
 

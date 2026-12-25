@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type FactoryConfig, type RepoConfig, repoLanguages } from "../config/schema.ts";
 import { exec } from "../exec.ts";
 import {
+  cacheEnvFor,
   checkoutPolicy,
   effectiveNetwork,
   type SandboxBackend,
@@ -21,20 +22,7 @@ import { installDirs, worktreeFiles } from "./targets.ts";
  */
 
 export function cacheEnv(root: string, repoName: string): Record<string, string> {
-  const cache = join(root, ".factory", "cache");
-  const env = {
-    npm_config_cache: join(cache, "npm"),
-    npm_config_store_dir: join(cache, "pnpm-store"),
-    BUN_INSTALL_CACHE_DIR: join(cache, "bun"),
-    YARN_CACHE_FOLDER: join(cache, "yarn"),
-    UV_CACHE_DIR: join(cache, "uv"),
-    GOMODCACHE: join(cache, "go", "mod"),
-    GOCACHE: join(cache, "go", "build"),
-    GOLANGCI_LINT_CACHE: join(cache, "golangci-lint"),
-    CARGO_TARGET_DIR: join(cache, "cargo-target", repoName),
-  };
-  for (const dir of Object.values(env)) mkdirSync(dir, { recursive: true });
-  return env;
+  return cacheEnvFor(root, repoName);
 }
 
 /** Non-interactive, colourless env for installs and gates. */

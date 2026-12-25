@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { SANDBOX_HOME_READ_DENY } from "./sandbox-home-deny.ts";
 import { SANDBOX_EXEC } from "./sandbox-macos.ts";
@@ -280,6 +280,34 @@ export const SANDBOX_ENV_PASSTHROUGH = [
 /** A mutable copy of the shared environment passthrough names for a policy. */
 export function envPassthroughNames(): string[] {
   return [...SANDBOX_ENV_PASSTHROUGH];
+}
+
+/**
+ * Values of the cache environment variables shared by agent shells, gates and installs;
+ * creates each directory so sandbox mounts find it.
+ */
+export function cacheEnvFor(root: string, repoName: string): Record<string, string> {
+  const cache = join(root, ".factory", "cache");
+  const env = {
+    npm_config_cache: join(cache, "npm"),
+    npm_config_store_dir: join(cache, "pnpm-store"),
+    BUN_INSTALL_CACHE_DIR: join(cache, "bun"),
+    YARN_CACHE_FOLDER: join(cache, "yarn"),
+    UV_CACHE_DIR: join(cache, "uv"),
+    GOMODCACHE: join(cache, "go", "mod"),
+    GOCACHE: join(cache, "go", "build"),
+    GOLANGCI_LINT_CACHE: join(cache, "golangci-lint"),
+    CARGO_TARGET_DIR: join(cache, "cargo-target", repoName),
+  };
+  for (const dir of Object.values(env)) mkdirSync(dir, { recursive: true });
+  return env;
+}
+
+/** One shell-line `export NAME='value';` per entry, quoted for the shell. */
+export function shellEnvExports(env: Readonly<Record<string, string>>): string {
+  return Object.entries(env)
+    .map(([name, value]) => `export ${name}=${shQuote(value)}; `)
+    .join("");
 }
 
 export interface CheckoutPolicyOptions {

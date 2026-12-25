@@ -17,6 +17,7 @@ import { appendLog } from "../logs/log.ts";
 import { isSecretPath } from "../policy/paths.ts";
 import { realPathOf } from "../policy/realpath.ts";
 import {
+  cacheEnvFor,
   checkoutPolicy,
   effectiveNetwork,
   envPassthroughNames,
@@ -27,6 +28,7 @@ import {
   sandboxCommand,
   sandboxReadDenied,
   seatbeltProfile,
+  shellEnvExports,
   wrapShell,
 } from "../policy/sandbox.ts";
 import { bubblewrapBackend } from "../policy/sandbox-bubblewrap.ts";
@@ -395,9 +397,17 @@ function onShellCreate(workspace: string, event: ShellCreateEvent): void {
       backend.id === "macos"
         ? sandboxCommand(seatbeltProfile(policy), shell, event.command)
         : wrapShell(backend.wrap([shell, "-c", event.command], policy));
+    // Cache env names are in envPassthrough; give them their `.factory/cache` values so
+    // bubblewrap and containers never fall back to an unmounted `$HOME` cache.
+    const cache =
+      backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
+    const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
     // Mark the wrapped command in the line itself: opencode may omit the shell event's `env`.
-    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${wrapped}`;
-    if (event.env !== undefined) event.env.AI_FACTORY_SANDBOX = "wrapped";
+    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;
+    if (event.env !== undefined) {
+      event.env.AI_FACTORY_SANDBOX = "wrapped";
+      if (cache !== undefined) Object.assign(event.env, cache);
+    }
   }
 }
 
