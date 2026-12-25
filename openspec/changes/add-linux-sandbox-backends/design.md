@@ -93,8 +93,8 @@ required by the request; documented as a macOS limitation instead).
   clear credential helpers through appended `GIT_CONFIG_COUNT` /
   `GIT_CONFIG_KEY_n=credential.helper` / `GIT_CONFIG_VALUE_n=""`, remove `SSH_AUTH_SOCK`.
   The wrapper receives the caller's curated env (scrubbed by `agentProcessEnv`); the backend
-  additionally drops scrub-list variables and passes only `envPassthrough` names for the
-  container path.
+  additionally drops scrub-list variables and passes only safe `envPassthrough` names (not
+  `PATH` or `TMPDIR`, which the image and private `/tmp` supply) for the container path.
 - Toolchain caches: `cacheEnv` dirs are writable; no extra cache path is required for TS,
   Go, Python or Rust beyond `.factory/cache` and toolchain read-only roots. Any repo needing
   another cache sets it through existing cache env or the tool's own worktree output; docs
@@ -106,11 +106,15 @@ Implements `docker` and `podman`, selected only explicitly. Default image
 `loomwright/toolchains:latest` is a placeholder documented as "must contain the repo
 toolchains; build or pull it yourself". `wrap` argv: `<docker|podman> run --rm --init
 --pull=never --read-only --user <uid>:<gid> --workdir <cwd> --tmpfs /tmp` plus mounts, `-e NAME`
-for each `envPassthrough` name, `--network none` for effective deny or the default network,
-the image, and the command. `--read-only` makes the image root read-only; only mounted
+for each safe `envPassthrough` name except `PATH` and `TMPDIR` (the image supplies `PATH` and
+`TMPDIR=/tmp` points at the private tmpfs), `--network none` for effective deny or the default
+network, the image, and the command. `--read-only` makes the image root read-only; only mounted
 writable paths can change. Mounts are the same minimal set: `policy.writable` and
 `writableInside` rw, existing `readOnly` paths ro (nested mounts inside the worktree), never
-`$HOME`, credential paths, `readDenied`, workspace run state or the Docker/Podman socket.
+`$HOME`, credential paths, `readDenied`, workspace run state or the Docker/Podman socket. A
+missing writable-inside child such as `.git/index.lock` cannot be bind-mounted alone, so the
+shared override promotes its read-only parent (`.git`) to rw and re-protects its other existing
+siblings read-only.
 `--pull=never` guarantees the backend never pulls or builds; doctor/self-test reports a
 missing image with build/pull guidance. The image must contain toolchains, so no host
 toolchain binds are added. Rejected: building an image in this change (out of scope and

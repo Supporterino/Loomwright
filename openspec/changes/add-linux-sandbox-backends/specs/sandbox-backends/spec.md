@@ -246,23 +246,25 @@ and effective network. It MUST NOT build or pull images.
 
 ### Requirement: Container mounts and environment
 
-Container `wrap` SHALL read-write mount only `policy.writable` and
-`policy.writableInside`, read-only mount existing `policy.readOnly` paths, and forward only
-`envPassthrough` names with `-e NAME`. It MUST NOT mount `$HOME`, credential paths,
-`policy.readDenied`, or the Docker/Podman socket. The image MUST supply toolchains; docs MUST
-say so.
+Container `wrap` SHALL mount `policy.writable` and `policy.writableInside` writable,
+existing `policy.readOnly` paths read-only, and forward safe `envPassthrough` names as
+`-e NAME` except `PATH` and `TMPDIR` (image `PATH`, `TMPDIR=/tmp`). A missing child like
+`.git/index.lock` SHALL promote its read-only parent writable with siblings kept read-only.
+It MUST NOT mount `$HOME`, credential paths, `policy.readDenied` or the Docker/Podman socket.
+The image MUST supply toolchains; docs MUST say so.
 
 #### Scenario: container mounts stay minimal
 
 - **WHEN** the container backend wraps a task policy with a home and read-denied paths
 - **THEN** the argv mounts the worktree, git dirs and cache dirs writable and existing protected paths read-only
+- **AND** a missing `.git/index.lock` promotes `.git` writable while its other siblings stay read-only
 - **AND** the argv contains no mount of `$HOME`, `~/.ssh`, `~/.aws`, `.factory/opencode`, `/var/run/docker.sock` or `/run/podman/podman.sock`
 
 #### Scenario: only passthrough env is forwarded
 
-- **WHEN** the policy lists `envPassthrough` and the process environment holds extra credential variables
-- **THEN** the argv has `-e NAME` for each passthrough name and none for credential variables
-- **AND** credential-helper/SSH denial variables are set inside the container
+- **WHEN** the policy lists `envPassthrough` including `PATH` and `TMPDIR`, and the process environment holds extra credential variables
+- **THEN** the argv has `-e NAME` for each other passthrough name and none for `PATH` or credential variables
+- **AND** the argv sets `TMPDIR=/tmp` for the private tmpfs and sets credential-helper/SSH denial variables inside the container
 
 #### Scenario: the image requirement is documented
 
