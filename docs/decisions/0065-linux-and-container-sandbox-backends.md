@@ -75,9 +75,10 @@ configurable container image are also needed without changing the default behavi
   - Writes outside the session's directories fail. Read-only roles and the architect can read
     the workspace read-only in Linux and container sandboxes (the architect's two folders stay
     writable).
-  - Factory files and `.git` stay read-only inside the worktree, while git admin and objects
-    plus `.factory/cache` stay writable. A linked worktree's common git dir (HEAD, refs,
-    config) is mounted read-only so git can resolve refs inside Linux and container sandboxes.
+  - Factory files and `.git` stay read-only inside the worktree when present, while git admin
+    and objects plus `.factory/cache` stay writable. A linked worktree's common git dir (HEAD,
+    refs, config) is mounted read-only so git can resolve refs inside Linux and container
+    sandboxes.
   - Credential files under `$HOME` and read-denied paths stay unreadable; agent shells cannot
     read workspace secrets when `denySecretReads` is true.
   - Git credential helpers and SSH are disabled.
@@ -90,6 +91,12 @@ configurable container image are also needed without changing the default behavi
     mounts and use a private `/tmp`, but reachable host paths stay a residual risk.
   - Windows has no backend. `"auto"` resolves to no backend with a reason, and the shell
     parser and edit-scope check remain the backstop.
+  - Protected worktree paths that do not exist when the sandbox starts (for example
+    `openspec/specs` in a repository without one) get no read-only bind in bubblewrap and
+    container backends, because mounting an absent destination would create a placeholder in
+    the worktree; a sandboxed command can create such a path inside the writable worktree.
+    Seatbelt denies writes by path even when the path is absent. Add the path to the
+    repository when a mount backend must keep it read-only.
   - macOS does not enforce `security.network` beyond the existing port-22 and credential-helper
     denies. All three network modes produce the same Seatbelt profile.
   - Hosts with no active backend fall back to the shell parser and edit-scope check; the

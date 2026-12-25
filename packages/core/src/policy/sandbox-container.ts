@@ -176,6 +176,10 @@ function containerMounts(policy: SandboxPolicy, host: MaskHost): string[] {
   };
   const addReadOnly = (paths: readonly string[]): void => {
     for (const path of paths) {
+      // shortcut: an absent readOnly path inside a rw worktree gets no read-only mount because
+      // the runtime would create a placeholder in the worktree; a sandboxed command can create
+      // it. Upgrade to a read-only placeholder mount if the runtime can reserve absent paths
+      // off-host.
       if (!host.exists(path)) continue;
       const denied = forbiddenMount(path, policy);
       if (denied !== undefined) {

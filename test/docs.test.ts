@@ -2484,6 +2484,8 @@ describe("guide change flow", () => {
     ])
       expect(page, cache).toContain(cache);
     expect(page).toContain(".factory/cache");
+    expect(page).toContain("absent protected path");
+    expect(page).toContain("Seatbelt denies those writes by path even when absent");
   });
 
   // scenario: the image requirement is documented
@@ -2561,6 +2563,8 @@ describe("guide change flow", () => {
     expect(adr).toContain("Windows has no backend");
     expect(adr).toContain("macOS does not enforce `security.network` beyond the existing port-22");
     expect(adr).toContain("credential-helper");
+    expect(adr).toContain("Protected worktree paths that do not exist");
+    expect(adr).toContain("Seatbelt denies writes by path even when the path is absent");
   });
 
   // scenario: ADR-0065 supersedes the platform consequence

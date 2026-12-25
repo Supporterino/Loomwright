@@ -163,6 +163,10 @@ export function bubblewrapArgv(
   const seenMounts = new Set<string>();
   const addMount = (mode: Mount["mode"], raw: string): void => {
     const candidate = normPath(raw);
+    // shortcut: an absent readOnly path inside a rw worktree gets no read-only bind because
+    // mounting a missing destination creates a placeholder in the worktree; a sandboxed
+    // command can create it. Upgrade to a read-only placeholder mount if bwrap can reserve
+    // absent paths off-host.
     if (!host.exists(candidate)) return;
     const path = resolveNested(candidate, mounts);
     if (path === undefined) return;
