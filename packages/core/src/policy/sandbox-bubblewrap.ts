@@ -26,7 +26,9 @@ const TOOLCHAIN_RO_SUBPATHS = [
   ".cargo/git",
   ".nvm",
   ".local/share/mise",
+  ".local/bin",
   ".pyenv",
+  "go/bin",
   "go/pkg/mod",
 ] as const;
 

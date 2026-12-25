@@ -6942,7 +6942,9 @@ var TOOLCHAIN_RO_SUBPATHS = [
   ".cargo/git",
   ".nvm",
   ".local/share/mise",
+  ".local/bin",
   ".pyenv",
+  "go/bin",
   "go/pkg/mod"
 ];
 var UNSET_ENV = [...new Set([...scrubList(), "SSH_AUTH_SOCK"])].sort();

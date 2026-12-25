@@ -44,7 +44,9 @@ const TOOLCHAINS = [
   ".cargo/git",
   ".nvm",
   ".local/share/mise",
+  ".local/bin",
   ".pyenv",
+  "go/bin",
   "go/pkg/mod",
 ].map((sub) => join(HOME, sub));
 const PRESENT_TOOLCHAINS = TOOLCHAINS.filter((path) => !path.endsWith("/.pyenv"));
@@ -274,6 +276,12 @@ describe("bubblewrap argv", () => {
       "--ro-bind",
       "/bwrap-test/home/.local/share/mise",
       "/bwrap-test/home/.local/share/mise",
+      "--ro-bind",
+      "/bwrap-test/home/.local/bin",
+      "/bwrap-test/home/.local/bin",
+      "--ro-bind",
+      "/bwrap-test/home/go/bin",
+      "/bwrap-test/home/go/bin",
       "--ro-bind",
       "/bwrap-test/home/go/pkg/mod",
       "/bwrap-test/home/go/pkg/mod",
