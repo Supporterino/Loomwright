@@ -316,12 +316,14 @@ function sandboxPolicy(
   workspace: string,
   ctx: SessionContext,
   scanWorkspaceSecrets: boolean,
+  cacheWritable: boolean,
 ): SandboxPolicy {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
+  const cacheDir = join(workspace, ".factory", "cache");
   if (ctx.role === "implementer" || ctx.role === "tester")
     return {
-      ...checkoutPolicy(workspace, ctx.directory, [join(workspace, ".factory", "cache")], home, {
+      ...checkoutPolicy(workspace, ctx.directory, [cacheDir], home, {
         denySecretReads: true,
         scanWorkspaceSecrets,
         network,
@@ -340,6 +342,7 @@ function sandboxPolicy(
     cwd: ctx.directory,
     writable,
     readOnly: [workspace],
+    ...(cacheWritable ? { writableInside: [cacheDir] } : {}),
     denySecretReads: true,
     readDenied: sandboxReadDenied(
       workspace,
@@ -391,16 +394,20 @@ function onShellCreate(workspace: string, event: ShellCreateEvent): void {
     const shell =
       typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
     const cwd = event.cwd === undefined ? ctx.directory : resolve(ctx.directory, event.cwd);
+    // Cache env names are in envPassthrough; create the `.factory/cache` dirs before wrap
+    // builds the mounts, and give them their values so bubblewrap and containers never fall
+    // back to an unmounted `$HOME` cache.
+    const cache =
+      backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
     // Seatbelt matches workspace secrets by regex and never reads `readDenied`.
-    const policy = { ...sandboxPolicy(workspace, ctx, backend.id !== "macos"), cwd };
+    const policy = {
+      ...sandboxPolicy(workspace, ctx, backend.id !== "macos", cache !== undefined),
+      cwd,
+    };
     const wrapped =
       backend.id === "macos"
         ? sandboxCommand(seatbeltProfile(policy), shell, event.command)
         : wrapShell(backend.wrap([shell, "-c", event.command], policy));
-    // Cache env names are in envPassthrough; give them their `.factory/cache` values so
-    // bubblewrap and containers never fall back to an unmounted `$HOME` cache.
-    const cache =
-      backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
     const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
     // Mark the wrapped command in the line itself: opencode may omit the shell event's `env`.
     event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;

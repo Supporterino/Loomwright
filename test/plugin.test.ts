@@ -530,12 +530,15 @@ describe("plugin guards", () => {
       const gocache = join(cache, "go", "build");
       const cargo = join(cache, "cargo-target", "app");
 
+      rmSync(cache, { recursive: true, force: true });
       process.env.AI_FACTORY_SANDBOX = "bubblewrap";
       expect(
         await call("impl", "implementer-app", "shell", { command: "go test ./..." }),
       ).toBeUndefined();
       const noEnv = { command: "go test ./...", shell: "/bin/sh" };
       create(noEnv);
+      expect(existsSync(cache)).toBe(true);
+      expect(noEnv.command).toContain(`'--bind' '${cache}' '${cache}'`);
       expect(noEnv.command).toContain(`export GOCACHE='${gocache}'; `);
       expect(noEnv.command).toContain(`export CARGO_TARGET_DIR='${cargo}'; `);
       expect(noEnv.command).toContain("exec ");
@@ -614,6 +617,51 @@ describe("plugin guards", () => {
       );
       expect(workspaceAt).toBeGreaterThan(-1);
       expect(changesAt).toBeGreaterThan(workspaceAt);
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  // scenario: read-only roles and the architect get the cache mounted writable
+  test("scenario: read-only roles and the architect get the cache mounted writable", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    const cache = join(ws, ".factory", "cache");
+    const gocache = join(cache, "go", "build");
+    try {
+      session("orch", { role: "orchestrator", directory: ws });
+      const roles = [
+        ["rev", "reviewer", "echo review-cache"],
+        ["arch", "architect", "echo arch-cache"],
+        ["orch", "orchestrator", "echo orch-cache"],
+      ] as const;
+      for (const backend of ["bubblewrap", "docker", "podman"] as const) {
+        process.env.AI_FACTORY_SANDBOX = backend;
+        for (const [sessionId, agent, command] of roles) {
+          rmSync(cache, { recursive: true, force: true });
+          expect(await call(sessionId, agent, "shell", { command })).toBeUndefined();
+          const event: {
+            command: string;
+            shell: string;
+            env?: Record<string, string | undefined>;
+          } = { command, shell: "/bin/sh", env: { PATH: "/bin" } };
+          create(event);
+          expect(existsSync(cache)).toBe(true);
+          expect(event.command).toContain(
+            backend === "bubblewrap"
+              ? `'--bind' '${cache}' '${cache}'`
+              : `'-v' '${cache}:${cache}:rw'`,
+          );
+          expect(event.command).toContain(`export GOCACHE='${gocache}'; `);
+          expect(event.env?.GOCACHE).toBe(gocache);
+          expect(event.env?.BUN_INSTALL_CACHE_DIR).toBe(join(cache, "bun"));
+        }
+      }
     } finally {
       if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
       else process.env.AI_FACTORY_SANDBOX = saved;

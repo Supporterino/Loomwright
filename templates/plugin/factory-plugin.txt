@@ -10586,12 +10586,13 @@ function sandboxNetworkSetting() {
   const value = process.env.AI_FACTORY_SANDBOX_NETWORK;
   return value === "allow" || value === "install-only" || value === "deny" ? value : "allow";
 }
-function sandboxPolicy(workspace, ctx, scanWorkspaceSecrets) {
+function sandboxPolicy(workspace, ctx, scanWorkspaceSecrets, cacheWritable) {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
+  const cacheDir = join11(workspace, ".factory", "cache");
   if (ctx.role === "implementer" || ctx.role === "tester")
     return {
-      ...checkoutPolicy(workspace, ctx.directory, [join11(workspace, ".factory", "cache")], home, {
+      ...checkoutPolicy(workspace, ctx.directory, [cacheDir], home, {
         denySecretReads: true,
         scanWorkspaceSecrets,
         network
@@ -10607,6 +10608,7 @@ function sandboxPolicy(workspace, ctx, scanWorkspaceSecrets) {
     cwd: ctx.directory,
     writable,
     readOnly: [workspace],
+    ...cacheWritable ? { writableInside: [cacheDir] } : {},
     denySecretReads: true,
     readDenied: sandboxReadDenied(workspace, home, scanWorkspaceSecrets, scanWorkspaceSecrets ? writable : []),
     ...scanWorkspaceSecrets ? { readDeniedScanned: true } : {},
@@ -10647,9 +10649,12 @@ function onShellCreate(workspace, event) {
   if (backend !== undefined) {
     const shell = typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
     const cwd = event.cwd === undefined ? ctx.directory : resolve9(ctx.directory, event.cwd);
-    const policy = { ...sandboxPolicy(workspace, ctx, backend.id !== "macos"), cwd };
-    const wrapped = backend.id === "macos" ? sandboxCommand(seatbeltProfile(policy), shell, event.command) : wrapShell(backend.wrap([shell, "-c", event.command], policy));
     const cache = backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
+    const policy = {
+      ...sandboxPolicy(workspace, ctx, backend.id !== "macos", cache !== undefined),
+      cwd
+    };
+    const wrapped = backend.id === "macos" ? sandboxCommand(seatbeltProfile(policy), shell, event.command) : wrapShell(backend.wrap([shell, "-c", event.command], policy));
     const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
     event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;
     if (event.env !== undefined) {
