@@ -943,6 +943,22 @@ export interface SandboxCheckOptions {
 }
 
 function sandboxUnavailableFix(setting: SandboxSetting, platform: NodeJS.Platform): string {
+  if (platform === "win32") {
+    switch (setting) {
+      case "docker":
+      case "podman":
+        return "run on macOS or Linux; the container backends need POSIX host paths";
+      case "off":
+      case "auto":
+      case "macos":
+      case "bubblewrap":
+        return "Windows has no sandbox backend; agent shells fall back to the parser and edit-scope check";
+      default: {
+        const unhandled: never = setting;
+        throw new Error(`unhandled sandbox setting: ${String(unhandled)}`);
+      }
+    }
+  }
   switch (setting) {
     case "off":
       return 'set security.sandbox to "auto" (or "macos", "bubblewrap", "docker", "podman")';
@@ -951,8 +967,6 @@ function sandboxUnavailableFix(setting: SandboxSetting, platform: NodeJS.Platfor
         return "restore /usr/bin/sandbox-exec, or set security.sandbox to an available backend";
       if (platform === "linux")
         return "install bubblewrap (bwrap), or set security.sandbox to an available backend";
-      if (platform === "win32")
-        return "Windows has no sandbox backend; agent shells fall back to the parser and edit-scope check";
       return 'set security.sandbox to "docker" or "podman" (or run on macOS/Linux where auto works)';
     case "macos":
       return platform === "darwin"
@@ -963,13 +977,9 @@ function sandboxUnavailableFix(setting: SandboxSetting, platform: NodeJS.Platfor
         ? "install bubblewrap (bwrap), or set security.sandbox to an available backend"
         : 'run on Linux, or set security.sandbox to "auto" or an available backend';
     case "docker":
-      return platform === "win32"
-        ? "run on macOS or Linux; the container backends need POSIX host paths"
-        : "install docker and put it on PATH";
+      return "install docker and put it on PATH";
     case "podman":
-      return platform === "win32"
-        ? "run on macOS or Linux; the container backends need POSIX host paths"
-        : "install podman and put it on PATH";
+      return "install podman and put it on PATH";
     default: {
       const unhandled: never = setting;
       throw new Error(`unhandled sandbox setting: ${String(unhandled)}`);

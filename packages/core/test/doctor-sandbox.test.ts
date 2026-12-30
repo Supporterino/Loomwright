@@ -245,6 +245,142 @@ describe("checkSandbox", () => {
     expect(sandbox?.fix).not.toContain("podman");
   });
 
+  test("scenario: doctor on win32 with off names no unavailable backend", async () => {
+    const { checks, sink } = collect();
+    await checkSandbox(sink, configWith({ sandbox: "off" }), {
+      root: "/tmp/doctor-workspace",
+      platform: "win32",
+      availability: ALL_BACKENDS,
+      selfTest: async () => {
+        throw new Error("self-test must not run without an active backend");
+      },
+    });
+    const sandbox = checks.find((c) => c.name === "sandbox");
+    expect(sandbox).toMatchObject({ section: "security", status: "warn" });
+    expect(sandbox?.detail).toContain("off");
+    expect(sandbox?.detail).toContain("unsandboxed");
+    expect(sandbox?.fix).toContain("Windows has no sandbox backend");
+    for (const backend of ['"auto"', '"macos"', '"bubblewrap"', '"docker"', '"podman"'])
+      expect(sandbox?.fix).not.toContain(backend);
+  });
+
+  test("scenario: doctor on win32 keeps safe fixes for explicit settings", async () => {
+    const safeBackendSettings = ["auto", "macos", "bubblewrap"] as const;
+    const containerSettings = ["docker", "podman"] as const;
+    for (const setting of [...safeBackendSettings, ...containerSettings]) {
+      const { checks, sink } = collect();
+      await checkSandbox(sink, configWith({ sandbox: setting }), {
+        root: "/tmp/doctor-workspace",
+        platform: "win32",
+        availability: ALL_BACKENDS,
+        selfTest: async () => {
+          throw new Error("self-test must not run without an active backend");
+        },
+      });
+      const sandbox = checks.find((c) => c.name === "sandbox");
+      expect(sandbox).toMatchObject({ section: "security", status: "warn" });
+      if (setting === "docker" || setting === "podman") {
+        expect(sandbox?.fix).toContain(
+          "run on macOS or Linux; the container backends need POSIX host paths",
+        );
+      } else {
+        expect(sandbox?.fix).toContain("Windows has no sandbox backend");
+      }
+      for (const backend of ['"auto"', '"macos"', '"bubblewrap"', '"docker"', '"podman"'])
+        expect(sandbox?.fix).not.toContain(backend);
+    }
+  });
+
+  test("scenario: non-windows fix strings are unchanged", async () => {
+    const cases: readonly {
+      readonly platform: NodeJS.Platform;
+      readonly availability: SandboxAvailability;
+      readonly security: Record<string, unknown>;
+      readonly fix: string;
+    }[] = [
+      {
+        platform: "darwin",
+        availability: ALL_BACKENDS,
+        security: { sandbox: "off" },
+        fix: 'set security.sandbox to "auto" (or "macos", "bubblewrap", "docker", "podman")',
+      },
+      {
+        platform: "linux",
+        availability: ALL_BACKENDS,
+        security: { sandbox: "off" },
+        fix: 'set security.sandbox to "auto" (or "macos", "bubblewrap", "docker", "podman")',
+      },
+      {
+        platform: "darwin",
+        availability: { ...ALL_BACKENDS, sandboxExec: false },
+        security: { sandbox: "auto" },
+        fix: "restore /usr/bin/sandbox-exec, or set security.sandbox to an available backend",
+      },
+      {
+        platform: "linux",
+        availability: { ...ALL_BACKENDS, bwrap: false },
+        security: { sandbox: "auto" },
+        fix: "install bubblewrap (bwrap), or set security.sandbox to an available backend",
+      },
+      {
+        platform: "freebsd",
+        availability: ALL_BACKENDS,
+        security: { sandbox: "auto" },
+        fix: 'set security.sandbox to "docker" or "podman" (or run on macOS/Linux where auto works)',
+      },
+      {
+        platform: "darwin",
+        availability: { ...ALL_BACKENDS, sandboxExec: false },
+        security: { sandbox: "macos" },
+        fix: "restore /usr/bin/sandbox-exec, or set security.sandbox to an available backend",
+      },
+      {
+        platform: "linux",
+        availability: ALL_BACKENDS,
+        security: { sandbox: "macos" },
+        fix: 'run on macOS, or set security.sandbox to "auto" or an available backend',
+      },
+      {
+        platform: "linux",
+        availability: { ...ALL_BACKENDS, bwrap: false },
+        security: { sandbox: "bubblewrap" },
+        fix: "install bubblewrap (bwrap), or set security.sandbox to an available backend",
+      },
+      {
+        platform: "darwin",
+        availability: ALL_BACKENDS,
+        security: { sandbox: "bubblewrap" },
+        fix: 'run on Linux, or set security.sandbox to "auto" or an available backend',
+      },
+      {
+        platform: "linux",
+        availability: { ...ALL_BACKENDS, docker: false },
+        security: { sandbox: "docker" },
+        fix: "install docker and put it on PATH",
+      },
+      {
+        platform: "linux",
+        availability: { ...ALL_BACKENDS, podman: false },
+        security: { sandbox: "podman" },
+        fix: "install podman and put it on PATH",
+      },
+    ];
+    for (const item of cases) {
+      const { checks, sink } = collect();
+      await checkSandbox(sink, configWith(item.security), {
+        root: "/tmp/doctor-workspace",
+        platform: item.platform,
+        availability: item.availability,
+        selfTest: async () => {
+          throw new Error("self-test must not run without an active backend");
+        },
+      });
+      const sandbox = checks.find((c) => c.name === "sandbox");
+      expect(sandbox).toMatchObject({ section: "security", status: "warn" });
+      expect(sandbox?.fix).toBe(item.fix);
+    }
+  });
+
   test("scenario: nested marker still reports the configured setting", async () => {
     for (const item of [
       { platform: "darwin" as const, expected: "macOS sandbox-exec" },
