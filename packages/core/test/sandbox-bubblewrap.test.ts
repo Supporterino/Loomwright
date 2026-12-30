@@ -28,6 +28,7 @@ import {
   resolveBwrapPath,
 } from "../src/policy/sandbox-bubblewrap.ts";
 import { findOnPath } from "../src/policy/sandbox-lookup.ts";
+import { maskHostFrom } from "../src/policy/sandbox-mask.ts";
 import { scrubList } from "../src/runtime/credentials.ts";
 
 const ROOT = "/bwrap-test";
@@ -906,6 +907,79 @@ describe("bubblewrap argv", () => {
     });
     expect(hasSequence(argv, ["--ro-bind", "/dev/null", secretFile])).toBe(true);
     expect(visited).not.toContain(WORKTREE);
+  });
+
+  test("scenario: injected host options override defaults", () => {
+    const secretFile = join(WORKTREE, ".env");
+    const opencodeDir = join(WORKTREE, ".factory", "opencode");
+    const calls = { exists: 0, isDirectory: 0, readdir: 0 };
+    const host = fakeHost([WORKTREE, secretFile, opencodeDir], [WORKTREE, opencodeDir], {
+      [WORKTREE]: [
+        { name: ".env", directory: false },
+        { name: ".factory", directory: true },
+      ],
+      [join(WORKTREE, ".factory")]: [{ name: "opencode", directory: true }],
+    });
+    const policy = snapshotPolicy({
+      writable: [WORKTREE],
+      readOnly: [],
+      writableInside: [],
+      readDenied: [opencodeDir],
+      denySecretReads: true,
+    });
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      exists: (path) => {
+        calls.exists += 1;
+        return host.exists(path);
+      },
+      isDirectory: (path) => {
+        calls.isDirectory += 1;
+        return host.isDirectory(path);
+      },
+      readdir: (path) => {
+        calls.readdir += 1;
+        return host.readdir(path);
+      },
+    });
+    expect(hasSequence(argv, ["--bind", WORKTREE, WORKTREE])).toBe(true);
+    expect(hasSequence(argv, ["--tmpfs", opencodeDir])).toBe(true);
+    expect(hasSequence(argv, ["--ro-bind", "/dev/null", secretFile])).toBe(true);
+    expect(calls.exists).toBeGreaterThan(0);
+    expect(calls.isDirectory).toBeGreaterThan(0);
+    expect(calls.readdir).toBeGreaterThan(0);
+  });
+
+  test("scenario: default adapter swallows filesystem errors", () => {
+    const root = mkdtempSync(join(tmpdir(), "lw-bwrap-mask-"));
+    try {
+      const envFile = join(root, ".env");
+      writeFileSync(envFile, "SECRET=1");
+      const missing = join(root, "missing");
+      const host = maskHostFrom();
+      expect(host.exists(missing)).toBe(false);
+      expect(host.isDirectory(missing)).toBe(false);
+      expect(host.readdir(missing)).toEqual([]);
+      expect(host.isDirectory(envFile)).toBe(false);
+      expect(host.readdir(envFile)).toEqual([]);
+      const policy = snapshotPolicy({
+        workspace: root,
+        writable: [root],
+        readOnly: [],
+        writableInside: [],
+        readDenied: [],
+        home: join(root, "home"),
+        denySecretReads: true,
+      });
+      const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+        bwrapPath: "/usr/bin/bwrap",
+        env: {},
+      });
+      expect(hasSequence(argv, ["--ro-bind", "/dev/null", envFile])).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("scenario: host toolchains are readable but not writable", () => {

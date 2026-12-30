@@ -1,9 +1,14 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { SANDBOX_HOME_READ_DENY } from "./sandbox-home-deny.ts";
 import { findOnPath } from "./sandbox-lookup.ts";
-import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
+import {
+  collectMaskPaths,
+  type MaskDirEntry,
+  type MaskHost,
+  maskHostFrom,
+} from "./sandbox-mask.ts";
 import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
 /**
@@ -123,37 +128,6 @@ function forbiddenMount(path: string, policy: SandboxPolicy): string | undefined
     return "opencode state";
   }
   return undefined;
-}
-
-function hostOf(options: ContainerBackendOptions): MaskHost {
-  const exists = options.exists ?? existsSync;
-  return {
-    exists,
-    isDirectory:
-      options.isDirectory ??
-      ((path) => {
-        try {
-          return statSync(path).isDirectory();
-        } catch {
-          // A missing or unreadable path is not a directory.
-          return false;
-        }
-      }),
-    readdir:
-      options.readdir ??
-      ((path) => {
-        try {
-          return readdirSync(path, { withFileTypes: true }).map((entry) => ({
-            name: entry.name,
-            directory: entry.isDirectory(),
-            symlink: entry.isSymbolicLink(),
-          }));
-        } catch {
-          // An unreadable directory exposes nothing.
-          return [];
-        }
-      }),
-  };
 }
 
 /**
@@ -288,7 +262,7 @@ export function containerBackend(
   options: ContainerBackendOptions = {},
 ): SandboxBackend {
   const image = options.image ?? DEFAULT_CONTAINER_IMAGE;
-  const host = hostOf(options);
+  const host = maskHostFrom(options);
   const platform = options.platform ?? process.platform;
   const lookup =
     options.which ??

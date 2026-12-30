@@ -1,7 +1,7 @@
 // Loomwright opencode plugin — generated from packages/core/src/plugin/entry.ts; do not edit.
 // @bun
 // packages/core/src/plugin/entry.ts
-import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync3, statSync as statSync6 } from "fs";
+import { existsSync as existsSync8, readdirSync as readdirSync5, readFileSync as readFileSync3, statSync as statSync5 } from "fs";
 import { isAbsolute as isAbsolute9, join as join12, relative as relative8, resolve as resolve9 } from "path";
 
 // packages/core/src/approval/approval.ts
@@ -281,7 +281,7 @@ function realPathOf(abs, depth = 0) {
 }
 
 // packages/core/src/policy/sandbox.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync3, readdirSync as readdirSync5, readFileSync as readFileSync2, statSync as statSync5 } from "fs";
+import { existsSync as existsSync7, mkdirSync as mkdirSync3, readdirSync as readdirSync4, readFileSync as readFileSync2, statSync as statSync4 } from "fs";
 import { isAbsolute as isAbsolute6, join as join8, resolve as resolve6 } from "path";
 
 // packages/core/src/policy/sandbox-home-deny.ts
@@ -402,7 +402,31 @@ var macosBackend = {
 };
 
 // packages/core/src/policy/sandbox-mask.ts
+import { existsSync as existsSync4, readdirSync as readdirSync3, statSync as statSync3 } from "fs";
 import { isAbsolute as isAbsolute2, relative as relative2, resolve as resolve2, sep } from "path";
+function maskHostFrom(options = {}) {
+  return {
+    exists: options.exists ?? existsSync4,
+    isDirectory: options.isDirectory ?? ((path) => {
+      try {
+        return statSync3(path).isDirectory();
+      } catch {
+        return false;
+      }
+    }),
+    readdir: options.readdir ?? ((path) => {
+      try {
+        return readdirSync3(path, { withFileTypes: true }).map((entry) => ({
+          name: entry.name,
+          directory: entry.isDirectory(),
+          symlink: entry.isSymbolicLink()
+        }));
+      } catch {
+        return [];
+      }
+    })
+  };
+}
 var ENV_EXAMPLES = new Set(["example", "sample", "template", "dist", "defaults"]);
 var SECRET_DIR = /(^|\/)\.factory\/opencode$/i;
 var SKIP_SCAN_NAMES = new Set([
@@ -532,7 +556,7 @@ function collectMaskPaths(policy, mounts, host, secretRoots = policy.writable) {
 }
 
 // packages/core/src/policy/sandbox-bubblewrap.ts
-import { existsSync as existsSync4, readdirSync as readdirSync3, statSync as statSync3 } from "fs";
+import { existsSync as existsSync5 } from "fs";
 import { isAbsolute as isAbsolute4, join as join6, relative as relative4, resolve as resolve4 } from "path";
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
@@ -6968,35 +6992,11 @@ var isStrictAncestor3 = (parent, child) => {
   const rel = relative4(parent, child);
   return rel !== "" && !rel.startsWith("..") && !isAbsolute4(rel);
 };
-function resolveBwrapPath(env = process.env, exists = existsSync4) {
+function resolveBwrapPath(env = process.env, exists = existsSync5) {
   return findOnPath("bwrap", env, exists, "linux") ?? (exists(BWRAP_FALLBACK) ? BWRAP_FALLBACK : undefined);
 }
-function detectBwrap(platform = process.platform, env = process.env, exists = existsSync4) {
+function detectBwrap(platform = process.platform, env = process.env, exists = existsSync5) {
   return platform === "linux" && resolveBwrapPath(env, exists) !== undefined;
-}
-function hostOf(options) {
-  const exists = options.exists ?? existsSync4;
-  return {
-    exists,
-    isDirectory: options.isDirectory ?? ((path) => {
-      try {
-        return statSync3(path).isDirectory();
-      } catch {
-        return false;
-      }
-    }),
-    readdir: options.readdir ?? ((path) => {
-      try {
-        return readdirSync3(path, { withFileTypes: true }).map((entry) => ({
-          name: entry.name,
-          directory: entry.isDirectory(),
-          symlink: entry.isSymbolicLink()
-        }));
-      } catch {
-        return [];
-      }
-    })
-  };
 }
 function gitConfigCount(env) {
   const raw = env.GIT_CONFIG_COUNT;
@@ -7006,7 +7006,7 @@ function gitConfigCount(env) {
   return Number.isSafeInteger(count) ? count : 0;
 }
 function bubblewrapArgv(command, policy, options = {}) {
-  const host = hostOf(options);
+  const host = maskHostFrom(options);
   const env = options.env ?? process.env;
   const bwrapPath = options.bwrapPath ?? resolveBwrapPath(env, host.exists) ?? BWRAP_FALLBACK;
   const home = policy.home === undefined ? undefined : normPath(policy.home);
@@ -7116,7 +7116,7 @@ var bubblewrapBackend = {
   id: "bubblewrap",
   detect: () => detectBwrap(),
   wrap: (command, policy, env) => {
-    const bwrapPath = resolveBwrapPath(process.env, existsSync4) ?? BWRAP_FALLBACK;
+    const bwrapPath = resolveBwrapPath(process.env, existsSync5) ?? BWRAP_FALLBACK;
     return bubblewrapArgv(command, policy, { bwrapPath, ...env === undefined ? {} : { env } });
   },
   describe: (policy) => {
@@ -7126,7 +7126,7 @@ var bubblewrapBackend = {
 };
 
 // packages/core/src/policy/sandbox-container.ts
-import { existsSync as existsSync5, readdirSync as readdirSync4, statSync as statSync4 } from "fs";
+import { existsSync as existsSync6 } from "fs";
 import { isAbsolute as isAbsolute5, join as join7, relative as relative5, resolve as resolve5 } from "path";
 var DEFAULT_CONTAINER_IMAGE = "loomwright/toolchains:latest";
 
@@ -7200,30 +7200,6 @@ function forbiddenMount(path, policy) {
     return "opencode state";
   }
   return;
-}
-function hostOf2(options) {
-  const exists = options.exists ?? existsSync5;
-  return {
-    exists,
-    isDirectory: options.isDirectory ?? ((path) => {
-      try {
-        return statSync4(path).isDirectory();
-      } catch {
-        return false;
-      }
-    }),
-    readdir: options.readdir ?? ((path) => {
-      try {
-        return readdirSync4(path, { withFileTypes: true }).map((entry) => ({
-          name: entry.name,
-          directory: entry.isDirectory(),
-          symlink: entry.isSymbolicLink()
-        }));
-      } catch {
-        return [];
-      }
-    })
-  };
 }
 function containerMounts(policy, host) {
   const mounts = new Map;
@@ -7325,9 +7301,9 @@ function containerUser(uid, gid) {
 }
 function containerBackend(kind, options = {}) {
   const image = options.image ?? DEFAULT_CONTAINER_IMAGE;
-  const host = hostOf2(options);
+  const host = maskHostFrom(options);
   const platform = options.platform ?? process.platform;
-  const lookup = options.which ?? ((binary) => findOnPath(binary, process.env, existsSync5, platform));
+  const lookup = options.which ?? ((binary) => findOnPath(binary, process.env, existsSync6, platform));
   return {
     id: kind,
     detect: () => lookup(kind) !== undefined,
@@ -7443,17 +7419,17 @@ var WORKSPACE_SECRET_ROOTS = [
   ".factory/opencode"
 ];
 var scanHost = {
-  exists: existsSync6,
+  exists: existsSync7,
   isDirectory: (path) => {
     try {
-      return statSync5(path).isDirectory();
+      return statSync4(path).isDirectory();
     } catch {
       return false;
     }
   },
   readdir: (path) => {
     try {
-      return readdirSync5(path, { withFileTypes: true }).map((entry) => ({
+      return readdirSync4(path, { withFileTypes: true }).map((entry) => ({
         name: entry.name,
         directory: entry.isDirectory(),
         symlink: entry.isSymbolicLink()
@@ -7469,7 +7445,7 @@ var secretScanCache = createSecretScanCache({
   readdir: scanHost.readdir,
   mtimeMs: (path) => {
     try {
-      return statSync5(path).mtimeMs;
+      return statSync4(path).mtimeMs;
     } catch {
       return null;
     }
@@ -10396,7 +10372,7 @@ var isFactoryAgent = (agent) => FACTORY_AGENTS.has(agent) || agent.startsWith("i
 var MAX_SCRIPT_BYTES = 256 * 1024;
 function readText(abs) {
   try {
-    if (statSync6(abs).size > MAX_SCRIPT_BYTES)
+    if (statSync5(abs).size > MAX_SCRIPT_BYTES)
       return;
     const text = readFileSync3(abs, "utf8");
     return text.includes("\x00") ? undefined : text;
@@ -10479,7 +10455,7 @@ function guard(workspace, event) {
         root,
         env: process.env,
         readFile: readText,
-        exists: (abs) => existsSync7(abs),
+        exists: (abs) => existsSync8(abs),
         readdir: listDir,
         realpath: realPathOf,
         workspace: ctx.workspace
@@ -10509,7 +10485,7 @@ function guard(workspace, event) {
         throw new Refused(`\`${path}\` is a secret file`);
       const abs = isAbsolute9(path) ? path : join12(ctx.directory, path);
       try {
-        const st = statSync6(abs);
+        const st = statSync5(abs);
         const stamp = `${st.mtimeMs}:${st.size}`;
         const seen = reads.get(event.sessionID) ?? new Map;
         reads.set(event.sessionID, seen);
@@ -10569,7 +10545,7 @@ var summarize = (input, tool) => {
 };
 var listDir = (abs) => {
   try {
-    return readdirSync6(abs);
+    return readdirSync5(abs);
   } catch {
     return;
   }

@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { SandboxPolicy } from "./sandbox.ts";
 
@@ -13,6 +14,43 @@ export interface MaskHost {
   exists(path: string): boolean;
   isDirectory(path: string): boolean;
   readdir(path: string): readonly MaskDirEntry[];
+}
+
+/** Build a `MaskHost` from injectable host filesystem seams, swallowing lookup errors. */
+export function maskHostFrom(
+  options: {
+    readonly exists?: (path: string) => boolean;
+    readonly isDirectory?: (path: string) => boolean;
+    readonly readdir?: (path: string) => readonly MaskDirEntry[];
+  } = {},
+): MaskHost {
+  return {
+    exists: options.exists ?? existsSync,
+    isDirectory:
+      options.isDirectory ??
+      ((path) => {
+        try {
+          return statSync(path).isDirectory();
+        } catch {
+          // A missing or unreadable path is not a directory.
+          return false;
+        }
+      }),
+    readdir:
+      options.readdir ??
+      ((path) => {
+        try {
+          return readdirSync(path, { withFileTypes: true }).map((entry) => ({
+            name: entry.name,
+            directory: entry.isDirectory(),
+            symlink: entry.isSymbolicLink(),
+          }));
+        } catch {
+          // An unreadable directory exposes nothing.
+          return [];
+        }
+      }),
+  };
 }
 
 export interface MaskMount {

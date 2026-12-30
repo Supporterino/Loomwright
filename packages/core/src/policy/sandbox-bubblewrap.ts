@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { scrubList } from "../runtime/credentials.ts";
 import { realPathOf } from "./realpath.ts";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { findOnPath } from "./sandbox-lookup.ts";
-import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
+import { collectMaskPaths, type MaskDirEntry, maskHostFrom } from "./sandbox-mask.ts";
 import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
 /**
@@ -50,8 +50,6 @@ export interface BubblewrapArgvOptions {
   readonly realpath?: (path: string) => string;
 }
 
-type Host = MaskHost;
-
 interface Mount {
   readonly mode: "ro" | "rw";
   readonly path: string;
@@ -84,37 +82,6 @@ export function detectBwrap(
   return platform === "linux" && resolveBwrapPath(env, exists) !== undefined;
 }
 
-function hostOf(options: BubblewrapArgvOptions): Host {
-  const exists = options.exists ?? existsSync;
-  return {
-    exists,
-    isDirectory:
-      options.isDirectory ??
-      ((path) => {
-        try {
-          return statSync(path).isDirectory();
-        } catch {
-          // A missing or unreadable path is not a directory.
-          return false;
-        }
-      }),
-    readdir:
-      options.readdir ??
-      ((path) => {
-        try {
-          return readdirSync(path, { withFileTypes: true }).map((entry) => ({
-            name: entry.name,
-            directory: entry.isDirectory(),
-            symlink: entry.isSymbolicLink(),
-          }));
-        } catch {
-          // An unreadable directory exposes nothing.
-          return [];
-        }
-      }),
-  };
-}
-
 function gitConfigCount(env: NodeJS.ProcessEnv): number {
   const raw = env.GIT_CONFIG_COUNT;
   if (raw === undefined || !/^\d+$/.test(raw)) return 0;
@@ -128,7 +95,7 @@ export function bubblewrapArgv(
   policy: SandboxPolicy,
   options: BubblewrapArgvOptions = {},
 ): string[] {
-  const host = hostOf(options);
+  const host = maskHostFrom(options);
   const env = options.env ?? process.env;
   const bwrapPath = options.bwrapPath ?? resolveBwrapPath(env, host.exists) ?? BWRAP_FALLBACK;
   const home = policy.home === undefined ? undefined : normPath(policy.home);

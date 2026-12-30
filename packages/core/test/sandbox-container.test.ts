@@ -11,7 +11,7 @@ import {
   DEFAULT_CONTAINER_IMAGE,
   validateContainerImage,
 } from "../src/policy/sandbox-container.ts";
-import type { MaskDirEntry } from "../src/policy/sandbox-mask.ts";
+import { type MaskDirEntry, maskHostFrom } from "../src/policy/sandbox-mask.ts";
 
 const WT = "/ws/.factory/worktrees/change/app/1.1";
 
@@ -495,6 +495,80 @@ describe("container sandbox backend", () => {
     const mountAt = argv.indexOf("-v");
     const maskAt = argv.indexOf("--tmpfs", mountAt);
     expect(maskAt).toBeGreaterThan(mountAt);
+  });
+
+  test("scenario: injected host options override defaults", () => {
+    const secretFile = `${WT}/.env`;
+    const opencodeDir = `${WT}/.factory/opencode`;
+    const calls = { exists: 0, isDirectory: 0, readdir: 0 };
+    const host = fakeHost([WT, secretFile, opencodeDir], [WT, opencodeDir], {
+      [WT]: [
+        { name: ".env", directory: false },
+        { name: ".factory", directory: true },
+      ],
+      [`${WT}/.factory`]: [{ name: "opencode", directory: true }],
+    });
+    const policy = taskPolicy({
+      writable: [WT],
+      readOnly: [],
+      writableInside: [],
+      readDenied: [opencodeDir],
+      denySecretReads: true,
+    });
+    const backend = containerBackend("docker", {
+      uid: 1000,
+      gid: 1000,
+      exists: (path) => {
+        calls.exists += 1;
+        return host.exists(path);
+      },
+      isDirectory: (path) => {
+        calls.isDirectory += 1;
+        return host.isDirectory(path);
+      },
+      readdir: (path) => {
+        calls.readdir += 1;
+        return host.readdir(path);
+      },
+    });
+    const argv = backend.wrap(["/bin/sh", "-c", "true"], policy);
+    expect(hasSequence(argv, ["-v", `${WT}:${WT}:rw`])).toBe(true);
+    expect(hasSequence(argv, ["--tmpfs", opencodeDir])).toBe(true);
+    expect(hasSequence(argv, ["-v", `/dev/null:${secretFile}:ro`])).toBe(true);
+    expect(calls.exists).toBeGreaterThan(0);
+    expect(calls.isDirectory).toBeGreaterThan(0);
+    expect(calls.readdir).toBeGreaterThan(0);
+  });
+
+  test("scenario: default adapter swallows filesystem errors", () => {
+    const root = mkdtempSync(join(tmpdir(), "lw-container-mask-"));
+    try {
+      const envFile = join(root, ".env");
+      writeFileSync(envFile, "SECRET=1");
+      const missing = join(root, "missing");
+      const host = maskHostFrom();
+      expect(host.exists(missing)).toBe(false);
+      expect(host.isDirectory(missing)).toBe(false);
+      expect(host.readdir(missing)).toEqual([]);
+      expect(host.isDirectory(envFile)).toBe(false);
+      expect(host.readdir(envFile)).toEqual([]);
+      const policy = taskPolicy({
+        workspace: root,
+        writable: [root],
+        readOnly: [],
+        writableInside: [],
+        readDenied: [],
+        home: join(root, "home"),
+        denySecretReads: true,
+      });
+      const argv = containerBackend("docker", { uid: 1000, gid: 1000 }).wrap(
+        ["/bin/sh", "-c", "true"],
+        policy,
+      );
+      expect(hasSequence(argv, ["-v", `/dev/null:${envFile}:ro`])).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("scenario: only passthrough env is forwarded", () => {
