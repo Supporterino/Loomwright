@@ -7293,6 +7293,18 @@ function containerEnv(policy) {
 function containerNetwork(policy) {
   return policy.network === "deny" ? ["--network", "none"] : [];
 }
+function pathPrependCommand(command, dirs) {
+  if (dirs.length === 0)
+    return [...command];
+  return [
+    "/bin/sh",
+    "-c",
+    'export PATH="$1:$PATH"; shift; exec "$@"',
+    "sh",
+    dirs.join(":"),
+    ...command
+  ];
+}
 function containerWorkdir(policy) {
   return policy.cwd ?? policy.writable[0] ?? policy.workspace;
 }
@@ -7342,13 +7354,13 @@ function containerBackend(kind, options = {}) {
         ...containerEnv(policy),
         ...containerNetwork(policy),
         validImage,
-        ...command
+        ...pathPrependCommand(command, policy.pathPrepend ?? [])
       ];
     },
     describe: (policy) => {
       const validImage = validateContainerImage(image);
       const network = policy.network === "deny" ? "network denied (--network none)" : "default network";
-      return `${kind} container: image ${validImage} must contain the repository toolchains ` + "(build or pull it yourself); this backend does not build images and never pulls them " + "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " + "writable paths, ro mounts for protected paths, read-denied paths and workspace " + "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded " + "(image PATH and TMPDIR=/tmp kept), agent markers set, git pushes blocked, " + `credential helpers and SSH disabled, ${network}`;
+      return `${kind} container: image ${validImage} must contain the repository toolchains ` + "(build or pull it yourself); this backend does not build images and never pulls them " + "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " + "writable paths, ro mounts for protected paths, read-denied paths and workspace " + "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded " + "(image PATH kept with gate tool bin dirs prepended, TMPDIR=/tmp), agent markers set, " + "git pushes blocked, " + `credential helpers and SSH disabled, ${network}`;
     }
   };
 }

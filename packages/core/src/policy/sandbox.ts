@@ -84,6 +84,11 @@ export interface SandboxPolicy {
   /** Working directory for the command; containers default to `writable[0] ?? workspace`. */
   readonly cwd?: string;
   /**
+   * Directories prepended to the command PATH inside backends that keep their own PATH
+   * (containers preserve the image PATH); native backends already receive them via `env`.
+   */
+  readonly pathPrepend?: readonly string[];
+  /**
    * Agent shells: secret files in the workspace (`.env`, keys, `.netrc`) are unreadable, so
    * globs, recursive greps and scripts cannot reach them either (audit S11). Gates keep reading
    * them: test runners such as Vite load `.env` on their own.

@@ -200,6 +200,7 @@ describe("generated gates", () => {
       expect(report.results.find((r) => r.name === "container-env")?.status).toBe("pass");
       const args = readFileSync(argsFile, "utf8").split("\n");
       expect(args.some((arg, i) => arg === "-e" && args[i + 1] === "GATE_EXTRA_VAR")).toBe(true);
+      expect(args).toContain(join(fx.root, "node_modules", ".bin"));
     } finally {
       process.env.PATH = savedPath;
       if (savedMarker === undefined) delete process.env.AI_FACTORY_SANDBOX;

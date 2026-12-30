@@ -557,6 +557,30 @@ describe("container sandbox backend", () => {
     expect(envArgs).toContain("SSH_AUTH_SOCK=");
   });
 
+  test("container gates prepend tool bin dirs while keeping the image PATH", () => {
+    const bins = [`${WT}/node_modules/.bin`, `${WT}/.venv/bin`];
+    const command = ["sh", "-c", "tsc --noEmit"];
+    for (const kind of ["docker", "podman"] as const) {
+      const argv = containerBackend(kind, {
+        image: "registry.example/tools:1",
+        uid: 1000,
+        gid: 1000,
+        exists: () => true,
+      }).wrap(command, taskPolicy({ pathPrepend: bins }));
+      const imageAt = argv.indexOf("registry.example/tools:1");
+      expect(imageAt).toBeGreaterThan(-1);
+      expect(argv.slice(imageAt + 1)).toEqual([
+        "/bin/sh",
+        "-c",
+        'export PATH="$1:$PATH"; shift; exec "$@"',
+        "sh",
+        `${WT}/node_modules/.bin:${WT}/.venv/bin`,
+        ...command,
+      ]);
+      expect(envArgsOf(argv)).not.toContain("PATH");
+    }
+  });
+
   test("container gates and installs get the agent markers and push block", () => {
     for (const kind of ["docker", "podman"] as const) {
       const argv = containerBackend(kind, { uid: 1000, gid: 1000, exists: () => true }).wrap(
