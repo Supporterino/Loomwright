@@ -22,8 +22,9 @@ configurable container image are also needed without changing the default behavi
   `workspace`, `writable`, `readOnly`, `writableInside`, `readDenied`, `home`, `network`,
   `envPassthrough` and `denySecretReads`. The existing macOS helpers keep their behaviour.
 - **Backends.** macOS keeps `sandbox-exec` as the `macos` backend with the same Seatbelt
-  profile. Linux adds `bwrap` (bubblewrap) as the `bubblewrap` backend. Any OS can select the
-  `docker` or `podman` container backend explicitly.
+  profile. Linux adds `bwrap` (bubblewrap) as the `bubblewrap` backend. macOS and Linux can
+  select the `docker` or `podman` container backend explicitly; Windows resolves to no backend
+  with a reason because container bind mounts need POSIX host paths.
 - **Selection.** `security.sandbox` accepts `"auto"` (default), `"bubblewrap"`, `"docker"`,
   `"podman"`, `"macos"` and `"off"`. `"auto"` selects macOS `sandbox-exec` on macOS, Linux
   `bwrap` on Linux, then no backend with a reason. It never auto-selects `docker` or `podman`.
@@ -91,8 +92,8 @@ configurable container image are also needed without changing the default behavi
   - Writes elsewhere under `$HOME` and in temp directories remain reachable on hosts without
     an active backend and in Seatbelt's write model; the Linux and container backends limit
     mounts and use a private `/tmp`, but reachable host paths stay a residual risk.
-  - Windows has no backend. `"auto"` resolves to no backend with a reason, and the shell
-    parser and edit-scope check remain the backstop.
+  - Windows has no backend. `"auto"` and explicit `"docker"`/`"podman"` resolve to no backend
+    with a reason, and the shell parser and edit-scope check remain the backstop.
   - Protected worktree paths that do not exist when the sandbox starts (for example
     `openspec/specs` in a repository without one) get no read-only bind in bubblewrap and
     container backends, because mounting an absent destination would create a placeholder in
@@ -109,13 +110,14 @@ configurable container image are also needed without changing the default behavi
   - Bubblewrap gives Linux kernel-level confinement with namespace isolation, but the host
     needs `bubblewrap` and usable unprivileged user namespaces. Host toolchain roots are bound
     read-only, and a missing toolchain or blocked namespace leaves the host without a backend.
-  - Docker and Podman work on any OS and package their own toolchains, but they are opt-in,
-    slower and depend on a trusted operator image. The image must contain the repository
-    toolchains and is never built or pulled here; the backend never mounts the container
-    runtime socket.
+  - Docker and Podman work on macOS and Linux and package their own toolchains, but they are
+    opt-in, slower and depend on a trusted operator image. The image must contain the
+    repository toolchains and is never built or pulled here; the backend never mounts the
+    container runtime socket.
 - **Config keys.** `security.sandbox` gains `"bubblewrap"`, `"docker"`, `"podman"` and
   `"macos"`; `security.network` and `security.container.image` are new defaulted keys. Old
   configs load unchanged.
 - **Relation to ADR-0026.** This ADR extends and supersedes the ADR-0026 consequence that
-  there is no sandbox outside macOS. Linux runs bubblewrap, any OS can select Docker or Podman,
-  and hosts with no active backend fall back to the shell parser and edit-scope check.
+  there is no sandbox outside macOS. Linux runs bubblewrap, and macOS and Linux can select
+  Docker or Podman; hosts with no active backend fall back to the shell parser and edit-scope
+  check.

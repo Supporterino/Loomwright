@@ -2571,7 +2571,8 @@ describe("guide change flow", () => {
   test("ADR-0065 supersedes the ADR-0026 platform consequence", () => {
     const adr = read("docs/decisions/0065-linux-and-container-sandbox-backends.md");
     expect(adr).toContain("Linux runs bubblewrap");
-    expect(adr).toContain("any OS can select Docker or Podman");
+    expect(adr).toContain("macOS and Linux can select");
+    expect(adr).toContain("Docker or Podman");
     expect(adr).toContain("fall back to the shell parser and edit-scope check");
     expect(adr).toContain("extends and supersedes");
     expect(adr).not.toContain("Loomwright");

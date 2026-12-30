@@ -187,6 +187,20 @@ describe("checkSandbox", () => {
         detail: ["bubblewrap", "Linux"],
         fix: ["run on Linux"],
       },
+      {
+        platform: "win32",
+        availability: ALL_BACKENDS,
+        security: { sandbox: "docker" },
+        detail: ["docker", "Windows", "POSIX host paths"],
+        fix: ["run on macOS or Linux"],
+      },
+      {
+        platform: "win32",
+        availability: ALL_BACKENDS,
+        security: { sandbox: "podman" },
+        detail: ["podman", "Windows", "POSIX host paths"],
+        fix: ["run on macOS or Linux"],
+      },
     ];
     for (const item of cases) {
       const { checks, sink } = collect();

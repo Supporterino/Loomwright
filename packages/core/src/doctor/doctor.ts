@@ -961,9 +961,13 @@ function sandboxUnavailableFix(setting: SandboxSetting, platform: NodeJS.Platfor
         ? "install bubblewrap (bwrap), or set security.sandbox to an available backend"
         : 'run on Linux, or set security.sandbox to "auto" or an available backend';
     case "docker":
-      return "install docker and put it on PATH";
+      return platform === "win32"
+        ? "run on macOS or Linux; the container backends need POSIX host paths"
+        : "install docker and put it on PATH";
     case "podman":
-      return "install podman and put it on PATH";
+      return platform === "win32"
+        ? "run on macOS or Linux; the container backends need POSIX host paths"
+        : "install podman and put it on PATH";
     default: {
       const unhandled: never = setting;
       throw new Error(`unhandled sandbox setting: ${String(unhandled)}`);

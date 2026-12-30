@@ -452,6 +452,26 @@ describe("container sandbox backend", () => {
     expect(hasSequence(gateArgv, ["-v", `/dev/null:${credentialFile}:ro`])).toBe(true);
   });
 
+  test("masks pre-scanned workspace secrets under a writable mount", () => {
+    const envFile = `${WT}/.env`;
+    const host = fakeHost([WT, envFile], [WT], {
+      [WT]: [{ name: ".env", directory: false }],
+    });
+    const policy = taskPolicy({
+      writable: [WT],
+      readOnly: [],
+      writableInside: [],
+      readDenied: [envFile],
+      denySecretReads: true,
+      readDeniedScanned: true,
+    });
+    const argv = containerBackend("docker", { uid: 1000, gid: 1000, ...host }).wrap(
+      ["/bin/sh", "-c", "true"],
+      policy,
+    );
+    expect(hasSequence(argv, ["-v", `/dev/null:${envFile}:ro`])).toBe(true);
+  });
+
   test("masks read-denied workspace state under a writable workspace root", () => {
     const opencodeDir = "/ws/.factory/opencode";
     const host = fakeHost(["/ws", opencodeDir], ["/ws", opencodeDir], {

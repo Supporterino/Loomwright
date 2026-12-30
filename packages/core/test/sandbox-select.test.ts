@@ -118,6 +118,16 @@ describe("selectSandboxBackend", () => {
     expect(selectSandboxBackend("podman", "linux", ALL_PRESENT).backend?.id).toBe("podman");
   });
 
+  test("refuses docker and podman on win32 with a reason", () => {
+    for (const setting of ["docker", "podman"] as const) {
+      const selection = selectSandboxBackend(setting, "win32", ALL_PRESENT);
+      expect(selection.backend).toBeUndefined();
+      expect(selection.reason).toContain(setting);
+      expect(selection.reason).toContain("Windows");
+      expect(selection.reason).toContain("POSIX host paths");
+    }
+  });
+
   test("scenario: off and unknown values", () => {
     const off = selectSandboxBackend("off", "darwin", ALL_PRESENT);
     expect(off.backend).toBeUndefined();

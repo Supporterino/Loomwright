@@ -499,10 +499,8 @@ function createSecretScanCache(host) {
   };
 }
 function isUnder(path, parent) {
-  if (path === parent)
-    return true;
-  const prefix = parent.endsWith("/") ? parent : `${parent}/`;
-  return path.startsWith(prefix);
+  const rel = relative2(resolve2(parent), resolve2(path));
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute2(rel);
 }
 function isVisible(path, mounts) {
   return mounts.some((mount) => isUnder(path, mount.path) || isUnder(mount.path, path));

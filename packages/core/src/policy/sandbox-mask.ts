@@ -140,9 +140,8 @@ export function createSecretScanCache(host: SecretScanHost): SecretScanCache {
 
 /** Whether `path` is `parent` or below it; used to mask anything visible through a mount. */
 function isUnder(path: string, parent: string): boolean {
-  if (path === parent) return true;
-  const prefix = parent.endsWith("/") ? parent : `${parent}/`;
-  return path.startsWith(prefix);
+  const rel = relative(resolve(parent), resolve(path));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function isVisible(path: string, mounts: readonly MaskMount[]): boolean {

@@ -202,7 +202,7 @@ The parser judges what a command _says_. The sandbox enforces what any program i
 
 **Known limits.**
 - **Not a root-equivalent boundary.** The sandbox is not a boundary against a malicious model with root-equivalent access on the host.
-- **No Windows backend.** Windows has no backend. `"auto"` selects none with a reason, and the host falls back to the shell parser and the edit-scope check.
+- **No Windows backend.** Windows has no backend. `"auto"` and explicit docker/podman settings select none with a reason, and the host falls back to the shell parser and the edit-scope check.
 - **Network exfiltration with `"allow"`.** The default `security.network` mode `"allow"` permits network exfiltration from shells and gates. macOS does not enforce `security.network` beyond its existing port-22 and credential-helper denies.
 - **Planted tools.** A tool an agent drops into `node_modules/.bin` can fake a gate result. It cannot push, read credentials or touch state outside its worktree.
 - **Reachable writes.** Seatbelt allows writes elsewhere under `$HOME` and in temp directories; host paths remain reachable. The bubblewrap and container backends limit mounts and use a private `/tmp`.

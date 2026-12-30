@@ -71,6 +71,11 @@ export function selectSandboxBackend(
   availability?: SandboxAvailability,
   env: NodeJS.ProcessEnv = process.env,
 ): SandboxSelection {
+  if (platform === "win32" && (setting === "docker" || setting === "podman")) {
+    return {
+      reason: `security.sandbox "${setting}" is unavailable on Windows (win32): container mounts need POSIX host paths`,
+    };
+  }
   const binaries = availability ?? detectSandboxAvailability(platform, env);
   switch (setting) {
     case "off":
