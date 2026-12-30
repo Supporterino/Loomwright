@@ -2,7 +2,7 @@
 // @bun
 // packages/core/src/plugin/entry.ts
 import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync3, statSync as statSync6 } from "fs";
-import { isAbsolute as isAbsolute9, join as join11, relative as relative8, resolve as resolve9 } from "path";
+import { isAbsolute as isAbsolute9, join as join12, relative as relative8, resolve as resolve9 } from "path";
 
 // packages/core/src/approval/approval.ts
 import { createHash } from "crypto";
@@ -282,7 +282,7 @@ function realPathOf(abs, depth = 0) {
 
 // packages/core/src/policy/sandbox.ts
 import { existsSync as existsSync6, mkdirSync as mkdirSync3, readdirSync as readdirSync5, readFileSync as readFileSync2, statSync as statSync5 } from "fs";
-import { isAbsolute as isAbsolute6, join as join7, resolve as resolve6 } from "path";
+import { isAbsolute as isAbsolute6, join as join8, resolve as resolve6 } from "path";
 
 // packages/core/src/policy/sandbox-home-deny.ts
 var SANDBOX_HOME_READ_DENY = [
@@ -533,7 +533,7 @@ function collectMaskPaths(policy, mounts, host, secretRoots = policy.writable) {
 
 // packages/core/src/policy/sandbox-bubblewrap.ts
 import { existsSync as existsSync4, readdirSync as readdirSync3, statSync as statSync3 } from "fs";
-import { delimiter, isAbsolute as isAbsolute4, join as join5, relative as relative4, resolve as resolve4 } from "path";
+import { isAbsolute as isAbsolute4, join as join6, relative as relative4, resolve as resolve4 } from "path";
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -6881,6 +6881,23 @@ function scrubList() {
   ];
 }
 
+// packages/core/src/policy/sandbox-lookup.ts
+import { delimiter, join as join5 } from "path";
+function findOnPath(binary, env, exists, platform = process.platform) {
+  const pathValue = env.PATH ?? env.Path ?? "";
+  const names = platform === "win32" ? [binary, `${binary}.exe`] : [binary];
+  for (const dir of pathValue.split(delimiter)) {
+    if (dir.length === 0)
+      continue;
+    for (const name of names) {
+      const candidate = join5(dir, name);
+      if (exists(candidate))
+        return candidate;
+    }
+  }
+  return;
+}
+
 // packages/core/src/policy/sandbox-mounts.ts
 import { dirname as dirname3, isAbsolute as isAbsolute3, relative as relative3, resolve as resolve3 } from "path";
 var isStrictAncestor2 = (parent, child) => {
@@ -6952,14 +6969,7 @@ var isStrictAncestor3 = (parent, child) => {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute4(rel);
 };
 function resolveBwrapPath(env = process.env, exists = existsSync4) {
-  for (const dir of (env.PATH ?? "").split(delimiter)) {
-    if (dir === "")
-      continue;
-    const candidate = join5(dir, "bwrap");
-    if (exists(candidate))
-      return candidate;
-  }
-  return exists(BWRAP_FALLBACK) ? BWRAP_FALLBACK : undefined;
+  return findOnPath("bwrap", env, exists, "linux") ?? (exists(BWRAP_FALLBACK) ? BWRAP_FALLBACK : undefined);
 }
 function detectBwrap(platform = process.platform, env = process.env, exists = existsSync4) {
   return platform === "linux" && resolveBwrapPath(env, exists) !== undefined;
@@ -7043,7 +7053,7 @@ function bubblewrapArgv(command, policy, options = {}) {
     addMount("ro", path);
   if (home !== undefined) {
     for (const sub of TOOLCHAIN_RO_SUBPATHS)
-      addMount("ro", join5(home, sub));
+      addMount("ro", join6(home, sub));
   }
   const overrides = resolveMountOverrides(policy, host);
   const readOnly = overrides.readOnly;
@@ -7117,7 +7127,7 @@ var bubblewrapBackend = {
 
 // packages/core/src/policy/sandbox-container.ts
 import { existsSync as existsSync5, readdirSync as readdirSync4, statSync as statSync4 } from "fs";
-import { delimiter as delimiter2, isAbsolute as isAbsolute5, join as join6, relative as relative5, resolve as resolve5 } from "path";
+import { isAbsolute as isAbsolute5, join as join7, relative as relative5, resolve as resolve5 } from "path";
 var DEFAULT_CONTAINER_IMAGE = "loomwright/toolchains:latest";
 
 class ContainerImageError extends Error {
@@ -7172,7 +7182,7 @@ function forbiddenMount(path, policy) {
     if (target === home)
       return "the home directory";
     for (const rel of SANDBOX_HOME_READ_DENY) {
-      const credential = join6(home, rel);
+      const credential = join7(home, rel);
       if (containsPath(credential, target))
         return `credential path ${credential}`;
     }
@@ -7313,20 +7323,6 @@ function containerUser(uid, gid) {
   const effectiveGid = gid ?? (typeof process.getgid === "function" ? process.getgid() : 1000);
   return `${effectiveUid}:${effectiveGid}`;
 }
-function findOnPath(binary, env, exists, platform) {
-  const pathValue = env.PATH ?? env.Path ?? "";
-  const names = platform === "win32" ? [binary, `${binary}.exe`] : [binary];
-  for (const dir of pathValue.split(delimiter2)) {
-    if (dir.length === 0)
-      continue;
-    for (const name of names) {
-      const candidate = join6(dir, name);
-      if (exists(candidate))
-        return candidate;
-    }
-  }
-  return;
-}
 function containerBackend(kind, options = {}) {
   const image = options.image ?? DEFAULT_CONTAINER_IMAGE;
   const host = hostOf2(options);
@@ -7391,7 +7387,7 @@ function sandboxCommand(profile, shell, command) {
   return `exec ${shQuote(SANDBOX_EXEC)} -p ${shQuote(profile)} ${shQuote(shell)} -c ${shQuote(command)}`;
 }
 function linkedGitDirs(worktree) {
-  const dotGit = join7(worktree, ".git");
+  const dotGit = join8(worktree, ".git");
   let admin = dotGit;
   try {
     const text = readFileSync2(dotGit, "utf8");
@@ -7403,18 +7399,18 @@ function linkedGitDirs(worktree) {
   }
   let common = admin;
   try {
-    const rel = readFileSync2(join7(admin, "commondir"), "utf8").trim();
+    const rel = readFileSync2(join8(admin, "commondir"), "utf8").trim();
     common = isAbsolute6(rel) ? rel : resolve6(admin, rel);
   } catch {}
   return { admin, common };
 }
 function gitWritableDirs(worktree) {
-  const dotGit = join7(worktree, ".git");
+  const dotGit = join8(worktree, ".git");
   const dirs = linkedGitDirs(worktree);
   if (dirs === undefined) {
-    return [join7(dotGit, "index"), join7(dotGit, "index.lock"), join7(dotGit, "objects")];
+    return [join8(dotGit, "index"), join8(dotGit, "index.lock"), join8(dotGit, "objects")];
   }
-  return [dirs.admin, join7(dirs.common, "objects")];
+  return [dirs.admin, join8(dirs.common, "objects")];
 }
 function gitCommonDir(worktree) {
   const dirs = linkedGitDirs(worktree);
@@ -7432,7 +7428,7 @@ function protectedInWorktree(worktree) {
     "factory.lock.json",
     "openspec/specs",
     ".gitmodules"
-  ].map((p) => join7(worktree, p));
+  ].map((p) => join8(worktree, p));
 }
 var WORKSPACE_SECRET_ROOTS = [
   ".env",
@@ -7487,11 +7483,11 @@ function sandboxReadDenied(workspace, home = process.env.HOME, includeWorkspaceS
   };
   if (home !== undefined) {
     for (const rel of SANDBOX_HOME_READ_DENY)
-      add(join7(home, rel));
+      add(join8(home, rel));
   }
   if (includeWorkspaceSecrets) {
     for (const rel of WORKSPACE_SECRET_ROOTS)
-      add(join7(workspace, rel));
+      add(join8(workspace, rel));
     for (const path of secretScanCache.scan(workspace))
       add(path);
     for (const root of extraSecretRoots) {
@@ -7531,17 +7527,17 @@ function envPassthroughNames() {
   return [...SANDBOX_ENV_PASSTHROUGH];
 }
 function cacheEnvFor(root, repoName) {
-  const cache = join7(root, ".factory", "cache");
+  const cache = join8(root, ".factory", "cache");
   const env = {
-    npm_config_cache: join7(cache, "npm"),
-    npm_config_store_dir: join7(cache, "pnpm-store"),
-    BUN_INSTALL_CACHE_DIR: join7(cache, "bun"),
-    YARN_CACHE_FOLDER: join7(cache, "yarn"),
-    UV_CACHE_DIR: join7(cache, "uv"),
-    GOMODCACHE: join7(cache, "go", "mod"),
-    GOCACHE: join7(cache, "go", "build"),
-    GOLANGCI_LINT_CACHE: join7(cache, "golangci-lint"),
-    CARGO_TARGET_DIR: join7(cache, "cargo-target", repoName)
+    npm_config_cache: join8(cache, "npm"),
+    npm_config_store_dir: join8(cache, "pnpm-store"),
+    BUN_INSTALL_CACHE_DIR: join8(cache, "bun"),
+    YARN_CACHE_FOLDER: join8(cache, "yarn"),
+    UV_CACHE_DIR: join8(cache, "uv"),
+    GOMODCACHE: join8(cache, "go", "mod"),
+    GOCACHE: join8(cache, "go", "build"),
+    GOLANGCI_LINT_CACHE: join8(cache, "golangci-lint"),
+    CARGO_TARGET_DIR: join8(cache, "cargo-target", repoName)
   };
   for (const dir of Object.values(env))
     mkdirSync3(dir, { recursive: true });
@@ -7709,7 +7705,7 @@ function patchPaths(patchText) {
 }
 
 // packages/core/src/policy/secrets.ts
-import { join as join8 } from "path";
+import { join as join9 } from "path";
 var GLOB = /[*?[]/;
 function segmentRegExp(segment) {
   let body = "";
@@ -7762,14 +7758,14 @@ function globMatchesSecret(pattern, readdir) {
       const next = [];
       for (const dir of paths) {
         if (re === undefined) {
-          next.push(join8(dir, segment));
+          next.push(join9(dir, segment));
           continue;
         }
         for (const name of readdir(dir) ?? []) {
           if (++seen > 5000)
             return;
           if (re.test(name))
-            next.push(join8(dir, name));
+            next.push(join9(dir, name));
         }
       }
       paths = next;
@@ -7810,7 +7806,7 @@ function findSecretUnder(dir, readdir, maxEntries = 20000) {
         return childRel;
       if (SKIP.has(name))
         continue;
-      const found = walk(join8(abs, name), childRel, depth + 1);
+      const found = walk(join9(abs, name), childRel, depth + 1);
       if (found !== undefined)
         return found;
     }
@@ -7824,11 +7820,11 @@ function mentionedSecret(code) {
 }
 
 // packages/core/src/policy/session-files.ts
-import { join as join9 } from "path";
-var sessionContextFile = (workspace, sessionId) => join9(workspace, ".factory", "sessions", `${sessionId}.json`);
+import { join as join10 } from "path";
+var sessionContextFile = (workspace, sessionId) => join10(workspace, ".factory", "sessions", `${sessionId}.json`);
 
 // packages/core/src/policy/shell.ts
-import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute8, join as join10, normalize as normalize2, relative as relative7, resolve as resolve8 } from "path";
+import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute8, join as join11, normalize as normalize2, relative as relative7, resolve as resolve8 } from "path";
 
 // packages/core/src/policy/script-text.ts
 function execSinkLiterals(source) {
@@ -9169,7 +9165,7 @@ function checkPackageScript(state, tool, args) {
   if (sub === undefined || state.cwd === undefined)
     return;
   const dir = state.cwd;
-  const text = state.ctx.readFile?.(join10(dir, "package.json"));
+  const text = state.ctx.readFile?.(join11(dir, "package.json"));
   let scripts = {};
   try {
     scripts = (text === undefined ? {} : JSON.parse(text).scripts) ?? {};
@@ -9620,7 +9616,7 @@ function checkRm(state, args) {
     const abs = resolvePath(state, t);
     if (abs === undefined)
       return block(`rm \`${t}\` depends on an unknown variable or directory`);
-    const where = locate(state, join10(real(state, dirname4(abs)), basename2(abs)));
+    const where = locate(state, join11(real(state, dirname4(abs)), basename2(abs)));
     if (where.rel === undefined) {
       if (!where.temp)
         block(`rm \`${t}\` is outside the session directory`);
@@ -9636,9 +9632,9 @@ function checkLn(state, args) {
   const symbolic = flags(args).has("-s") || flags(args).has("--symbolic");
   const dir = optionValues(args, "t", ["--target-directory"])[0];
   const p = positionals(args).filter((x) => x !== dir);
-  const pairs = dir !== undefined ? p.map((t) => ({ target: t, link: join10(dir, basename2(t)) })) : p.length === 1 ? [{ target: p[0] ?? "", link: basename2(p[0] ?? "") }] : p.slice(0, -1).map((t) => ({
+  const pairs = dir !== undefined ? p.map((t) => ({ target: t, link: join11(dir, basename2(t)) })) : p.length === 1 ? [{ target: p[0] ?? "", link: basename2(p[0] ?? "") }] : p.slice(0, -1).map((t) => ({
     target: t,
-    link: p.length > 2 ? join10(p.at(-1) ?? "", basename2(t)) : p.at(-1) ?? ""
+    link: p.length > 2 ? join11(p.at(-1) ?? "", basename2(t)) : p.at(-1) ?? ""
   }));
   for (const { target, link } of pairs) {
     checkWrite(state, link, "ln creates");
@@ -10449,7 +10445,7 @@ function checkEditReal(ctx, path, approved) {
   const rel = relative8(realDir, realAbs);
   if (rel === "" || rel.startsWith("..") || isAbsolute9(rel))
     throw new Refused(`\`${path}\` resolves outside your directory through a symlink`);
-  const real = checkEdit(ctx, join11(ctx.directory, rel), approved);
+  const real = checkEdit(ctx, join12(ctx.directory, rel), approved);
   if (!real.allowed)
     throw new Refused(`${real.reason} (through a symlink at \`${path}\`)`);
 }
@@ -10511,7 +10507,7 @@ function guard(workspace, event) {
       const path = field(input, "path", "filePath") ?? "";
       if (isSecretReal(ctx.directory, path))
         throw new Refused(`\`${path}\` is a secret file`);
-      const abs = isAbsolute9(path) ? path : join11(ctx.directory, path);
+      const abs = isAbsolute9(path) ? path : join12(ctx.directory, path);
       try {
         const st = statSync6(abs);
         const stamp = `${st.mtimeMs}:${st.size}`;
@@ -10532,7 +10528,7 @@ function guard(workspace, event) {
       const root = path === undefined ? ctx.directory : resolve9(ctx.directory, path);
       if (event.tool === "glob") {
         const pattern = field(input, "pattern") ?? "";
-        const hit = globMatchesSecret(isAbsolute9(pattern) ? pattern : join11(root, pattern), listDir);
+        const hit = globMatchesSecret(isAbsolute9(pattern) ? pattern : join12(root, pattern), listDir);
         if (hit !== undefined)
           throw new Refused(`\`${pattern}\` matches secret file \`${hit}\``);
         return { ctx };
@@ -10589,7 +10585,7 @@ function sandboxNetworkSetting() {
 function sandboxPolicy(workspace, ctx, scanWorkspaceSecrets, cacheWritable) {
   const home = process.env.HOME;
   const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
-  const cacheDir = join11(workspace, ".factory", "cache");
+  const cacheDir = join12(workspace, ".factory", "cache");
   if (ctx.role === "implementer" || ctx.role === "tester")
     return {
       ...checkoutPolicy(workspace, ctx.directory, [cacheDir], home, {
@@ -10600,8 +10596,8 @@ function sandboxPolicy(workspace, ctx, scanWorkspaceSecrets, cacheWritable) {
       cwd: ctx.directory
     };
   const writable = ctx.role === "architect" ? [
-    join11(ctx.directory, "openspec", "changes", ctx.changeId),
-    join11(workspace, ".factory", "context", ctx.changeId)
+    join12(ctx.directory, "openspec", "changes", ctx.changeId),
+    join12(workspace, ".factory", "context", ctx.changeId)
   ] : [];
   return {
     workspace,

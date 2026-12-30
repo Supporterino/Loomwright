@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { scrubList } from "../runtime/credentials.ts";
 import { realPathOf } from "./realpath.ts";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
+import { findOnPath } from "./sandbox-lookup.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
 import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
@@ -68,12 +69,10 @@ export function resolveBwrapPath(
   env: NodeJS.ProcessEnv = process.env,
   exists: (path: string) => boolean = existsSync,
 ): string | undefined {
-  for (const dir of (env.PATH ?? "").split(delimiter)) {
-    if (dir === "") continue;
-    const candidate = join(dir, "bwrap");
-    if (exists(candidate)) return candidate;
-  }
-  return exists(BWRAP_FALLBACK) ? BWRAP_FALLBACK : undefined;
+  return (
+    findOnPath("bwrap", env, exists, "linux") ??
+    (exists(BWRAP_FALLBACK) ? BWRAP_FALLBACK : undefined)
+  );
 }
 
 /** Bubblewrap runs only on Linux with a `bwrap` executable. */

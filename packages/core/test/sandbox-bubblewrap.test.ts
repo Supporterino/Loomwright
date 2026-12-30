@@ -27,6 +27,7 @@ import {
   detectBwrap,
   resolveBwrapPath,
 } from "../src/policy/sandbox-bubblewrap.ts";
+import { findOnPath } from "../src/policy/sandbox-lookup.ts";
 import { scrubList } from "../src/runtime/credentials.ts";
 
 const ROOT = "/bwrap-test";
@@ -200,6 +201,14 @@ describe("bubblewrap detection", () => {
     expect(described).toContain("mount");
     expect(described).toContain("namespace");
     expect(described).toContain("confinement");
+  });
+
+  test("scenario: bubblewrap keeps the fallback while other binaries do not", () => {
+    const onlyFallback = (path: string) => path === BWRAP_FALLBACK;
+    expect(resolveBwrapPath({ PATH: "/opt/bin" }, onlyFallback)).toBe(BWRAP_FALLBACK);
+    expect(resolveBwrapPath({ PATH: "/opt/bin" }, () => false)).toBeUndefined();
+    expect(findOnPath("docker", { PATH: "/opt/bin" }, onlyFallback, "linux")).toBeUndefined();
+    expect(findOnPath("podman", { PATH: "/opt/bin" }, onlyFallback, "linux")).toBeUndefined();
   });
 });
 

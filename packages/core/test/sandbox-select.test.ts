@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { parseConfigText } from "../src/config/load.ts";
 import { CONFIG_SCHEMA_VERSION, FactoryConfig } from "../src/config/schema.ts";
 import { ConfigError } from "../src/errors.ts";
 import { MIGRATIONS } from "../src/migrations/index.ts";
+import { findOnPath } from "../src/policy/sandbox-lookup.ts";
 import {
+  detectSandboxAvailability,
   effectiveNetwork,
   type NetworkSetting,
   type SandboxAvailability,
@@ -185,6 +188,42 @@ describe("selectSandboxBackend", () => {
       expect(parsed.success).toBe(true);
       if (parsed.success) expect(String(parsed.data.security.network)).toBe(network);
     }
+  });
+});
+
+describe("findOnPath", () => {
+  test("scenario: lookup handles PATH, Path, empty segments and win32 suffix", () => {
+    const present = new Set(["/usr/bin/docker", "/opt/bin/docker", "/win/bin/docker.exe"]);
+    const exists = (path: string) => present.has(path);
+    expect(findOnPath("docker", { PATH: "/usr/bin:/opt/bin" }, exists, "linux")).toBe(
+      "/usr/bin/docker",
+    );
+    expect(findOnPath("docker", { PATH: "::/opt/bin::/usr/bin" }, exists, "linux")).toBe(
+      "/opt/bin/docker",
+    );
+    expect(findOnPath("docker", { Path: "/usr/bin" }, exists, "linux")).toBe("/usr/bin/docker");
+    expect(findOnPath("docker", { PATH: "/win/bin" }, exists, "win32")).toBe(
+      join("/win/bin", "docker.exe"),
+    );
+    expect(findOnPath("docker", { PATH: "/win/bin" }, exists, "linux")).toBeUndefined();
+  });
+
+  test("scenario: selection and container detection use the shared lookup", () => {
+    const linux = detectSandboxAvailability("linux", { PATH: "/usr/bin" }, (path) =>
+      path.endsWith("/docker"),
+    );
+    expect(linux.docker).toBe(true);
+    expect(linux.podman).toBe(false);
+    expect(selectSandboxBackend("docker", "linux", linux).backend?.id).toBe("docker");
+    expect(selectSandboxBackend("podman", "linux", linux).backend).toBeUndefined();
+
+    const win = detectSandboxAvailability(
+      "win32",
+      { Path: "/tools" },
+      (path) => path === join("/tools", "podman.exe"),
+    );
+    expect(win.podman).toBe(true);
+    expect(win.docker).toBe(false);
   });
 });
 

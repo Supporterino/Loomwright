@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxBackend, SandboxPolicy } from "./sandbox.ts";
 import { SANDBOX_HOME_READ_DENY } from "./sandbox-home-deny.ts";
+import { findOnPath } from "./sandbox-lookup.ts";
 import { collectMaskPaths, type MaskDirEntry, type MaskHost } from "./sandbox-mask.ts";
 import { resolveMountOverrides } from "./sandbox-mounts.ts";
 
@@ -280,24 +281,6 @@ function containerUser(uid: number | undefined, gid: number | undefined): string
   const effectiveUid = uid ?? (typeof process.getuid === "function" ? process.getuid() : 1000);
   const effectiveGid = gid ?? (typeof process.getgid === "function" ? process.getgid() : 1000);
   return `${effectiveUid}:${effectiveGid}`;
-}
-
-function findOnPath(
-  binary: string,
-  env: NodeJS.ProcessEnv,
-  exists: (path: string) => boolean,
-  platform: NodeJS.Platform,
-): string | undefined {
-  const pathValue = env.PATH ?? env.Path ?? "";
-  const names = platform === "win32" ? [binary, `${binary}.exe`] : [binary];
-  for (const dir of pathValue.split(delimiter)) {
-    if (dir.length === 0) continue;
-    for (const name of names) {
-      const candidate = join(dir, name);
-      if (exists(candidate)) return candidate;
-    }
-  }
-  return undefined;
 }
 
 export function containerBackend(

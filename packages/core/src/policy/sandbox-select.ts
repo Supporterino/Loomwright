@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
 import type { SandboxBackend, SandboxSetting } from "./sandbox.ts";
 import { bubblewrapBackend, resolveBwrapPath } from "./sandbox-bubblewrap.ts";
 import { dockerBackend, podmanBackend } from "./sandbox-container.ts";
+import { findOnPath } from "./sandbox-lookup.ts";
 import { macosBackend, SANDBOX_EXEC } from "./sandbox-macos.ts";
 
 /** Network policy setting from `security.network`. */
@@ -25,23 +25,6 @@ export interface SandboxSelection {
   readonly reason?: string;
 }
 
-function findBinary(
-  binary: string,
-  env: NodeJS.ProcessEnv,
-  exists: (path: string) => boolean,
-  platform: NodeJS.Platform,
-): boolean {
-  const pathValue = env.PATH ?? env.Path ?? "";
-  const names = platform === "win32" ? [binary, `${binary}.exe`] : [binary];
-  for (const dir of pathValue.split(delimiter)) {
-    if (dir.length === 0) continue;
-    for (const name of names) {
-      if (exists(join(dir, name))) return true;
-    }
-  }
-  return false;
-}
-
 /** Resolve which backend binaries are present for `platform`, `env` and `exists`. */
 export function detectSandboxAvailability(
   platform: NodeJS.Platform = process.platform,
@@ -51,8 +34,8 @@ export function detectSandboxAvailability(
   return {
     sandboxExec: exists(SANDBOX_EXEC),
     bwrap: resolveBwrapPath(env, exists) !== undefined,
-    docker: findBinary("docker", env, exists, platform),
-    podman: findBinary("podman", env, exists, platform),
+    docker: findOnPath("docker", env, exists, platform) !== undefined,
+    podman: findOnPath("podman", env, exists, platform) !== undefined,
   };
 }
 

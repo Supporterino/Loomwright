@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseConfigText } from "../src/config/load.ts";
 import { protectedInWorktree, type SandboxPolicy } from "../src/policy/sandbox.ts";
@@ -688,6 +689,30 @@ describe("container sandbox backend", () => {
     ).toBe(true);
     expect(containerBackend("podman", { which: () => undefined }).detect()).toBe(false);
     expect(typeof containerBackend("docker").detect()).toBe("boolean");
+  });
+
+  test("scenario: selection and container detection use the shared lookup", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lw-container-detect-"));
+    try {
+      writeFileSync(join(dir, "docker.exe"), "");
+      const savedPath = process.env.PATH;
+      process.env.PATH = dir;
+      try {
+        expect(containerBackend("docker", { platform: "win32" }).detect()).toBe(true);
+        expect(containerBackend("docker", { platform: "linux" }).detect()).toBe(false);
+      } finally {
+        if (savedPath === undefined) delete process.env.PATH;
+        else process.env.PATH = savedPath;
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(
+      containerBackend("docker", {
+        which: (bin) => (bin === "docker" ? "/usr/bin/docker" : undefined),
+      }).detect(),
+    ).toBe(true);
+    expect(containerBackend("podman", { which: () => undefined }).detect()).toBe(false);
   });
 
   test("workdir defaults to the first writable path, then the workspace", () => {
