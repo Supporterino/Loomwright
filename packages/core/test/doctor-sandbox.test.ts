@@ -190,6 +190,13 @@ describe("checkSandbox", () => {
       {
         platform: "win32",
         availability: ALL_BACKENDS,
+        security: { sandbox: "auto" },
+        detail: ["Windows", "no sandbox backend", "parser and edit-scope check"],
+        fix: ["Windows has no sandbox backend"],
+      },
+      {
+        platform: "win32",
+        availability: ALL_BACKENDS,
         security: { sandbox: "docker" },
         detail: ["docker", "Windows", "POSIX host paths"],
         fix: ["run on macOS or Linux"],
@@ -219,6 +226,23 @@ describe("checkSandbox", () => {
       expect(sandbox?.detail).not.toContain("run under");
       expect(checks.find((c) => c.name === "sandbox self-test")).toBeUndefined();
     }
+  });
+
+  test("doctor on win32 does not suggest docker or podman for auto", async () => {
+    const { checks, sink } = collect();
+    await checkSandbox(sink, configWith({ sandbox: "auto" }), {
+      root: "/tmp/doctor-workspace",
+      platform: "win32",
+      availability: ALL_BACKENDS,
+      selfTest: async () => {
+        throw new Error("self-test must not run without an active backend");
+      },
+    });
+    const sandbox = checks.find((c) => c.name === "sandbox");
+    expect(sandbox?.detail).not.toContain("docker");
+    expect(sandbox?.detail).not.toContain("podman");
+    expect(sandbox?.fix).not.toContain("docker");
+    expect(sandbox?.fix).not.toContain("podman");
   });
 
   test("scenario: nested marker still reports the configured setting", async () => {

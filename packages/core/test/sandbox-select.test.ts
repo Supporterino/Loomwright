@@ -128,6 +128,16 @@ describe("selectSandboxBackend", () => {
     }
   });
 
+  test("auto on win32 reports that Windows has no sandbox backend", () => {
+    const selection = selectSandboxBackend("auto", "win32", ALL_PRESENT);
+    expect(selection.backend).toBeUndefined();
+    expect(selection.reason).toContain("Windows");
+    expect(selection.reason).toContain("no sandbox backend");
+    expect(selection.reason).toContain("parser and edit-scope check");
+    expect(selection.reason).not.toContain("docker");
+    expect(selection.reason).not.toContain("podman");
+  });
+
   test("scenario: off and unknown values", () => {
     const off = selectSandboxBackend("off", "darwin", ALL_PRESENT);
     expect(off.backend).toBeUndefined();

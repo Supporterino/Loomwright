@@ -951,6 +951,8 @@ function sandboxUnavailableFix(setting: SandboxSetting, platform: NodeJS.Platfor
         return "restore /usr/bin/sandbox-exec, or set security.sandbox to an available backend";
       if (platform === "linux")
         return "install bubblewrap (bwrap), or set security.sandbox to an available backend";
+      if (platform === "win32")
+        return "Windows has no sandbox backend; agent shells fall back to the parser and edit-scope check";
       return 'set security.sandbox to "docker" or "podman" (or run on macOS/Linux where auto works)';
     case "macos":
       return platform === "darwin"

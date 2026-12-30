@@ -93,6 +93,11 @@ export function selectSandboxBackend(
           reason:
             'security.sandbox "auto": no backend available on Linux: bwrap is missing (install bubblewrap)',
         };
+      if (platform === "win32")
+        return {
+          reason:
+            'security.sandbox "auto": no backend available on Windows (win32): Windows has no sandbox backend, so agent shells fall back to the parser and edit-scope check',
+        };
       return {
         reason: `security.sandbox "auto": no backend available on ${platform}: only macOS sandbox-exec and Linux bwrap are auto-selected (set security.sandbox to "docker" or "podman" to use a container)`,
       };
