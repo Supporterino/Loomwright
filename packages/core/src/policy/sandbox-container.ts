@@ -60,21 +60,27 @@ export interface ContainerBackendOptions {
 
 const RUNTIME_SOCKETS = ["/var/run/docker.sock", "/run/podman/podman.sock"];
 
-/** Credential helpers and SSH are disabled inside the container. */
+/** Credential helpers and SSH are disabled and pushes are blocked inside the container. */
 const DENIAL_ENV = [
   "GIT_ASKPASS=/bin/false",
   "SSH_ASKPASS=/bin/false",
   "GIT_TERMINAL_PROMPT=0",
   "SSH_AUTH_SOCK=",
-  "GIT_CONFIG_COUNT=1",
-  "GIT_CONFIG_KEY_0=credential.helper",
+  "GIT_CONFIG_COUNT=2",
+  "GIT_CONFIG_KEY_0=url.loomwright-push-blocked://.pushInsteadOf",
   "GIT_CONFIG_VALUE_0=",
+  "GIT_CONFIG_KEY_1=credential.helper",
+  "GIT_CONFIG_VALUE_1=",
 ];
+
+/** Agent markers for the pre-push hook inside container gates and installs (ADR-0003). */
+const AGENT_ENV = ["LOOMWRIGHT_AGENT=1", "AI_FACTORY_AGENT=1"];
 
 /** Marks the process as already wrapped so nested factory commands do not sandbox again. */
 const NESTING_ENV = "AI_FACTORY_SANDBOX=wrapped";
 const RESERVED_ENV_NAMES = new Set([
   ...DENIAL_ENV.map((entry) => entry.slice(0, entry.indexOf("="))),
+  ...AGENT_ENV.map((entry) => entry.slice(0, entry.indexOf("="))),
   "AI_FACTORY_SANDBOX",
 ]);
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -243,6 +249,7 @@ function containerEnv(policy: SandboxPolicy): string[] {
   }
   args.push("-e", CONTAINER_TMPDIR);
   args.push("-e", NESTING_ENV);
+  for (const entry of AGENT_ENV) args.push("-e", entry);
   for (const entry of DENIAL_ENV) args.push("-e", entry);
   return args;
 }
@@ -325,8 +332,8 @@ export function containerBackend(
         "(--pull=never); read-only root filesystem, private /tmp, rw mounts only for policy " +
         "writable paths, ro mounts for protected paths, read-denied paths and workspace " +
         "secrets masked, no HOME/credential/socket mounts, only envPassthrough names forwarded " +
-        "(image PATH and TMPDIR=/tmp kept), git credential helpers and SSH disabled, " +
-        `${network}`
+        "(image PATH and TMPDIR=/tmp kept), agent markers set, git pushes blocked, " +
+        `credential helpers and SSH disabled, ${network}`
       );
     },
   };

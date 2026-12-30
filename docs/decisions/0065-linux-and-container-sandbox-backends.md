@@ -42,7 +42,9 @@ configurable container image are also needed without changing the default behavi
 - **Container confinement.** `docker` and `podman` run
   `<cli> run --rm --init --pull=never --read-only` with the configured image, the workdir,
   minimal read-write and read-only mounts, a private `/tmp`, forwarded `envPassthrough` names
-  and the effective network. `security.container.image` defaults to
+  and the effective network. It sets `LOOMWRIGHT_AGENT=1`, `AI_FACTORY_AGENT=1`, the push-block
+  `GIT_CONFIG_*` entries, `GIT_TERMINAL_PROMPT=0` and disabled credential helpers and SSH, so
+  container gates and installs cannot push. `security.container.image` defaults to
   `loomwright/toolchains:latest`. The image must contain the repository toolchains; the
   backend never builds or pulls images. The placeholder tag is not published, so the operator
   builds or pulls an image and sets the key. It masks read-denied paths and workspace secrets

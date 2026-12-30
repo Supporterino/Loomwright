@@ -103,6 +103,10 @@ function expectedArgv(kind: "docker" | "podman"): string[] {
     "-e",
     "AI_FACTORY_SANDBOX=wrapped",
     "-e",
+    "LOOMWRIGHT_AGENT=1",
+    "-e",
+    "AI_FACTORY_AGENT=1",
+    "-e",
     "GIT_ASKPASS=/bin/false",
     "-e",
     "SSH_ASKPASS=/bin/false",
@@ -111,11 +115,15 @@ function expectedArgv(kind: "docker" | "podman"): string[] {
     "-e",
     "SSH_AUTH_SOCK=",
     "-e",
-    "GIT_CONFIG_COUNT=1",
+    "GIT_CONFIG_COUNT=2",
     "-e",
-    "GIT_CONFIG_KEY_0=credential.helper",
+    "GIT_CONFIG_KEY_0=url.loomwright-push-blocked://.pushInsteadOf",
     "-e",
     "GIT_CONFIG_VALUE_0=",
+    "-e",
+    "GIT_CONFIG_KEY_1=credential.helper",
+    "-e",
+    "GIT_CONFIG_VALUE_1=",
     "registry.example/tools:1",
     "/bin/sh",
     "-c",
@@ -489,13 +497,17 @@ describe("container sandbox backend", () => {
         "NO_COLOR",
         "TMPDIR=/tmp",
         "AI_FACTORY_SANDBOX=wrapped",
+        "LOOMWRIGHT_AGENT=1",
+        "AI_FACTORY_AGENT=1",
         "GIT_ASKPASS=/bin/false",
         "SSH_ASKPASS=/bin/false",
         "GIT_TERMINAL_PROMPT=0",
         "SSH_AUTH_SOCK=",
-        "GIT_CONFIG_COUNT=1",
-        "GIT_CONFIG_KEY_0=credential.helper",
+        "GIT_CONFIG_COUNT=2",
+        "GIT_CONFIG_KEY_0=url.loomwright-push-blocked://.pushInsteadOf",
         "GIT_CONFIG_VALUE_0=",
+        "GIT_CONFIG_KEY_1=credential.helper",
+        "GIT_CONFIG_VALUE_1=",
       ]);
       const joined = argv.join(" ");
       for (const name of credentials) {
@@ -523,6 +535,35 @@ describe("container sandbox backend", () => {
     expect(envArgs).not.toContain("SSH_AUTH_SOCK");
     expect(envArgs).toContain("GIT_ASKPASS=/bin/false");
     expect(envArgs).toContain("SSH_AUTH_SOCK=");
+  });
+
+  test("container gates and installs get the agent markers and push block", () => {
+    for (const kind of ["docker", "podman"] as const) {
+      const argv = containerBackend(kind, { uid: 1000, gid: 1000, exists: () => true }).wrap(
+        ["/bin/sh", "-c", "true"],
+        taskPolicy({
+          envPassthrough: [
+            "LOOMWRIGHT_AGENT",
+            "AI_FACTORY_AGENT",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_KEY_0",
+            "GIT_CONFIG_KEY_1",
+          ],
+        }),
+      );
+      const envArgs = envArgsOf(argv);
+      expect(envArgs.filter((entry) => entry.startsWith("LOOMWRIGHT_AGENT"))).toEqual([
+        "LOOMWRIGHT_AGENT=1",
+      ]);
+      expect(envArgs.filter((entry) => entry.startsWith("AI_FACTORY_AGENT"))).toEqual([
+        "AI_FACTORY_AGENT=1",
+      ]);
+      expect(envArgs).toContain("GIT_CONFIG_COUNT=2");
+      expect(envArgs).toContain("GIT_CONFIG_KEY_0=url.loomwright-push-blocked://.pushInsteadOf");
+      expect(envArgs).toContain("GIT_CONFIG_VALUE_0=");
+      expect(envArgs).toContain("GIT_CONFIG_KEY_1=credential.helper");
+      expect(envArgs).toContain("GIT_CONFIG_VALUE_1=");
+    }
   });
 
   test("scenario: containers pick the network flag", () => {
