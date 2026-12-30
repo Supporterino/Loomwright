@@ -355,3 +355,118 @@ describe("toolchains smoke script", () => {
     }
   });
 });
+
+describe("toolchains image documentation", () => {
+  const read = (...parts: string[]): string => readFileSync(join(repoRoot, ...parts), "utf8");
+
+  test("scenario: configuration guide documents the build and check commands", () => {
+    const page = read("docs/guide/configuration.md");
+    const imageRow =
+      page.split("\n").find((line) => line.startsWith("| `security.container.image`")) ?? "";
+    expect(imageRow).toContain("must contain the repository toolchains");
+    expect(imageRow).toContain("does not build images");
+    expect(imageRow).toContain("--pull=never");
+
+    expect(page).toContain("## Build the container image");
+    const section = page.split("## Build the container image")[1]?.split("\n## ")[0] ?? "";
+    for (const term of [
+      "bun run image:build",
+      "bun run image:check",
+      "docker/toolchains/Dockerfile",
+      "docker/toolchains/smoke.sh",
+    ])
+      expect(section, term).toContain(term);
+    expect(section).toContain("never builds or pulls images");
+    expect(section).toContain("--pull=never");
+  });
+
+  test("scenario: install and troubleshooting pages cover the default image", () => {
+    const install = read("docs/guide/install.md");
+    expect(install).toContain("bun run image:build");
+    expect(install).toContain("does not build images");
+    expect(install).toContain("never builds or pulls images");
+    expect(install).toMatch(/^1\. /m);
+    expect(install).toContain("../cli.md");
+
+    const troubleshooting = read("docs/guide/troubleshooting.md");
+    const missingImageRow =
+      troubleshooting
+        .split("\n")
+        .find(
+          (line) =>
+            line.startsWith("|") &&
+            line.includes("loomwright/toolchains:latest") &&
+            line.includes("image"),
+        ) ?? "";
+    expect(missingImageRow).toContain("loomwright/toolchains:latest");
+    expect(missingImageRow).toContain("bun run image:build");
+    expect(missingImageRow).toContain("--pull=never");
+    expect(missingImageRow).toContain("never builds or pulls images");
+    expect(troubleshooting).toMatch(/^1\. /m);
+    expect(troubleshooting).toContain("../cli.md");
+  });
+
+  // scenario: ADR-0066 is valid and indexed
+  test("scenario: ADR-0066 is valid and indexed", () => {
+    const adr = read("docs/decisions/0066-toolchains-container-image.md");
+    expect(adr.startsWith("# 0066 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain(
+      "| [0066](0066-toolchains-container-image.md)",
+    );
+  });
+
+  // scenario: ADR-0066 records contents, pinning, trust and non-goals
+  test("scenario: ADR-0066 records contents, pinning, trust and non-goals", () => {
+    const adr = read("docs/decisions/0066-toolchains-container-image.md");
+    for (const term of [
+      "Node 24.24.0",
+      "npm",
+      "Bun 1.4.4",
+      "pnpm",
+      "Yarn",
+      "python3",
+      "uv",
+      "ruff",
+      "pyright",
+      "mypy",
+      "pytest",
+      "Go",
+      "gofmt",
+      "golangci-lint",
+      "rustup",
+      "cargo",
+      "rustc",
+      "rustfmt",
+      "clippy",
+      "helm",
+      "helm-unittest",
+      "yamllint",
+      "kubeconform",
+      "Tauri",
+      "webkit2gtk",
+      "pkg-config",
+      "Swift",
+      "Xcode",
+    ])
+      expect(adr, term).toContain(term);
+    expect(adr).toContain(
+      "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
+    );
+    expect(adr).toContain("pinned");
+    expect(adr).toContain("checksum");
+    expect(adr).toContain("no credentials");
+    expect(adr).toContain("host home");
+    expect(adr).toContain("operator-supplied and trusted");
+    expect(adr).toContain("never built or pulled by the backend");
+    for (const term of [
+      "Registry publishing",
+      "Swift/macOS/Windows",
+      "runtime image build or pull",
+      "sandbox config changes",
+    ])
+      expect(adr, term).toContain(term);
+  });
+});

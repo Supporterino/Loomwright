@@ -69,3 +69,4 @@ Short ADRs for every choice the build prompt did not lock. Format: Context / Dec
 | [0063](0063-agent-runtime-port.md)                   | Agent runtime port and capability model                              |
 | [0064](0064-code-mode.md)                            | Opt-in opencode Code Mode                                            |
 | [0065](0065-linux-and-container-sandbox-backends.md) | Linux and container sandbox backends                                 |
+| [0066](0066-toolchains-container-image.md)           | Pinned toolchains container image for docker and podman              |

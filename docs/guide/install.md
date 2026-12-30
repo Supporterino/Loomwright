@@ -11,7 +11,7 @@ Loomwright runs on macOS or Linux. You need Node.js 20 or later, or Bun 1.3 or l
 | OpenSpec | 1.x-2.x, 1.10.0 or later and earlier than 3.0.0 | `npm install --global @fission-ai/openspec@2.2.0` |
 | Graphify | 0.9.x, 0.9.93 or later                          | `uv tool install graphifyy==0.9.93`               |
 
-On Linux, install `bubblewrap` to use the default sandbox backend (`apt install bubblewrap`, `dnf install bubblewrap`, or your package manager). If you select the `"docker"` or `"podman"` container backend, its image (`security.container.image`) must contain the repository toolchains; the factory does not build images.
+On Linux, install `bubblewrap` to use the default sandbox backend (`apt install bubblewrap`, `dnf install bubblewrap`, or your package manager). If you select the `"docker"` or `"podman"` container backend, its image (`security.container.image`) must contain the repository toolchains; the factory does not build images. Run `bun run image:build` in a repository checkout to build the default `loomwright/toolchains:latest` image. The backend never builds or pulls images and runs the image with `--pull=never`.
 
 You also need credentials for the model providers you configure. Export them (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …), or store them with `opencode auth login`.
 

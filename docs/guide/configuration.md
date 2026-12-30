@@ -75,6 +75,13 @@ The sandbox keeps these writable `.factory/cache` directories for agent shells, 
 
 The bubblewrap backend also bind-mounts host toolchain roots read-only. Bubblewrap and container mounts protect existing protected worktree paths read-only; an absent protected path is skipped because mounting a missing destination would create a placeholder in the worktree, so a sandboxed command can create it (Seatbelt denies those writes by path even when absent). Add the path to the repository if a mount backend must keep it read-only.
 
+## Build the container image
+
+The default `loomwright/toolchains:latest` image is not published. Build it from `docker/toolchains/Dockerfile` in a repository checkout or CI. The backend still never builds or pulls images and runs the configured image with `--pull=never`.
+1. Run `bun run image:build` to build `loomwright/toolchains:latest` from `docker/toolchains/Dockerfile`.
+2. Run `bun run image:check` to run `docker/toolchains/smoke.sh` in the image with `--pull=never`, `--read-only`, `--tmpfs /tmp`, `--user 1000:1000` and `--network none`.
+3. Set `security.container.image` to the tag you built. Pass `--tag <tag>` to both commands for a different tag, and `--runtime docker|podman` to choose the runtime.
+
 ## Edit the configuration
 
 1. Open `factory.config.jsonc` in your editor. The editor uses the schema at
