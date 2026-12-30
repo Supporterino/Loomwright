@@ -221,7 +221,8 @@ credential variables from the scrub list; `envPassthrough` names only safe varia
 ### Requirement: Container backend runs commands in a configured image
 
 `security.sandbox: "docker"` or `"podman"` SHALL select the container backend with that
-binary on any OS. `security.container.image` (default `"loomwright/toolchains:latest"`) MUST
+binary on macOS and Linux, not on Windows. `security.container.image` (default
+`"loomwright/toolchains:latest"`) MUST
 be non-empty. `wrap` SHALL run `<cli> run --rm --init --pull=never --read-only` with the
 image, `--workdir`, mounts from the policy, private `/tmp`, forwarded `envPassthrough` names
 and effective network. It MUST NOT build or pull images.

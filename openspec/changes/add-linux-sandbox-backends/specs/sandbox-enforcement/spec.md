@@ -58,8 +58,9 @@ variable is added.
 
 `docs/decisions/0026-hardening-and-sandbox.md` SHALL keep its record that glob-expanded and
 other-language secret reads stay heuristic outside Seatbelt. ADR-0065 SHALL supersede the
-no-sandbox-outside-macOS consequence: Linux runs bubblewrap, any OS can select docker or
-podman, and hosts with no active backend fall back to the shell parser and edit-scope checks.
+no-sandbox-outside-macOS consequence: Linux runs bubblewrap, macOS and Linux (not Windows)
+can select docker or podman, and hosts with no active backend fall back to the shell parser
+and edit-scope checks.
 
 #### Scenario: ADR-0026 names the off-macOS residual
 

@@ -100,7 +100,7 @@ required by the request; documented as a macOS limitation instead).
   another cache sets it through existing cache env or the tool's own worktree output; docs
   list the cache directories.
 
-### Container backend (explicit, any OS)
+### Container backend (explicit, macOS and Linux; not Windows)
 
 Implements `docker` and `podman`, selected only explicitly. Default image
 `loomwright/toolchains:latest` is a placeholder documented as "must contain the repo

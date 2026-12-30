@@ -5,7 +5,7 @@
 The OS sandbox only exists on macOS (`sandbox-exec`). On Linux agent shells and gates run
 unsandboxed, and `doctor` only warns; the container path is missing too. Unattended runs and
 the planned coding-node/VM setup need the same kernel-level guarantees on Linux and an opt-in
-container option on any OS. The macOS profile and the default remain unchanged, but the
+container option on macOS and Linux (not Windows). The macOS profile and the default remain unchanged, but the
 backend becomes selectable and policy-driven.
 
 ## What Changes
