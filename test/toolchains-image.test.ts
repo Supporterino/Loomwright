@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repoRoot = join(import.meta.dir, "..");
+const smokeScriptPath = join(repoRoot, "docker/toolchains/smoke.sh");
 const dockerfile = readFileSync(join(repoRoot, "docker/toolchains/Dockerfile"), "utf8");
 const code = dockerfile
   .split("\n")
@@ -232,5 +235,123 @@ describe("toolchains Dockerfile", () => {
     expect(verification).toContain("node --version");
     expect(envValue("HOME")).toBe("/tmp");
     expect(envValue("TMPDIR")).toBe("/tmp");
+  });
+});
+
+describe("toolchains smoke script", () => {
+  const smokeScript = readFileSync(smokeScriptPath, "utf8");
+  const smokeCode = smokeScript
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+
+  const stubTools = [
+    "node",
+    "npm",
+    "bun",
+    "pnpm",
+    "yarn",
+    "python3",
+    "uv",
+    "ruff",
+    "pyright",
+    "mypy",
+    "pytest",
+    "go",
+    "gofmt",
+    "golangci-lint",
+    "rustup",
+    "cargo",
+    "rustc",
+    "rustfmt",
+    "helm",
+    "yamllint",
+    "kubeconform",
+    "git",
+    "pkg-config",
+  ];
+
+  function writeStub(binDir: string, name: string, body = "#!/bin/sh\nexit 0\n"): void {
+    const path = join(binDir, name);
+    writeFileSync(path, body);
+    chmodSync(path, 0o755);
+  }
+
+  function runSmoke(binDir: string) {
+    return spawnSync("/bin/sh", [smokeScriptPath], {
+      env: { PATH: binDir, HOME: "/tmp", TMPDIR: "/tmp" },
+      encoding: "utf8",
+    });
+  }
+
+  test("scenario: smoke script covers every required binary", () => {
+    expect(smokeScript.split("\n")[0]).toBe("#!/bin/sh");
+
+    const checks: Record<string, RegExp> = {
+      node: /node --version/,
+      npm: /npm --version/,
+      bun: /bun --version/,
+      pnpm: /pnpm --version/,
+      yarn: /yarn --version/,
+      python3: /python3 --version/,
+      uv: /uv --version/,
+      ruff: /ruff --version/,
+      pyright: /pyright --version/,
+      mypy: /mypy --version/,
+      pytest: /pytest --version/,
+      go: /go version/,
+      gofmt: /printf 'package main\\n' \| gofmt/,
+      "golangci-lint": /golangci-lint --version/,
+      rustup: /rustup --version/,
+      cargo: /cargo --version/,
+      rustc: /rustc --version/,
+      rustfmt: /rustfmt --version/,
+      clippy: /cargo clippy --version/,
+      helm: /helm version/,
+      "helm-unittest": /helm plugin list/,
+      yamllint: /yamllint --version/,
+      kubeconform: /kubeconform -v/,
+      git: /git --version/,
+      "pkg-config": /pkg-config --version/,
+      webkit2gtk: /pkg-config --exists webkit2gtk-4\.1/,
+    };
+    for (const [tool, pattern] of Object.entries(checks)) {
+      expect(pattern.test(smokeCode), `${tool} is missing from the smoke script`).toBe(true);
+    }
+  });
+
+  test("scenario: smoke script fails on a missing tool", () => {
+    const binDir = mkdtempSync(join(tmpdir(), "loomwright-smoke-"));
+    try {
+      for (const tool of stubTools) writeStub(binDir, tool);
+      writeStub(
+        binDir,
+        "helm",
+        '#!/bin/sh\nif [ "$1" = "plugin" ] && [ "$2" = "list" ]; then printf "unittest\\t0.0.0\\n"; fi\nexit 0\n',
+      );
+
+      const ok = runSmoke(binDir);
+      expect(ok.status, ok.stderr).toBe(0);
+
+      rmSync(join(binDir, "node"));
+      const missingFirst = runSmoke(binDir);
+      expect(missingFirst.status).not.toBe(0);
+      expect(missingFirst.stderr).toContain("node");
+
+      writeStub(binDir, "node");
+      writeStub(binDir, "ruff", '#!/bin/sh\necho "broken ruff" >&2\nexit 9\n');
+      const failing = runSmoke(binDir);
+      expect(failing.status).not.toBe(0);
+      expect(failing.stderr).toContain("ruff");
+      expect(failing.stderr).toContain("broken ruff");
+
+      writeStub(binDir, "ruff");
+      writeStub(binDir, "helm", "#!/bin/sh\nexit 0\n");
+      const missingPlugin = runSmoke(binDir);
+      expect(missingPlugin.status).not.toBe(0);
+      expect(missingPlugin.stderr).toContain("helm-unittest");
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
   });
 });
