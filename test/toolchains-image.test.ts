@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "yaml";
 
 const repoRoot = join(import.meta.dir, "..");
 const smokeScriptPath = join(repoRoot, "docker/toolchains/smoke.sh");
@@ -468,5 +469,96 @@ describe("toolchains image documentation", () => {
       "sandbox config changes",
     ])
       expect(adr, term).toContain(term);
+  });
+});
+
+interface Step {
+  readonly run?: string;
+  readonly uses?: string;
+  readonly with?: Record<string, unknown>;
+}
+
+interface Job {
+  readonly "runs-on"?: string;
+  readonly "timeout-minutes"?: number;
+  readonly permissions?: Record<string, unknown>;
+  readonly steps?: readonly Step[];
+}
+
+interface Workflow {
+  readonly on?: Record<string, unknown>;
+  readonly true?: Record<string, unknown>;
+  readonly permissions?: Record<string, unknown>;
+  readonly jobs: Record<string, Job>;
+}
+
+describe("toolchains image wiring", () => {
+  const workflowText = readFileSync(
+    join(repoRoot, ".github/workflows/toolchains-image.yml"),
+    "utf8",
+  );
+  const workflow = parse(workflowText) as Workflow;
+  // YAML 1.1 parsers turn the `on` key into boolean true.
+  const triggers = workflow.on ?? workflow.true ?? {};
+
+  test("scenario: package scripts and changeset exist", () => {
+    const manifest: unknown = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+    if (
+      typeof manifest !== "object" ||
+      manifest === null ||
+      !("scripts" in manifest) ||
+      typeof manifest.scripts !== "object" ||
+      manifest.scripts === null
+    ) {
+      throw new Error("package.json has no scripts map");
+    }
+    expect(manifest.scripts).toMatchObject({
+      "image:build": "bun scripts/toolchains-image.ts build",
+      "image:check": "bun scripts/toolchains-image.ts check",
+    });
+
+    const changesets = readdirSync(join(repoRoot, ".changeset")).filter((file) =>
+      file.endsWith(".md"),
+    );
+    const matching = changesets
+      .map((file) => readFileSync(join(repoRoot, ".changeset", file), "utf8"))
+      .filter((text) => text.includes("@loomwright/cli") && /toolchains image/i.test(text));
+    expect(matching.length).toBeGreaterThan(0);
+  });
+
+  test("scenario: workflow triggers cover the image paths", () => {
+    const paths = [
+      "docker/toolchains/**",
+      "scripts/toolchains-image.ts",
+      "package.json",
+      ".github/workflows/toolchains-image.yml",
+    ];
+    const pullRequest = triggers.pull_request as { paths?: string[] } | undefined;
+    const push = triggers.push as { branches?: string[]; paths?: string[] } | undefined;
+    expect(pullRequest?.paths).toEqual(paths);
+    expect(push?.branches).toEqual(["main"]);
+    expect(push?.paths).toEqual(paths);
+    expect(triggers).toHaveProperty("workflow_dispatch");
+  });
+
+  test("scenario: workflow runs read-only and never publishes", () => {
+    expect(workflow.permissions).toEqual({});
+    const jobs = Object.values(workflow.jobs);
+    expect(jobs.length).toBeGreaterThan(0);
+    const runs = jobs.flatMap((job) => (job.steps ?? []).map((step) => step.run ?? ""));
+    expect(runs).toContain("bun run image:build");
+    expect(runs).toContain("bun run image:check");
+    for (const job of jobs) {
+      expect(job["runs-on"]).toBe("ubuntu-24.04");
+      expect(job["timeout-minutes"]).toBeGreaterThan(0);
+      expect(job.permissions).toEqual({ contents: "read" });
+      const steps = job.steps ?? [];
+      const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+      expect(checkout?.uses).toBe("actions/checkout@v7");
+      expect(checkout?.with?.["persist-credentials"]).toBe(false);
+      expect(steps.some((step) => step.uses === "oven-sh/setup-bun@v2")).toBe(true);
+    }
+    expect(workflowText).not.toMatch(/docker\/login-action|podman login|docker login/);
+    expect(workflowText).not.toMatch(/docker\s+push|podman\s+push|npm\s+publish/);
   });
 });
