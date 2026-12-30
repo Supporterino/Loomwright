@@ -56,8 +56,11 @@ export function sandboxEnabled(
 export interface SandboxBackend {
   readonly id: "macos" | "bubblewrap" | "docker" | "podman";
   detect(): boolean;
-  /** The argv that runs `command` under this backend; pure, runs nothing. */
-  wrap(command: readonly string[], policy: SandboxPolicy): string[];
+  /**
+   * The argv that runs `command` under this backend; pure, runs nothing. `env` is the
+   * environment the wrapped command runs with, so injected entries append to its indices.
+   */
+  wrap(command: readonly string[], policy: SandboxPolicy, env?: NodeJS.ProcessEnv): string[];
   /** One line naming the backend and what it enforces for `policy`. */
   describe(policy: SandboxPolicy): string;
 }

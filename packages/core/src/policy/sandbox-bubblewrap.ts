@@ -254,7 +254,11 @@ export function bubblewrapArgv(
 export const bubblewrapBackend: SandboxBackend = {
   id: "bubblewrap",
   detect: () => detectBwrap(),
-  wrap: (command, policy) => bubblewrapArgv(command, policy),
+  wrap: (command, policy, env) => {
+    // Resolve bwrap from the factory's PATH, never the child environment the command runs with.
+    const bwrapPath = resolveBwrapPath(process.env, existsSync) ?? BWRAP_FALLBACK;
+    return bubblewrapArgv(command, policy, { bwrapPath, ...(env === undefined ? {} : { env }) });
+  },
   describe: (policy) => {
     const network =
       policy.network === "deny" ? "network namespace unshared (--unshare-net)" : "network allowed";

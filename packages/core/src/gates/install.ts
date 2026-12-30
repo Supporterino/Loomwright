@@ -109,7 +109,7 @@ export async function installDeps(
       const argv = ["sh", "-c", step.command];
       const cwd = join(worktree, dir);
       const res = await exec(
-        wrap === undefined ? argv : wrap.backend.wrap(argv, { ...wrap.policy, cwd }),
+        wrap === undefined ? argv : wrap.backend.wrap(argv, { ...wrap.policy, cwd }, env),
         {
           cwd,
           env,

@@ -72,6 +72,7 @@ function fakeExecutable(dir: string, name: string, recordPath: string): void {
       "{",
       '  echo "sandbox=$AI_FACTORY_SANDBOX"',
       '  echo "cache=$BUN_INSTALL_CACHE_DIR"',
+      '  echo "git_config_key_0=$GIT_CONFIG_KEY_0"',
       '  for arg in "$@"; do echo "arg=$arg"; done',
       `} > ${shQuote(recordPath)}`,
       "",
@@ -83,6 +84,7 @@ function fakeExecutable(dir: string, name: string, recordPath: string): void {
 interface Recorded {
   readonly sandbox: string;
   readonly cache: string;
+  readonly gitConfigKey0: string;
   readonly args: readonly string[];
 }
 
@@ -95,6 +97,7 @@ function recorded(path: string): Recorded {
   return {
     sandbox: first("sandbox="),
     cache: first("cache="),
+    gitConfigKey0: first("git_config_key_0="),
     args: entries.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4)),
   };
 }
@@ -211,6 +214,10 @@ describe("installDeps network policy", () => {
       expect(existsSync(fx.bunRecord)).toBe(false);
       const rec = recorded(fx.bwrapRecord);
       expect(rec.sandbox).toBe("wrapped");
+      expect(rec.gitConfigKey0).toBe("url.loomwright-push-blocked://.pushInsteadOf");
+      expect(rec.args[rec.args.indexOf("GIT_CONFIG_COUNT") + 1]).toBe("2");
+      expect(rec.args[rec.args.indexOf("GIT_CONFIG_KEY_1") + 1]).toBe("credential.helper");
+      expect(rec.args).not.toContain("GIT_CONFIG_KEY_0");
       expect(rec.args).toContain("--unshare-net");
       for (const toolchain of [cargoBin, bun]) {
         const at = rec.args.findIndex(

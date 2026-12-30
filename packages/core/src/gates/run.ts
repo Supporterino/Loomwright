@@ -160,7 +160,7 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     cwd,
     envPassthrough: [...(basePolicy.envPassthrough ?? []), ...Object.keys(gate.env ?? {})],
   };
-  const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy), {
+  const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy, env), {
     cwd,
     env,
     replaceEnv: true,

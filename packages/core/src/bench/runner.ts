@@ -396,20 +396,21 @@ export async function runAccept(
       "BENCH_TASK_DIR",
     ],
   };
-  const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy), {
+  // No provider keys or forge tokens, like the gates.
+  const env = {
+    ...agentProcessEnv(),
+    ...caches,
+    // A wrapped child must not wrap again; macOS cannot nest sandbox-exec.
+    AI_FACTORY_SANDBOX: backend === undefined ? "off" : "wrapped",
+    AI_FACTORY_SANDBOX_NETWORK: network,
+    AI_FACTORY_SANDBOX_IMAGE: envImage,
+    BENCH_PHASE: phase,
+    BENCH_CHANGE_ID: changeId ?? "",
+    BENCH_TASK_DIR: task.dir,
+  };
+  const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy, env), {
     cwd: root,
-    // No provider keys or forge tokens, like the gates.
-    env: {
-      ...agentProcessEnv(),
-      ...caches,
-      // A wrapped child must not wrap again; macOS cannot nest sandbox-exec.
-      AI_FACTORY_SANDBOX: backend === undefined ? "off" : "wrapped",
-      AI_FACTORY_SANDBOX_NETWORK: network,
-      AI_FACTORY_SANDBOX_IMAGE: envImage,
-      BENCH_PHASE: phase,
-      BENCH_CHANGE_ID: changeId ?? "",
-      BENCH_TASK_DIR: task.dir,
-    },
+    env,
     replaceEnv: true,
     timeoutMs: task.acceptTimeoutSeconds * 1000,
     // `go test`, `bun test` or `helm` children must die with the script on a timeout.

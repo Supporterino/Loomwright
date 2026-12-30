@@ -149,7 +149,7 @@ async function runWrapped(
   timeoutMs: number,
 ): Promise<ProbeOutcome> {
   try {
-    const wrapped = backend.wrap(argv, policy);
+    const wrapped = backend.wrap(argv, policy, env);
     return await runSafely(run, wrapped, { cwd, env, timeoutMs });
   } catch (err: unknown) {
     return { kind: "error", message: messageOf(err) };

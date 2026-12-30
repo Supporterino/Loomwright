@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { agentGitEnv } from "../src/git/hooks.ts";
 import {
   gitCommonDir,
   gitWritableDirs,
@@ -501,6 +502,18 @@ describe("bubblewrap argv", () => {
       if (saved === undefined) delete process.env.GIT_CONFIG_COUNT;
       else process.env.GIT_CONFIG_COUNT = saved;
     }
+  });
+
+  test("scenario: helper and SSH environment is neutralised: the push-block entry is preserved", () => {
+    const command = ["/bin/sh", "-c", "printenv"];
+    const env: Record<string, string> = { ...agentGitEnv({}), PATH: "/usr/bin" };
+    const argv = bubblewrapBackend.wrap(command, snapshotPolicy(), env);
+    const { set } = envChanges(argv);
+    expect(set.get("GIT_CONFIG_COUNT")).toBe("2");
+    expect(set.get("GIT_CONFIG_KEY_1")).toBe("credential.helper");
+    expect(set.get("GIT_CONFIG_VALUE_1")).toBe("");
+    expect(set.has("GIT_CONFIG_KEY_0")).toBe(false);
+    expect(env.GIT_CONFIG_KEY_0).toBe("url.loomwright-push-blocked://.pushInsteadOf");
   });
 
   test("scenario: a credential helper probe does not run", () => {
