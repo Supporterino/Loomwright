@@ -1,9 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DEFAULT_CONTAINER_IMAGE } from "@loomwright/core/policy/sandbox-container";
+import { PROFILES } from "@loomwright/core/profiles/index";
 import { parse } from "yaml";
+import { parseTimings, TIMINGS_FILE, UNIT_BUDGET_MS } from "../scripts/test-unit.ts";
+import {
+  buildArgv,
+  checkArgv,
+  DEFAULT_TAG,
+  NO_RUNTIME_MESSAGE,
+  parseArgs,
+  resolveRuntime,
+} from "../scripts/toolchains-image.ts";
 
 const repoRoot = join(import.meta.dir, "..");
 const smokeScriptPath = join(repoRoot, "docker/toolchains/smoke.sh");
@@ -272,8 +292,17 @@ describe("toolchains smoke script", () => {
     "pkg-config",
   ];
 
-  function writeStub(binDir: string, name: string, body = "#!/bin/sh\nexit 0\n"): void {
+  const trueBinary =
+    ["/usr/bin/true", "/bin/true"].find((path) => existsSync(path)) ?? "/usr/bin/true";
+
+  function writeStub(binDir: string, name: string, body?: string): void {
     const path = join(binDir, name);
+    rmSync(path, { force: true });
+    if (body === undefined) {
+      // A symlink to true starts far faster than a #!/bin/sh stub per check.
+      symlinkSync(trueBinary, path);
+      return;
+    }
     writeFileSync(path, body);
     chmodSync(path, 0o755);
   }
@@ -560,5 +589,369 @@ describe("toolchains image wiring", () => {
     }
     expect(workflowText).not.toMatch(/docker\/login-action|podman login|docker login/);
     expect(workflowText).not.toMatch(/docker\s+push|podman\s+push|npm\s+publish/);
+  });
+});
+
+const LINUX_PROFILES = ["typescript", "react", "python", "go", "rust", "helm", "tauri"] as const;
+
+const SHELL_PLUMBING = new Set([
+  "if",
+  "then",
+  "elif",
+  "else",
+  "fi",
+  "for",
+  "in",
+  "do",
+  "done",
+  "while",
+  "until",
+  "case",
+  "esac",
+  "[",
+  "]",
+  "!",
+  "true",
+  "false",
+  "exit",
+  "echo",
+  "printf",
+  "read",
+  "set",
+  "export",
+  "cd",
+  "command",
+  "test",
+  "basename",
+  "ls",
+  "head",
+  "rm",
+  "mkdir",
+  "cp",
+  "mv",
+  "cat",
+  "sed",
+  "awk",
+  "grep",
+  "xargs",
+  "dirname",
+  "pwd",
+  "unset",
+  "local",
+  "return",
+  "shift",
+]);
+
+/** Index of the `)` matching the `(` at `openIndex`, skipping single-quoted spans. */
+function matchingParen(source: string, openIndex: number): number {
+  let depth = 0;
+  let index = openIndex;
+  while (index < source.length) {
+    const char = source.charAt(index);
+    if (char === "\\") {
+      index += 2;
+      continue;
+    }
+    if (char === "'") {
+      index += 1;
+      while (index < source.length && source.charAt(index) !== "'") index += 1;
+      index += 1;
+      continue;
+    }
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+    index += 1;
+  }
+  return source.length - 1;
+}
+
+/** Removes quoted text and `$(...)` substitutions, returning the substitution bodies. */
+function stripSubstitutions(source: string, substitutions: string[]): string {
+  let rest = "";
+  let index = 0;
+  while (index < source.length) {
+    const char = source.charAt(index);
+    if (char === "\\") {
+      rest += " ";
+      index += 2;
+      continue;
+    }
+    if (char === "'") {
+      index += 1;
+      while (index < source.length && source.charAt(index) !== "'") index += 1;
+      index += 1;
+      rest += " ";
+      continue;
+    }
+    if (char === '"') {
+      index += 1;
+      while (index < source.length && source.charAt(index) !== '"') {
+        if (source.charAt(index) === "\\") {
+          index += 2;
+        } else if (source.charAt(index) === "$" && source.charAt(index + 1) === "(") {
+          const end = matchingParen(source, index + 1);
+          substitutions.push(source.slice(index + 2, end));
+          index = end + 1;
+        } else {
+          index += 1;
+        }
+      }
+      index += 1;
+      rest += " ";
+      continue;
+    }
+    if (char === "$" && source.charAt(index + 1) === "(") {
+      const end = matchingParen(source, index + 1);
+      substitutions.push(source.slice(index + 2, end));
+      index = end + 1;
+      rest += " ";
+      continue;
+    }
+    rest += char;
+    index += 1;
+  }
+  return rest;
+}
+
+/** Collects the command tokens of every simple command in a POSIX sh command string. */
+function collectShellCommands(source: string, out: string[][]): void {
+  const substitutions: string[] = [];
+  const rest = stripSubstitutions(source, substitutions).replace(/\{[A-Za-z]+\}/g, " ");
+  for (const segment of rest.split(/[;|&()<>\n{}]+/)) {
+    const tokens = segment.split(/\s+/).filter((token) => token.length > 0);
+    const start = tokens.findIndex((token) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(token));
+    if (start === -1) continue;
+    const command = tokens[start];
+    if (command === undefined) continue;
+    if (!SHELL_PLUMBING.has(command) && /^[A-Za-z0-9._-]+$/.test(command)) {
+      out.push(tokens.slice(start));
+    }
+  }
+  for (const inner of substitutions) collectShellCommands(inner, out);
+}
+
+function profileCommands(
+  ids: readonly (typeof LINUX_PROFILES)[number][],
+  options: { readonly install: boolean; readonly gates: boolean },
+): string[][] {
+  const out: string[][] = [];
+  for (const id of ids) {
+    const profile = PROFILES[id];
+    if (options.gates) {
+      for (const candidates of Object.values(profile.gates)) {
+        for (const candidate of candidates) {
+          collectShellCommands(candidate.command, out);
+          if (candidate.scoped !== undefined) collectShellCommands(candidate.scoped, out);
+        }
+      }
+    }
+    if (options.install) {
+      for (const step of profile.install) collectShellCommands(step.command, out);
+    }
+  }
+  return out;
+}
+
+function programsFromCommands(commands: readonly (readonly string[])[]): Set<string> {
+  const programs = new Set<string>();
+  for (const tokens of commands) {
+    const [command, subcommand] = tokens;
+    if (command === undefined) continue;
+    programs.add(command);
+    if (command === "cargo" && subcommand !== undefined) {
+      if (subcommand === "fmt") programs.add("rustfmt");
+      else if (subcommand === "clippy") programs.add("clippy");
+      else if (subcommand === "check" || subcommand === "test" || subcommand === "build") {
+        programs.add("rustc");
+      }
+    }
+    if (command === "helm" && subcommand === "unittest") programs.add("helm-unittest");
+  }
+  return programs;
+}
+
+function hasToken(text: string, token: string): boolean {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^A-Za-z0-9_-])${escaped}(?:$|[^A-Za-z0-9_-])`, "i").test(text);
+}
+
+describe("toolchains image profile parity", () => {
+  const smokeText = readFileSync(smokeScriptPath, "utf8");
+  const smokeCode = smokeText
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+
+  test("scenario: parity with profile gate commands", () => {
+    const commands = profileCommands(LINUX_PROFILES, { install: true, gates: true });
+    const programs = programsFromCommands(commands);
+    const expected = [
+      "biome",
+      "prettier",
+      "eslint",
+      "tsc",
+      "vitest",
+      "jest",
+      "bun",
+      "npm",
+      "pnpm",
+      "yarn",
+      "ruff",
+      "pyright",
+      "mypy",
+      "pytest",
+      "uv",
+      "go",
+      "gofmt",
+      "golangci-lint",
+      "cargo",
+      "rustfmt",
+      "rustc",
+      "clippy",
+      "node",
+      "yamllint",
+      "helm",
+      "kubeconform",
+      "helm-unittest",
+    ];
+    expect([...programs].sort()).toEqual([...expected].sort());
+
+    const installPrograms = programsFromCommands(
+      profileCommands(LINUX_PROFILES, { install: true, gates: false }),
+    );
+    const projectLocal = new Set<string>();
+    for (const id of LINUX_PROFILES) {
+      const profile = PROFILES[id];
+      if (!profile.binDirs.includes("node_modules/.bin")) continue;
+      for (const program of programsFromCommands(
+        profileCommands([id], { install: false, gates: true }),
+      )) {
+        projectLocal.add(program);
+      }
+    }
+    // TypeScript/React gate tools resolve from the worktree's node_modules/.bin; the image
+    // supplies the package managers that install them, not the project's devDependencies.
+    const imageTools = [...programs].filter(
+      (program) => !projectLocal.has(program) || installPrograms.has(program),
+    );
+    expect(imageTools).toContain("bun");
+    expect(imageTools).not.toContain("biome");
+
+    for (const tool of imageTools) {
+      expect(hasToken(code, tool), `${tool} is missing from the Dockerfile`).toBe(true);
+      expect(hasToken(smokeCode, tool), `${tool} is missing from the smoke script`).toBe(true);
+    }
+
+    for (const tool of ["swift", "xcodebuild", "xcodegen", "swiftformat", "swiftlint"]) {
+      expect(hasToken(code, tool), `${tool} is installed in the Dockerfile`).toBe(false);
+      expect(hasToken(smokeCode, tool), `${tool} is checked by the smoke script`).toBe(false);
+    }
+    expect(dockerfile).toMatch(/Swift profile requires macOS and Xcode/i);
+  });
+
+  test("scenario: tests never use a container runtime or network", () => {
+    const suiteSource = readFileSync(join(repoRoot, "test/toolchains-image.test.ts"), "utf8");
+    expect(resolveRuntime(undefined, () => false)).toBeUndefined();
+    expect(suiteSource).not.toMatch(/\bfetch\s*\(|node:(?:http|https|net|tls)\b/);
+    expect(suiteSource).not.toMatch(
+      /(?:spawnSync|execFileSync|execSync|execFile|spawn)\s*\(\s*["'`](?:docker|podman)\b/,
+    );
+  });
+
+  test("scenario: docs and timings are covered", () => {
+    for (const page of [
+      "docs/guide/configuration.md",
+      "docs/guide/install.md",
+      "docs/guide/troubleshooting.md",
+    ]) {
+      expect(readFileSync(join(repoRoot, page), "utf8"), page).toContain("bun run image:build");
+    }
+    const timings = parseTimings(readFileSync(join(repoRoot, TIMINGS_FILE), "utf8"));
+    const recorded = timings["test/toolchains-image.test.ts"];
+    expect(typeof recorded, "test/toolchains-image.test.ts is not recorded in timings").toBe(
+      "number",
+    );
+    if (typeof recorded === "number") {
+      expect(Number.isFinite(recorded)).toBe(true);
+      expect(recorded).toBeLessThanOrEqual(UNIT_BUDGET_MS);
+    }
+  });
+});
+
+describe("toolchains image script", () => {
+  test("scenario: build argv names the Dockerfile and tag", () => {
+    expect(DEFAULT_TAG).toBe(DEFAULT_CONTAINER_IMAGE);
+    expect(DEFAULT_TAG).toBe("loomwright/toolchains:latest");
+    for (const runtime of ["docker", "podman"] as const) {
+      expect(buildArgv(runtime)).toEqual([
+        runtime,
+        "build",
+        "-t",
+        DEFAULT_TAG,
+        "-f",
+        "docker/toolchains/Dockerfile",
+        "docker/toolchains",
+      ]);
+    }
+  });
+
+  test("scenario: tags and runtimes can be overridden", () => {
+    const parsed = parseArgs(["build", "--tag", "repo/toolchains:test", "--runtime", "podman"]);
+    expect(parsed).toEqual({
+      mode: "build",
+      tag: "repo/toolchains:test",
+      runtime: "podman",
+    });
+    const runtime = resolveRuntime(parsed.runtime, () => true);
+    expect(runtime).toBe("podman");
+    expect(buildArgv(runtime ?? "podman", parsed.tag)).toContain("repo/toolchains:test");
+    expect(buildArgv(runtime ?? "podman", parsed.tag)[0]).toBe("podman");
+
+    expect(resolveRuntime(undefined, (binary) => binary === "docker")).toBe("docker");
+    expect(resolveRuntime(undefined, (binary) => binary === "podman")).toBe("podman");
+    expect(resolveRuntime(undefined, () => false)).toBeUndefined();
+    expect(NO_RUNTIME_MESSAGE).toContain("docker");
+    expect(NO_RUNTIME_MESSAGE).toContain("podman");
+
+    expect(parseArgs(["check"])).toEqual({ mode: "check", tag: DEFAULT_TAG });
+    expect(() => parseArgs(["run"])).toThrow("unknown mode");
+    expect(() => parseArgs(["build", "--pull"])).toThrow("unknown option");
+    expect(() => parseArgs(["build", "--tag", "--runtime"])).toThrow();
+  });
+
+  test("scenario: check argv uses the hardened flags", () => {
+    const argv = checkArgv(
+      "docker",
+      "loomwright/toolchains:test",
+      "/repo/docker/toolchains/smoke.sh",
+    );
+    expect(argv).toEqual([
+      "docker",
+      "run",
+      "--rm",
+      "--pull=never",
+      "--read-only",
+      "--user",
+      "1000:1000",
+      "--tmpfs",
+      "/tmp",
+      "--network",
+      "none",
+      "-v",
+      "/repo/docker/toolchains/smoke.sh:/smoke.sh:ro",
+      "loomwright/toolchains:test",
+      "sh",
+      "/smoke.sh",
+    ]);
+    expect(argv).not.toContain("build");
+    expect(argv).not.toContain("pull");
+    expect(argv.join(" ")).not.toContain("$HOME");
+
+    const defaultMount = checkArgv("podman")[argv.indexOf("-v") + 1] ?? "";
+    expect(defaultMount.startsWith("/")).toBe(true);
+    expect(defaultMount.endsWith("docker/toolchains/smoke.sh:/smoke.sh:ro")).toBe(true);
   });
 });

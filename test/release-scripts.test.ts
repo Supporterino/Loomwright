@@ -1,18 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_CONTAINER_IMAGE } from "@loomwright/core/policy/sandbox-container";
 import { changelogSection } from "../scripts/changelog-section.ts";
 import { checkTarball } from "../scripts/check-tarball.ts";
 import { syncVersionText } from "../scripts/sync-version.ts";
-import {
-  buildArgv,
-  checkArgv,
-  DEFAULT_TAG,
-  NO_RUNTIME_MESSAGE,
-  parseArgs,
-  resolveRuntime,
-} from "../scripts/toolchains-image.ts";
 
 const CI_WORKFLOW = readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8");
 const RELEASE_WORKFLOW = readFileSync(
@@ -159,79 +150,5 @@ describe("release workflows", () => {
     expect(RELEASE_WORKFLOW).toMatch(/^\s+environment: npm$/m);
     expect(RELEASE_WORKFLOW).toMatch(/^\s+id-token: write$/m);
     expect(RELEASE_WORKFLOW).toContain("--provenance --access public");
-  });
-});
-
-describe("toolchains image script", () => {
-  test("scenario: build argv names the Dockerfile and tag", () => {
-    expect(DEFAULT_TAG).toBe(DEFAULT_CONTAINER_IMAGE);
-    for (const runtime of ["docker", "podman"] as const) {
-      expect(buildArgv(runtime)).toEqual([
-        runtime,
-        "build",
-        "-t",
-        DEFAULT_TAG,
-        "-f",
-        "docker/toolchains/Dockerfile",
-        "docker/toolchains",
-      ]);
-    }
-  });
-
-  test("scenario: tags and runtimes can be overridden", () => {
-    const parsed = parseArgs(["build", "--tag", "repo/toolchains:test", "--runtime", "podman"]);
-    expect(parsed).toEqual({
-      mode: "build",
-      tag: "repo/toolchains:test",
-      runtime: "podman",
-    });
-    const runtime = resolveRuntime(parsed.runtime, () => true);
-    expect(runtime).toBe("podman");
-    expect(buildArgv(runtime ?? "podman", parsed.tag)).toContain("repo/toolchains:test");
-    expect(buildArgv(runtime ?? "podman", parsed.tag)[0]).toBe("podman");
-
-    expect(resolveRuntime(undefined, (binary) => binary === "docker")).toBe("docker");
-    expect(resolveRuntime(undefined, (binary) => binary === "podman")).toBe("podman");
-    expect(resolveRuntime(undefined, () => false)).toBeUndefined();
-    expect(NO_RUNTIME_MESSAGE).toContain("docker");
-    expect(NO_RUNTIME_MESSAGE).toContain("podman");
-
-    expect(parseArgs(["check"])).toEqual({ mode: "check", tag: DEFAULT_TAG });
-    expect(() => parseArgs(["run"])).toThrow("unknown mode");
-    expect(() => parseArgs(["build", "--pull"])).toThrow("unknown option");
-    expect(() => parseArgs(["build", "--tag", "--runtime"])).toThrow();
-  });
-
-  test("scenario: check argv uses the hardened flags", () => {
-    const argv = checkArgv(
-      "docker",
-      "loomwright/toolchains:test",
-      "/repo/docker/toolchains/smoke.sh",
-    );
-    expect(argv).toEqual([
-      "docker",
-      "run",
-      "--rm",
-      "--pull=never",
-      "--read-only",
-      "--user",
-      "1000:1000",
-      "--tmpfs",
-      "/tmp",
-      "--network",
-      "none",
-      "-v",
-      "/repo/docker/toolchains/smoke.sh:/smoke.sh:ro",
-      "loomwright/toolchains:test",
-      "sh",
-      "/smoke.sh",
-    ]);
-    expect(argv).not.toContain("build");
-    expect(argv).not.toContain("pull");
-    expect(argv.join(" ")).not.toContain("$HOME");
-
-    const defaultMount = checkArgv("podman")[argv.indexOf("-v") + 1] ?? "";
-    expect(defaultMount.startsWith("/")).toBe(true);
-    expect(defaultMount.endsWith("docker/toolchains/smoke.sh:/smoke.sh:ro")).toBe(true);
   });
 });
