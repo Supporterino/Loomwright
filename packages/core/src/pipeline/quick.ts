@@ -144,7 +144,7 @@ export async function quickTask(
       accounting: accountUsage(p.root, changeId, effectivePrices(p.config.tokens.prices)),
       caps,
     });
-    if (check.warning !== undefined) p.warnBudget(check.warning);
+    for (const warning of check.warnings ?? []) p.warnBudget(warning);
     if (check.exceeded !== undefined) return budgetFailure(check.exceeded);
     return undefined;
   };

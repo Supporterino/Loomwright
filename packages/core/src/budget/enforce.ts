@@ -54,7 +54,7 @@ export interface BudgetWarning extends BudgetExceeded {
 }
 
 export interface BudgetCheck {
-  readonly warning?: BudgetWarning;
+  readonly warnings?: readonly BudgetWarning[];
   readonly exceeded?: BudgetExceeded;
 }
 
@@ -212,15 +212,17 @@ function evaluateBudget(input: BudgetCheckInput, scope: BudgetScope): BudgetChec
   const warning = checks.find((c) => c.spent >= c.warnAt * c.cap);
   if (warning === undefined) return {};
   return {
-    warning: {
-      scope,
-      limit: warning.limit,
-      spent: warning.spent,
-      cap: warning.cap,
-      warnAt: warning.warnAt,
-      ...(input.step === undefined ? {} : { step: input.step }),
-      ...(input.task === undefined ? {} : { task: input.task }),
-    },
+    warnings: [
+      {
+        scope,
+        limit: warning.limit,
+        spent: warning.spent,
+        cap: warning.cap,
+        warnAt: warning.warnAt,
+        ...(input.step === undefined ? {} : { step: input.step }),
+        ...(input.task === undefined ? {} : { task: input.task }),
+      },
+    ],
   };
 }
 
@@ -236,9 +238,8 @@ export function checkBudget(input: BudgetCheckInput): BudgetCheck {
   const task =
     taskId === undefined ? undefined : evaluateBudget({ ...input, task: taskId }, "task");
   if (task?.exceeded !== undefined) return { exceeded: task.exceeded };
-  if (own.warning !== undefined) return own;
-  if (task?.warning !== undefined) return { warning: task.warning };
-  return {};
+  const warnings = [...(own.warnings ?? []), ...(task?.warnings ?? [])];
+  return warnings.length === 0 ? {} : { warnings };
 }
 
 /** Human reason naming the task cap and both figures. */
@@ -289,9 +290,10 @@ export function checkTaskBudget(input: TaskBudgetCheckInput): TaskBudgetCheck {
     task: input.task,
     ...(input.pending === undefined ? {} : { pending: input.pending }),
   });
+  const warning = check.warnings?.[0];
   if (check.exceeded !== undefined) {
     return {
-      ...(check.warning === undefined ? {} : { warning: check.warning }),
+      ...(warning === undefined ? {} : { warning }),
       exceeded: {
         scope: "task",
         limit: check.exceeded.limit,
@@ -302,7 +304,7 @@ export function checkTaskBudget(input: TaskBudgetCheckInput): TaskBudgetCheck {
       },
     };
   }
-  return check.warning === undefined ? {} : { warning: check.warning };
+  return warning === undefined ? {} : { warning };
 }
 
 export function budgetAmount(limit: BudgetLimit, value: number): string {

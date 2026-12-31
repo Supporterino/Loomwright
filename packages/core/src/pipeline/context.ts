@@ -280,7 +280,7 @@ export class Pipeline {
       caps: snapshot.caps,
       ...(pending === undefined ? {} : { pending }),
     });
-    if (result.warning !== undefined) this.warnBudget(result.warning);
+    for (const warning of result.warnings ?? []) this.warnBudget(warning);
     if (result.exceeded !== undefined) {
       this.markBudgetExceeded(result.exceeded);
       return result.exceeded;

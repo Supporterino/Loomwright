@@ -11,7 +11,7 @@ import {
 } from "../../../test/fixtures/workspaces.ts";
 import { cliWith } from "../../../test/helpers.ts";
 import { accountUsage } from "../src/budget/accounting.ts";
-import { checkBudget, resolveCaps, spendOfUsage } from "../src/budget/enforce.ts";
+import { checkBudget, resolveCaps, spendOfUsage, withTaskBudget } from "../src/budget/enforce.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
 import { MemorySink } from "../src/events/memory.ts";
 import { RunEvent } from "../src/events/protocol.ts";
@@ -696,5 +696,25 @@ describe("budget enforcement", () => {
       pending: spend,
     });
     expect(check.exceeded?.cap).toBe(100);
+  });
+
+  test("checkBudget returns warnings for change and active task scopes", async () => {
+    const caps = resolveCaps(
+      makeConfig({ mode: "warn", maxTokens: 1000, taskMaxTokens: 100, warnAt: 0.8 }),
+    );
+    const accounting = {
+      change: { tokens: 800, cost: 0, usage: usage() },
+      byTask: { "1.1": { tokens: 90, cost: 0, usage: usage() } },
+      byRole: {},
+      byModel: {},
+      unpriced: [],
+    };
+    const check = await withTaskBudget("1.1", async () =>
+      checkBudget({ scope: "change", accounting, caps }),
+    );
+    expect(check.warnings?.map((warning) => [warning.scope, warning.spent])).toEqual([
+      ["change", 800],
+      ["task", 90],
+    ]);
   });
 });
