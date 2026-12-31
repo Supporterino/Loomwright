@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Accounting, accountUsage } from "../src/budget/accounting.ts";
+import { type Accounting, accountUsage, runBudgetStatus } from "../src/budget/accounting.ts";
 import type { Usage } from "../src/runtime/types.ts";
 import { recordUsage, type UsageEntry } from "../src/usage/usage.ts";
 
@@ -189,6 +189,36 @@ describe("token budget accounting", () => {
     expect(accounting.change.tokens).toBe(1000);
     expect(accounting.change.cost).toBe(0);
     expect(accounting.unpriced).toEqual(["vendor/unknown-1"]);
+  });
+
+  test("archived change accounting falls back to the committed usage snapshot", () => {
+    const snapshot = join(dir, "factory-records", "usage", "c.json");
+    mkdirSync(join(dir, "factory-records", "usage"), { recursive: true });
+    writeFileSync(
+      snapshot,
+      JSON.stringify({
+        version: 1,
+        changeId: "c",
+        entries: [
+          entry({
+            role: "implementer",
+            step: "1.1",
+            usage: usage({ input: 850, cost: 0.85 }),
+          }),
+        ],
+      }),
+    );
+
+    const accounting = accountUsage(dir, "c");
+    expect(accounting.change.tokens).toBe(850);
+    expect(accounting.change.cost).toBeCloseTo(0.85, 12);
+    expect(accounting.byTask["1.1"]?.tokens).toBe(850);
+
+    const status = runBudgetStatus(dir, "c", {
+      tokens: { budgets: { change: { maxTokens: 1000 }, warnAt: 0.8 }, prices: {} },
+    });
+    expect(status.change.spent.tokens).toBe(850);
+    expect(status.change.warning).toBe(true);
   });
 
   test("configured token prices apply when prices are omitted", async () => {

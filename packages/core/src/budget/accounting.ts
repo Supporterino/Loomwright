@@ -3,7 +3,7 @@ import type { FactoryConfig } from "../config/schema.ts";
 import { addUsage, type Usage, ZERO_USAGE } from "../runtime/types.ts";
 import { loadRun, type RunState } from "../state/run.ts";
 import { effectivePrices, type Price, priceFor, priceUsage } from "../usage/pricing.ts";
-import { loadUsage, totalTokens, type UsageEntry } from "../usage/usage.ts";
+import { loadUsageOrArtifact, totalTokens, type UsageEntry } from "../usage/usage.ts";
 
 /**
  * Token and cost accounting over the append-only usage ledger. It keeps no cached totals:
@@ -112,8 +112,9 @@ const toSpendMap = (map: Record<string, Totals>): Record<string, Spend> => {
 };
 
 /**
- * Derives change, task, role and model totals from the change's usage ledger. When `prices`
- * is omitted, built-in prices merged with the workspace config's overrides are used.
+ * Derives change, task, role and model totals from the change's usage ledger (local, else the
+ * committed snapshot). When `prices` is omitted, built-in prices merged with the workspace
+ * config's overrides are used.
  */
 export function accountUsage(
   root: string,
@@ -121,7 +122,7 @@ export function accountUsage(
   prices?: Readonly<Record<string, Price>>,
 ): Accounting {
   const effective = prices ?? configuredPrices(root);
-  const ledger = loadUsage(root, id);
+  const ledger = loadUsageOrArtifact(root, id);
   let change: Totals = { usage: ZERO_USAGE, cost: 0 };
   const byTask: Record<string, Totals> = {};
   const byRole: Record<string, Totals> = {};

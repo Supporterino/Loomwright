@@ -45,12 +45,25 @@ function readLedger(file: string): UsageLedger | undefined {
   }
 }
 
+const emptyLedger = (id: string): UsageLedger => ({ version: 1, changeId: id, entries: [] });
+
 /** The change's ledger; a corrupt one reads as empty, since usage never stops a run (P15). */
 export function loadUsage(root: string, id: string): UsageLedger {
   const file = usageFile(root, id);
-  const empty: UsageLedger = { version: 1, changeId: id, entries: [] };
-  if (!existsSync(file)) return empty;
-  return readLedger(file) ?? empty;
+  if (!existsSync(file)) return emptyLedger(id);
+  return readLedger(file) ?? emptyLedger(id);
+}
+
+/**
+ * The change's live ledger, or the committed snapshot when the local one is gone (machine
+ * switch, cleanup). Corrupt ledgers read as empty, matching `loadUsage`.
+ */
+export function loadUsageOrArtifact(root: string, id: string): UsageLedger {
+  const local = usageFile(root, id);
+  if (existsSync(local)) return readLedger(local) ?? emptyLedger(id);
+  const snapshot = artifactFile(root, "usage", `${id}.json`);
+  if (existsSync(snapshot)) return readLedger(snapshot) ?? emptyLedger(id);
+  return emptyLedger(id);
 }
 
 export function recordUsage(root: string, id: string, entry: UsageEntry): Promise<void> {
