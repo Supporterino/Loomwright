@@ -903,6 +903,75 @@ describe("budget enforcement", () => {
     expect(lines.filter((line) => line.includes("budget warning"))).toHaveLength(1);
   });
 
+  test("binding a queued run warns again for the same scope and limit", async () => {
+    const root = tempRoot();
+    const lines: string[] = [];
+    const sink = new MemorySink();
+    const second = newRun("h2", "Second change", "design");
+    second.branches["."] = { branch: "change/h2", base: "HEAD" };
+    saveRun(root, second);
+    const runtime = new UsageRuntime(new ScriptedRuntime(() => ({ handoff: { task: "x" } })), () =>
+      usage({ input: 10 }),
+    );
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "warn", maxTokens: 1000, warnAt: 0.8 }),
+      runtime,
+      lines,
+      sink,
+    );
+    await recordUsage(root, ID, ledgerEntry({ step: "design", usage: usage({ input: 790 }) }));
+    await call(p);
+    expect(sink.ofType("budget.warning")).toHaveLength(1);
+
+    p.bindRun("h2");
+    await recordUsage(root, "h2", ledgerEntry({ step: "design", usage: usage({ input: 790 }) }));
+    await p.call({
+      changeId: "h2",
+      agent: "architect",
+      role: "architect",
+      modelRole: "architect",
+      context: { directory: p.root, workspace: p.root },
+      title: "queued turn",
+      step: "design",
+      prompt: "Do design",
+    });
+    p.progress.stop();
+
+    const warnings = sink.ofType("budget.warning");
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]?.data).toMatchObject({
+      scope: "change",
+      limit: "tokens",
+      spent: 800,
+      cap: 1000,
+    });
+    expect(lines.filter((line) => line.includes("budget warning"))).toHaveLength(2);
+  });
+
+  test("binding a queued run clears budget exceeded state", () => {
+    const root = tempRoot();
+    const sink = new MemorySink();
+    saveRun(root, newRun("h2", "Second change", "design"));
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "enforce", maxTokens: 1000 }),
+      new HoldingRuntime(),
+      [],
+      sink,
+    );
+    const exceeded = { scope: "change" as const, limit: "tokens" as const, spent: 1001, cap: 1000 };
+    p.markBudgetExceeded(exceeded);
+    expect(p.budgetExceeded).toBeDefined();
+
+    p.bindRun("h2");
+    expect(p.budgetExceeded).toBeUndefined();
+    p.markBudgetExceeded(exceeded);
+    p.progress.stop();
+
+    expect(sink.ofType("budget.exceeded")).toHaveLength(2);
+  });
+
   test("in-turn budget checks reuse the ledger snapshot from call start", async () => {
     const root = tempRoot();
     const sink = new MemorySink();

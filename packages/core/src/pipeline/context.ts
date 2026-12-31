@@ -325,6 +325,10 @@ export class Pipeline {
     if (this.#bound !== undefined) {
       this.#events.close();
       this.#events = this.#newEmitter();
+      this.#budgetWarnings.clear();
+      this.#pendingBudgetWarnings = [];
+      this.#budgetExceeded = undefined;
+      this.#budgetExceededEmitted = false;
     }
     // `resumed` keeps a second `run.started` out of an existing log; a fresh log starts where we say.
     this.#events.bind(id, { resumed: true });
