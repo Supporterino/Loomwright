@@ -103,8 +103,11 @@ export function budgetText(figures: BudgetFigures): string {
 }
 
 /** Quick tasks use `budgets.quick`; changes use `budgets.change`. */
-function budgetConfigFor(config: BudgetConfig | undefined, id: string): BudgetConfig | undefined {
-  if (config === undefined || !id.startsWith("quick-")) return config;
+function budgetConfigFor(
+  config: BudgetConfig | undefined,
+  isQuick: boolean,
+): BudgetConfig | undefined {
+  if (config === undefined || !isQuick) return config;
   const quick = config.tokens.budgets.quick;
   return {
     tokens: {
@@ -158,8 +161,10 @@ export const usageCommand: Command = {
     const budgets: Record<string, BudgetFigures> = {};
     for (const id of Object.keys(summary.byChange)) {
       try {
-        const run = id.startsWith("quick-") ? undefined : loadRun(root, id);
-        budgets[id] = runBudgetStatus(root, id, budgetConfigFor(config, id), run).change;
+        const run = loadRun(root, id);
+        // A run state marks a real change; only run-less ledgers fall back to the quick- prefix.
+        const quick = run === undefined && id.startsWith("quick-");
+        budgets[id] = runBudgetStatus(root, id, budgetConfigFor(config, quick), run).change;
       } catch {
         // An unreadable run file leaves this id without budget figures; the totals still count.
       }

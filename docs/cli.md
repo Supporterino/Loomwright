@@ -376,7 +376,7 @@ Reports every token and cost the factory has spent in this workspace. The total 
 - The human report shows the total (tokens, cache reads, output, cost), sessions, changes, the period, retry overhead and wasted re-reads.
 - The command lists a corrupt ledger on stderr and skips it; the rest still aggregates. Missing usage is not an error: `usage` prints `no usage recorded yet`.
 - `usage` reads state only. It works without a valid config and never blocks a run.
-- For each change or quick task, the human report prints a `budget <id>:` line with spent tokens and cost, the effective cap, spent percentage, a warning marker at `tokens.budgets.warnAt` and the pause reason (`budget`). Changes use `tokens.budgets.change`; quick tasks use `tokens.budgets.quick`.
+- For each change or quick task, the human report prints a `budget <id>:` line with spent tokens and cost, the effective cap, spent percentage, a warning marker at `tokens.budgets.warnAt` and the pause reason (`budget`). Changes use `tokens.budgets.change`; quick tasks use `tokens.budgets.quick`. A ledger with run state is always treated as a change, even when its id starts with `quick-`; the id prefix is only a fallback for ledgers without run state.
 
 The JSON shape is versioned (`version: 1`). It contains `totalTokens`, `sessions`, `changes`, `byChange`, `sessionsByChange`, `byAgent`, `byModel`, `byDay`, `retryOverhead`, `wastedReads`, `filters`, `corrupt` and a `budgets` map keyed by change id whose entries carry `spent`, `cap`, `percent`, `warning` and `pausedReason`.
 

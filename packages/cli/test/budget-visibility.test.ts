@@ -143,4 +143,40 @@ describe("budget visibility in status and usage", () => {
     expect(text.out).toContain("⚠");
     expect(text.out).toContain("paused: budget");
   });
+
+  test("scenario: usage keeps a change whose id starts with quick- on the change budget", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    setTokens(fx.root, {
+      mode: "enforce",
+      budgets: { change: { maxTokens: 1000 }, quick: { maxTokens: 500 }, warnAt: 0.8 },
+    });
+    const id = "quick-add-health-check";
+    const run = newRun(id, "Quick health check", "paused");
+    run.pausedReason = "budget";
+    saveRun(fx.root, run);
+    await recordUsage(fx.root, id, ledgerEntry({ step: "1.1", usage: usage({ input: 850 }) }));
+    await recordUsage(
+      fx.root,
+      "quick-fix",
+      ledgerEntry({ step: "quick", kind: "attempt", attempt: 1, usage: usage({ input: 450 }) }),
+    );
+
+    const json = await cli(fx.root, "usage", "--json");
+    expect(json.code).toBe(ExitCode.Ok);
+    const doc = JSON.parse(json.out) as { budgets: Record<string, BudgetJson> };
+    expect(doc.budgets[id]).toEqual({
+      spent: { tokens: 850, cost: 0 },
+      cap: { maxTokens: 1000 },
+      percent: { tokens: 85 },
+      warning: true,
+      pausedReason: "budget",
+    });
+    expect(doc.budgets["quick-fix"]?.cap).toEqual({ maxTokens: 500 });
+
+    const text = await cli(fx.root, "usage");
+    expect(text.code).toBe(ExitCode.Ok);
+    expect(text.out).toContain("budget quick-add-health-check: 850/1000 tokens (85%)");
+    expect(text.out).toContain("paused: budget");
+    expect(text.out).toContain("budget quick-fix: 450/500 tokens (90%)");
+  });
 });
