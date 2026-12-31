@@ -922,7 +922,7 @@ describe("toolchains image script", () => {
     expect(() => parseArgs(["build", "--tag", "--runtime"])).toThrow();
   });
 
-  test("scenario: check argv uses the hardened flags", () => {
+  test("scenario: image check runs hardened and never pulls", () => {
     const argv = checkArgv(
       "docker",
       "loomwright/toolchains:test",
@@ -953,5 +953,49 @@ describe("toolchains image script", () => {
     const defaultMount = checkArgv("podman")[argv.indexOf("-v") + 1] ?? "";
     expect(defaultMount.startsWith("/")).toBe(true);
     expect(defaultMount.endsWith("docker/toolchains/smoke.sh:/smoke.sh:ro")).toBe(true);
+
+    const binDir = mkdtempSync(join(tmpdir(), "loomwright-image-check-"));
+    try {
+      const logPath = join(binDir, "stub.log");
+      writeFileSync(
+        join(binDir, "docker"),
+        [
+          "#!/bin/sh",
+          'printf "%s\\n" "$@" >> "$STUB_LOG"',
+          'echo "Unable to find image locally" >&2',
+          "exit 125",
+          "",
+        ].join("\n"),
+      );
+      chmodSync(join(binDir, "docker"), 0o755);
+
+      const result = spawnSync(
+        process.execPath,
+        [
+          join(repoRoot, "scripts/toolchains-image.ts"),
+          "check",
+          "--runtime",
+          "docker",
+          "--tag",
+          "loomwright/toolchains:missing",
+        ],
+        {
+          env: {
+            ...process.env,
+            PATH: `${binDir}:${process.env.PATH ?? ""}`,
+            STUB_LOG: logPath,
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).toBe(125);
+
+      const invoked = readFileSync(logPath, "utf8").trim().split("\n");
+      expect(invoked).toEqual(checkArgv("docker", "loomwright/toolchains:missing").slice(1));
+      expect(invoked).not.toContain("pull");
+      expect(invoked).not.toContain("build");
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
   });
 });
