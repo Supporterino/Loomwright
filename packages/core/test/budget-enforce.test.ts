@@ -1009,6 +1009,97 @@ describe("budget enforcement", () => {
     expect(exceededDuringTurn).toBe(0);
   });
 
+  test("two parallel calls share in-flight spend and abort together at the change cap", async () => {
+    const root = tempRoot();
+    const sink = new MemorySink();
+    const turnUsage = usage({ input: 600 });
+    const waitAbort = (signal?: AbortSignal): Promise<boolean> =>
+      new Promise((resolve) => {
+        if (signal?.aborted) {
+          resolve(true);
+          return;
+        }
+        const timer = setTimeout(() => resolve(false), 500);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve(true);
+          },
+          { once: true },
+        );
+      });
+    let started = 0;
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    class ParallelRuntime implements AgentRuntime {
+      readonly kind = "parallel";
+      readonly capabilities = {
+        mcp: true,
+        skills: true,
+        webSearch: true,
+        variants: true,
+        structuredHandoff: false,
+      };
+      async start(): Promise<void> {}
+      async stop(): Promise<void> {}
+      async close(): Promise<void> {}
+      async checkAvailability() {
+        return { ok: true } as const;
+      }
+      async listModels() {
+        return { ok: true, models: [] } as const;
+      }
+      async listCredentials() {
+        return { ok: true, credentials: [] } as const;
+      }
+      async ask() {
+        return undefined;
+      }
+      async open(spec: SessionSpec): Promise<AgentSession> {
+        const id = `ses_${started + 1}`;
+        return {
+          id,
+          provider: "test",
+          cancel: () => {},
+          prompt: async (_text: string, signal?: AbortSignal): Promise<Turn> => {
+            started += 1;
+            if (started === 2) release?.();
+            await gate;
+            spec.onActivity?.({ kind: "step-done", usage: turnUsage });
+            const aborted = await waitAbort(signal);
+            return {
+              text: 'Done.\n```json\n{"status":"done","task":"x"}\n```',
+              outcome: aborted ? "interrupted" : "succeeded",
+              usage: turnUsage,
+            };
+          },
+        };
+      }
+    }
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "enforce", maxTokens: 1000 }),
+      new ParallelRuntime(),
+      [],
+      sink,
+    );
+    const results = await Promise.allSettled([call(p, "design"), call(p, "context-packs")]);
+    p.progress.stop();
+
+    for (const result of results) {
+      expect(result.status).toBe("rejected");
+      if (result.status === "rejected") expect(result.reason).toBeInstanceOf(BudgetExceededError);
+    }
+    expect(started).toBe(2);
+    const run = loadRun(root, ID);
+    expect(run?.phase).toBe("paused");
+    expect(run?.pausedReason).toBe("budget");
+    expect(sink.ofType("budget.exceeded")).toHaveLength(1);
+  });
+
   test("scenario: Terminal and TUI events stay in parity", () => {
     const lines: string[] = [];
     const progress = new Progress({ out: (line) => lines.push(line), heartbeatMs: 0 });
