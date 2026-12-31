@@ -427,6 +427,12 @@ function createFactory(
               };
             }
           });
+          const budgetPause = await p.pauseIfOverBudget(id);
+          if (budgetPause !== undefined) {
+            const outcome: RunOutcome = { id, phase: "paused", detail: budgetPause };
+            report(out, outcome);
+            return outcome;
+          }
           let result: { ok: boolean; issues: string[] };
           try {
             result = await design(p, id);

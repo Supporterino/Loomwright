@@ -280,21 +280,18 @@ export class Pipeline {
     for (const warning of this.#pendingBudgetWarnings.splice(0)) this.#emitBudgetWarning(warning);
   }
 
-  #budgetSnapshot(call: AgentCall): BudgetSnapshot {
-    const scope: BudgetScope = call.budgetScope ?? "change";
+  #budgetSnapshotFor(changeId: string, scope: BudgetScope, caps?: EffectiveCaps): BudgetSnapshot {
     const run =
-      scope === "quick" || call.changeId === "intake"
-        ? undefined
-        : loadRun(this.root, call.changeId);
+      scope === "quick" || changeId === "intake" ? undefined : loadRun(this.root, changeId);
     return {
       scope,
-      caps: call.budgetCaps ?? resolveCaps(this.config, run, this.deps.oneOffBudget),
-      accounting: accountUsage(
-        this.root,
-        call.changeId,
-        effectivePrices(this.config.tokens.prices),
-      ),
+      caps: caps ?? resolveCaps(this.config, run, this.deps.oneOffBudget),
+      accounting: accountUsage(this.root, changeId, effectivePrices(this.config.tokens.prices)),
     };
+  }
+
+  #budgetSnapshot(call: AgentCall): BudgetSnapshot {
+    return this.#budgetSnapshotFor(call.changeId, call.budgetScope ?? "change", call.budgetCaps);
   }
 
   #checkBudget(snapshot: BudgetSnapshot, pending?: Spend): BudgetExceeded | undefined {
@@ -330,11 +327,23 @@ export class Pipeline {
   }
 
   async #handleBudgetExceeded(call: AgentCall, exceeded: BudgetExceeded): Promise<void> {
-    if (call.changeId === "intake" || call.budgetScope === "quick") return;
+    if (call.budgetScope === "quick") return;
     // Task attempts are halted by the scheduler's non-budget-spending path; drive pauses there.
     if (call.kind === "attempt" || call.kind === "conflict") return;
     this.#budgetPause ??= pauseForBudget(this, call.changeId, exceeded).then(() => undefined);
     await this.#budgetPause;
+  }
+
+  /**
+   * Pauses a change when intake or another step outside a call left it over a cap, using the
+   * resolved change id and its recorded spend. Returns the pause detail when it paused.
+   */
+  async pauseIfOverBudget(id: string): Promise<string | undefined> {
+    const exceeded =
+      this.#budgetExceeded ?? this.#checkBudget(this.#budgetSnapshotFor(id, "change"));
+    if (exceeded === undefined) return undefined;
+    const { detail } = await pauseForBudget(this, id, exceeded);
+    return detail;
   }
 
   /** Binds to a run's stream, continuing its sequence; a different run gets a fresh emitter. */
@@ -474,6 +483,16 @@ export class Pipeline {
     };
     const preTurn = this.#checkBudget(budget, this.#inFlightPending());
     if (preTurn !== undefined) {
+      // Intake has no run id yet: return so the caller can create the run and pause it.
+      if (call.changeId === "intake") {
+        return {
+          outcome: "interrupted",
+          usage: ZERO_USAGE,
+          sessionId: "",
+          model: first,
+          problem: new BudgetExceededError(preTurn).message,
+        };
+      }
       await this.#handleBudgetExceeded(call, preTurn);
       throw new BudgetExceededError(preTurn);
     }
@@ -672,14 +691,16 @@ export class Pipeline {
         { redact: this.config.logs.redact },
       );
       finish(outcome, usage, problem);
-      if (turnBudget !== undefined) {
+      // Intake has no run id yet: return the interrupted result so intake can create the run,
+      // record the usage under its resolved id and let the budget check pause it.
+      if (turnBudget !== undefined && call.changeId !== "intake") {
         await this.#handleBudgetExceeded(call, turnBudget);
         throw new BudgetExceededError(turnBudget);
       }
       return {
         ...(turn.handoff ? { handoff: turn.handoff } : {}),
-        ...(turn.problem ? { problem: turn.problem } : {}),
-        outcome: turn.outcome,
+        ...(problem ? { problem } : {}),
+        outcome,
         usage,
         sessionId: raw.id,
         model,

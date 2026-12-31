@@ -505,20 +505,21 @@ describe("budget enforcement", () => {
       lines,
       sink,
     );
-    await expect(
-      p.call({
-        changeId: "intake",
-        agent: "orchestrator",
-        role: "orchestrator",
-        modelRole: "orchestrator",
-        context: { directory: p.root, workspace: p.root },
-        title: "intake",
-        step: "intake",
-        prompt: "intake",
-      }),
-    ).rejects.toThrow(BudgetExceededError);
+    const result = await p.call({
+      changeId: "intake",
+      agent: "orchestrator",
+      role: "orchestrator",
+      modelRole: "orchestrator",
+      context: { directory: p.root, workspace: p.root },
+      title: "intake",
+      step: "intake",
+      prompt: "intake",
+    });
     p.progress.stop();
 
+    expect(result.outcome).toBe("interrupted");
+    expect(result.problem).toContain("change tokens cap exceeded");
+    expect(p.budgetExceeded).toMatchObject({ scope: "change", limit: "tokens", cap: 100 });
     expect(runtime.calls).toHaveLength(1);
     expect(sink.ofType("budget.warning")).toHaveLength(1);
     expect(sink.ofType("budget.exceeded")).toHaveLength(1);
@@ -627,8 +628,55 @@ describe("budget enforcement", () => {
         "0.005",
       );
       expect(result.code).toBe(ExitCode.Paused);
+      expect(result.out).toContain(`.factory/reports/${ID}-paused.md`);
+      expect(result.out).toContain(`loomwright resume ${ID} --raise-budget cost`);
       expect(runtime.calls.filter((call) => call.agent !== "orchestrator")).toHaveLength(0);
-      expect(loadRun(fx.root, ID)).toBeUndefined();
+      const run = loadRun(fx.root, ID);
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toBe("budget");
+      expect(run?.budgetOverride?.maxCost).toBe(0.005);
+      expect(accountUsage(fx.root, ID).change.cost).toBeGreaterThan(0.005);
+      const report = readFileSync(join(fx.root, ".factory/reports", `${ID}-paused.md`), "utf8");
+      expect(report).toContain("one-off `--max-cost` cap");
+      expect(report).toContain(`loomwright resume ${ID} --raise-budget cost`);
+      const events = readEvents(fx.root, ID).events;
+      expect(events.some((event) => event.type === "budget.exceeded")).toBe(true);
+      expect(events.some((event) => event.type === "run.paused")).toBe(true);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
+  test("Change caps cover intake: change cap pauses during intake", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { change: { maxCost: 1 } },
+      });
+      const scripted = new ScriptedRuntime(
+        factoryScript({ changeId: ID, summary: "Math helpers", repos: ["app"], tasks: TASKS }),
+      );
+      const runtime = new UsageRuntime(scripted, (c) =>
+        c.agent === "orchestrator"
+          ? usage({ input: 10, cost: 1.01 })
+          : usage({ input: 10, cost: 0 }),
+      );
+      const result = await cliWith(runtime, fx.root, "run", "Add math helpers");
+      expect(result.code).toBe(ExitCode.Paused);
+      expect(result.out).toContain(`.factory/reports/${ID}-paused.md`);
+      expect(scripted.calls.filter((call) => call.agent !== "orchestrator")).toHaveLength(0);
+      const run = loadRun(fx.root, ID);
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toBe("budget");
+      expect(run?.budgetOverride).toBeUndefined();
+      expect(accountUsage(fx.root, ID).change.cost).toBeCloseTo(1.01, 6);
+      const report = readFileSync(join(fx.root, ".factory/reports", `${ID}-paused.md`), "utf8");
+      expect(report).toContain("change cost cap");
+      expect(report).toContain(`loomwright resume ${ID} --raise-budget cost`);
+      const events = readEvents(fx.root, ID).events;
+      expect(events.some((event) => event.type === "budget.exceeded")).toBe(true);
+      expect(events.some((event) => event.type === "run.paused")).toBe(true);
     } finally {
       fx.cleanup();
     }

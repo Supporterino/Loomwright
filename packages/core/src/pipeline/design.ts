@@ -237,7 +237,7 @@ export async function intake(p: Pipeline, request: string): Promise<string> {
     usage: result.usage,
   });
 
-  const draft = await ensureDesignBranch(p, id);
+  const draft = p.budgetExceeded === undefined ? await ensureDesignBranch(p, id) : undefined;
   p.out(`  change ${id}${draft ? ` (drafted in ${draft}; another change is active)` : ""}`);
   return id;
 }
