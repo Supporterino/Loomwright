@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # Pinned toolchain image for the docker and podman sandbox backends.
 #
 # The backend runs this image with `--read-only --tmpfs /tmp --user <uid>:<gid>
