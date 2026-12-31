@@ -76,6 +76,8 @@ export interface PipelineDeps {
 
 export interface AgentCall {
   readonly changeId: string;
+  /** Budget scope for this call; defaults to "change", quick tasks set "quick". */
+  readonly budgetScope?: "change" | "quick";
   readonly agent: string;
   readonly role: AgentRole;
   readonly modelRole: Role;
@@ -256,7 +258,7 @@ export class Pipeline {
     | { readonly scope: BudgetScope; readonly caps: EffectiveCaps; readonly accounting: Accounting }
     | undefined {
     if (call.changeId === "intake") return undefined;
-    const scope: BudgetScope = call.changeId.startsWith("quick-") ? "quick" : "change";
+    const scope: BudgetScope = call.budgetScope ?? "change";
     const run = scope === "quick" ? undefined : loadRun(this.root, call.changeId);
     return {
       scope,
@@ -287,7 +289,7 @@ export class Pipeline {
   }
 
   async #handleBudgetExceeded(call: AgentCall, exceeded: BudgetExceeded): Promise<void> {
-    if (call.changeId === "intake" || call.changeId.startsWith("quick-")) return;
+    if (call.changeId === "intake" || call.budgetScope === "quick") return;
     // Task attempts are halted by the scheduler's non-budget-spending path; drive pauses there.
     if (call.kind === "attempt" || call.kind === "conflict") return;
     await pauseForBudget(this, call.changeId, exceeded);

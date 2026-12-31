@@ -187,6 +187,7 @@ export async function quickTask(
   for (let attempt = 1; attempt <= 3 && !passed; attempt++) {
     const res = await budgetedCall({
       changeId: changeId,
+      budgetScope: "quick",
       agent: routed.agent,
       role: "implementer",
       modelRole: "implementer",
@@ -250,6 +251,7 @@ export async function quickTask(
     for (let round = 1; round <= 3; round++) {
       const review = await budgetedCall({
         changeId: changeId,
+        budgetScope: "quick",
         agent: "reviewer",
         role: "reviewer",
         modelRole: "reviewer",
@@ -277,6 +279,7 @@ export async function quickTask(
       if (findings.length === 0) break;
       const fix = await budgetedCall({
         changeId: changeId,
+        budgetScope: "quick",
         agent: routed.agent,
         role: "implementer",
         modelRole: "implementer",

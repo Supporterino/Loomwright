@@ -1020,6 +1020,54 @@ describe("token budgets API", () => {
     expect(run?.pausedReason).toBe("budget");
   });
 
+  test("a change whose id starts with quick- still uses the change scope", async () => {
+    await initWorkspace();
+    await setTokens({ mode: "report" });
+    const id = "quick-add-health-check";
+    const factory = await open(fx.root, {
+      runtime: () =>
+        new ScriptedRuntime(
+          factoryScript({
+            changeId: id,
+            summary: "Quick health check",
+            repos: ["app"],
+            tasks: TASKS,
+          }),
+        ),
+    });
+    let caught: unknown;
+    try {
+      await factory.run("quick add health check", { maxCost: 0.005 });
+    } catch (err: unknown) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(BudgetExceededError);
+    const run = loadRun(fx.root, id);
+    expect(run?.budgetOverride?.maxCost).toBe(0.005);
+    expect(run?.phase).toBe("paused");
+    expect(run?.pausedReason).toBe("budget");
+  });
+
+  test("budgets.quick do not apply to a change whose id starts with quick-", async () => {
+    await initWorkspace();
+    await setTokens({ mode: "enforce", budgets: { quick: { maxCost: 0.005 } } });
+    const id = "quick-add-health-check";
+    const factory = await open(fx.root, {
+      runtime: () =>
+        new ScriptedRuntime(
+          factoryScript({
+            changeId: id,
+            summary: "Quick health check",
+            repos: ["app"],
+            tasks: TASKS,
+          }),
+        ),
+    });
+    const outcome = await factory.run("quick add health check");
+    expect(outcome).toMatchObject({ id, phase: "awaiting-approval" });
+    expect(loadRun(fx.root, id)?.pausedReason).toBeUndefined();
+  });
+
   test("scenario: quick --max-cost pauses the quick task", async () => {
     await initWorkspace();
     const headBefore = await gitOut(fx.root, "rev-parse", "HEAD");
