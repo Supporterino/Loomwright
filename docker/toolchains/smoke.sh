@@ -76,3 +76,14 @@ run_check kubeconform kubeconform -v
 run_check git git --version
 run_check pkg-config pkg-config --version
 run_check webkit2gtk pkg-config --exists webkit2gtk-4.1
+
+# Go and Rust test gates build binaries under TMPDIR, so the tmpfs must be exec;
+# Docker's default tmpfs is noexec, which the version checks above cannot catch.
+exec_script="${TMPDIR:-/tmp}/smoke-exec.sh"
+printf '#!/bin/sh\nexit 0\n' > "$exec_script"
+chmod +x "$exec_script"
+exec_output=$("$exec_script" 2>&1)
+exec_status=$?
+if [ "$exec_status" -ne 0 ]; then
+  fail_check "tmpfs exec (mount /tmp with --tmpfs /tmp:rw,exec)" "$exec_status" "$exec_output"
+fi

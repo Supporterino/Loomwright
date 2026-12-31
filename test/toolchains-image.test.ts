@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -314,6 +315,13 @@ describe("toolchains smoke script", () => {
 
   const trueBinary =
     ["/usr/bin/true", "/bin/true"].find((path) => existsSync(path)) ?? "/usr/bin/true";
+  const chmodBinary =
+    ["/bin/chmod", "/usr/bin/chmod"].find((path) => existsSync(path)) ?? "/bin/chmod";
+
+  // The image's PATH has coreutils; the smoke script chmods the TMPDIR exec probe.
+  function addChmod(binDir: string): void {
+    symlinkSync(chmodBinary, join(binDir, "chmod"));
+  }
 
   function writeStub(binDir: string, name: string, body?: string): void {
     const path = join(binDir, name);
@@ -327,9 +335,9 @@ describe("toolchains smoke script", () => {
     chmodSync(path, 0o755);
   }
 
-  function runSmoke(binDir: string) {
+  function runSmoke(binDir: string, tmpDir = "/tmp") {
     return spawnSync("/bin/sh", [smokeScriptPath], {
-      env: { PATH: binDir, HOME: "/tmp", TMPDIR: "/tmp" },
+      env: { PATH: binDir, HOME: tmpDir, TMPDIR: tmpDir },
       encoding: "utf8",
     });
   }
@@ -376,10 +384,43 @@ describe("toolchains smoke script", () => {
     }
   });
 
+  test("scenario: arbitrary uid can run tools on a read-only root checks TMPDIR exec", () => {
+    expect(smokeCode).toContain("smoke-exec.sh");
+    expect(smokeCode).toMatch(/--tmpfs \/tmp:rw,exec/);
+    expect(smokeCode).toMatch(/exec_output=\$\("\$exec_script" 2>&1\)/);
+    expect(smokeCode).not.toMatch(/\bsh\s+"\$exec_script"/);
+
+    const binDir = mkdtempSync(join(tmpdir(), "loomwright-smoke-exec-"));
+    const tmpDir = mkdtempSync(join(tmpdir(), "loomwright-smoke-tmp-"));
+    try {
+      for (const tool of stubTools) writeStub(binDir, tool);
+      addChmod(binDir);
+      writeStub(
+        binDir,
+        "helm",
+        '#!/bin/sh\nif [ "$1" = "plugin" ] && [ "$2" = "list" ]; then printf "unittest\\t0.0.0\\n"; fi\nexit 0\n',
+      );
+
+      const ok = runSmoke(binDir, tmpDir);
+      expect(ok.status, ok.stderr).toBe(0);
+
+      // A directory in place of the script makes the write and exec fail.
+      rmSync(join(tmpDir, "smoke-exec.sh"), { force: true });
+      mkdirSync(join(tmpDir, "smoke-exec.sh"));
+      const denied = runSmoke(binDir, tmpDir);
+      expect(denied.status).not.toBe(0);
+      expect(denied.stderr).toContain("--tmpfs /tmp:rw,exec");
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   test("scenario: smoke script fails on a missing tool", () => {
     const binDir = mkdtempSync(join(tmpdir(), "loomwright-smoke-"));
     try {
       for (const tool of stubTools) writeStub(binDir, tool);
+      addChmod(binDir);
       writeStub(
         binDir,
         "helm",
