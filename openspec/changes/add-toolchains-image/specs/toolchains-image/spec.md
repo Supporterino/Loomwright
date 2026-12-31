@@ -15,13 +15,14 @@
 
 ### Requirement: Pinned image and tool versions, no Swift or secrets
 
-Every image and tool version in `docker/toolchains/Dockerfile` SHALL be pinned: the base image by tag and digest in `FROM`, and tools by exact `ARG` versions and checksummed or version-pinned downloads. The Dockerfile MUST NOT install Swift, Xcode or macOS tooling and MUST record that they are macOS/Xcode-only. The image MUST NOT contain credentials, secrets, sockets, a host `$HOME` or opencode, OpenSpec or Graphify.
+`docker/toolchains/Dockerfile` SHALL pin the base image by tag and digest in `FROM` and each downloaded toolchain by an exact `ARG` version, checksummed or version-pinned; apt packages come from the pinned base repositories and transitive npm/pip dependencies resolve at build time. It MUST NOT install Swift, Xcode or macOS tooling and MUST record they are macOS/Xcode-only. The image MUST NOT contain credentials, secrets, sockets, host `$HOME`, opencode, OpenSpec or Graphify.
 
 #### Scenario: versions are pinned and downloads are not floating
 
 - **WHEN** `docker/toolchains/Dockerfile` is read
 - **THEN** its `FROM` uses a pinned tag and digest
 - **AND** every downloaded tool references an exact version `ARG`, with checksums where upstream publishes them
+- **AND** apt packages are installed from the pinned base image's repositories rather than pinned individually
 - **AND** no download URL or installer uses an unpinned `latest` or floating branch
 
 #### Scenario: Swift is excluded and documented
