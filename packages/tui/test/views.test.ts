@@ -1049,6 +1049,27 @@ describe("run header", () => {
     expect(row).toContain("850/1.0k tokens (85%)");
     expect(row).toContain("! budget warning");
   });
+
+  test("the run list shows the pause reason when paused for budget", async () => {
+    const run = runState({ phase: "paused", pausedReason: "budget" });
+    const budget: RunBudgetStatus = {
+      change: budgetFigures({ pausedReason: "budget" }),
+      tasks: {},
+    };
+    const view = buildViewModel(
+      vmInput({
+        screen: "list",
+        columns: 99,
+        status: statusDoc([{ run, tokens: 850, cost: 0.42, budget }]),
+        runs: [run],
+        selectedRunId: RUN,
+      }),
+    );
+    const text = await frame(view, 99, 24, true);
+    const row = text.split("\n").find((line) => line.includes(RUN));
+    expect(row).toBeDefined();
+    expect(row).toContain("paused - budget cap exceeded");
+  });
 });
 
 describe("task detail", () => {

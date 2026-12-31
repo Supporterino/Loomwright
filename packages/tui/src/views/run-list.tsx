@@ -3,10 +3,10 @@ import type { ReactElement } from "react";
 import { formatElapsed, formatTokensShort } from "../model/format.ts";
 import { type RunListItem, roleLabel, type ViewModel } from "../model/view-model.ts";
 import { sliceWindow, windowTitle } from "../model/viewport.ts";
-import { budgetFields, budgetWarning, findingsCount, LABELS } from "../strings.ts";
+import { budgetFields, budgetWarning, findingsCount, LABELS, pausedBudget } from "../strings.ts";
 import type { GlyphSet } from "../theme/glyphs.ts";
 import type { ColorDepth } from "../theme/tokens.ts";
-import { clip, colorProps, phaseGlyph, phaseToken } from "./style.ts";
+import { clip, colorProps, dash, phaseGlyph, phaseToken } from "./style.ts";
 
 export interface RunListProps {
   readonly viewModel: ViewModel;
@@ -26,11 +26,13 @@ function clipHead(item: RunListItem, room: number, glyphs: GlyphSet): string {
   return `${item.id}  ${clip(item.summary, summaryRoom, glyphs)}`;
 }
 
-/** The findings and budget-warning markers: gate glyph and label, never the coral approval hue. */
+/** The findings, budget-warning and pause markers: gate glyph and label, never the coral approval hue. */
 function markerOf(item: RunListItem, glyphs: GlyphSet): string {
   const findings = item.findings > 0 ? `  ${glyphs.blocked} ${findingsCount(item.findings)}` : "";
   const warning = item.budget?.change.warning === true ? `  ${budgetWarning(glyphs)}` : "";
-  return `${findings}${warning}`;
+  const paused =
+    item.budget?.change.pausedReason === "budget" ? `  ${pausedBudget(dash(glyphs))}` : "";
+  return `${findings}${warning}${paused}`;
 }
 
 function metaOf(item: RunListItem): readonly string[] {
