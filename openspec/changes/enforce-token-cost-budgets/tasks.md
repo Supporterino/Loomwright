@@ -1,0 +1,50 @@
+## 1. loomwright
+
+- [ ] 1.1 Add additive budget events to protocol v1 and replay handling
+  - repo: loomwright
+  - deps: none
+  - touches: packages/protocol/src/events.ts, packages/protocol/src/snapshot.ts, packages/protocol/test/events.test.ts, packages/protocol/test/reduce.test.ts
+- [ ] 1.2 Add tokens budget config, shared pricing, schema v5 migration, render and regenerated plugin bundle
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/config/schema.ts, packages/core/src/config/render.ts, packages/core/src/usage/pricing.ts, packages/core/src/bench/config.ts, packages/core/src/bench/cost.ts, packages/core/src/migrations/004-token-budgets.ts, packages/core/src/migrations/index.ts, templates/plugin/factory-plugin.txt, packages/core/test/operator-config-schema.test.ts, packages/core/test/runtime-config.test.ts, packages/core/test/bench-config.test.ts, packages/core/test/render.test.ts
+- [ ] 1.3 Add budget accounting component derived from the usage ledger
+  - repo: loomwright
+  - deps: 1.2
+  - touches: packages/core/src/budget/accounting.ts, packages/core/src/usage/usage.ts, packages/core/test/budget-accounting.test.ts
+- [ ] 1.4 Enforce change budgets in the pipeline with warnings, interruption, pause and report
+  - repo: loomwright
+  - deps: 1.1, 1.3
+  - touches: packages/core/src/budget/enforce.ts, packages/core/src/pipeline/context.ts, packages/core/src/pipeline/drive.ts, packages/core/src/pipeline/finish.ts, packages/core/src/state/run.ts, packages/core/src/events/terminal.ts, packages/core/test/budget-enforce.test.ts
+- [ ] 1.5 Enforce task caps through the scheduler failed-attempt path
+  - repo: loomwright
+  - deps: 1.4
+  - touches: packages/core/src/budget/enforce.ts, packages/core/src/scheduler/scheduler.ts, packages/core/src/pipeline/implement.ts, packages/core/test/scheduler.test.ts
+- [ ] 1.6 Extend Factory API with budget status, run/resume options and one-off overrides
+  - repo: loomwright
+  - deps: 1.4, 1.5
+  - touches: packages/core/src/factory.ts, packages/core/src/pipeline/quick.ts, packages/core/src/budget/accounting.ts, packages/core/test/factory.test.ts
+- [ ] 1.7 Add CLI flags and exit codes for --max-cost, --raise-budget and budget resume refusal
+  - repo: loomwright
+  - deps: 1.6
+  - touches: packages/cli/src/commands/pipeline-commands.ts, packages/cli/src/commands/quick.ts, packages/cli/test/budget-cli.test.ts, packages/cli/test/quick.test.ts, packages/cli/test/commit-signing-pause.test.ts
+- [ ] 1.8 Show budget spend, cap, percentage, warning and pause reason in status and usage
+  - repo: loomwright
+  - deps: 1.6
+  - touches: packages/cli/src/commands/state-commands.ts, packages/cli/src/commands/usage.ts, packages/cli/test/usage.test.ts, packages/cli/test/workspace-usage.test.ts, packages/cli/test/state-commands.test.ts, packages/cli/test/budget-visibility.test.ts
+- [ ] 1.9 Show budget figures in the TUI view-model, header, run list and activity facts
+  - repo: loomwright
+  - deps: 1.6
+  - touches: packages/tui/src/model/view-model.ts, packages/tui/src/model/facts.ts, packages/tui/src/strings.ts, packages/tui/src/views/header.tsx, packages/tui/src/views/run-list.tsx, packages/tui/src/views/task-detail.tsx, packages/tui/test/view-model.test.ts, packages/tui/test/facts.test.ts, packages/tui/test/views.test.ts, packages/tui/test/status.test.ts
+- [ ] 1.10 Enforce bench run --max-cost mid-run through the shared accounting
+  - repo: loomwright
+  - deps: 1.4
+  - touches: packages/core/src/bench/runner.ts, packages/cli/src/commands/bench-run.ts, packages/cli/test/bench-run.test.ts, packages/cli/test/bench-runner.test.ts
+- [ ] 1.11 Add doctor warning for configured unpriced models
+  - repo: loomwright
+  - deps: 1.2
+  - touches: packages/core/src/doctor/doctor.ts, packages/core/test/doctor-budget.test.ts
+- [ ] 1.12 Update docs, exit-code table, ADR 0067 and minor changeset
+  - repo: loomwright
+  - deps: 1.7, 1.8, 1.9, 1.10, 1.11
+  - touches: docs/cli.md, docs/guide/configuration.md, docs/events.md, docs/tui.md, README.md, docs/decisions/0067-token-cost-budgets.md, docs/decisions/README.md, .changeset/token-cost-budgets.md
