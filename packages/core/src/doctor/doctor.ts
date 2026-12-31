@@ -41,6 +41,7 @@ import { driverAlive, readActive, readQueue } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
 import { scanRuns } from "../state/run.ts";
 import { checkTool, checkTools, compareVersions, type ToolName, toolEnv } from "../tools.ts";
+import { effectivePrices, priceFor } from "../usage/pricing.ts";
 import { FACTORY_VERSION, runVersion } from "../version.ts";
 import { GRAPHIFY, OPENCODE } from "../versions.ts";
 import { INSTALL_PATHS, planWorkspace } from "../workspace/sync.ts";
@@ -736,6 +737,32 @@ function checkCaches(c: Checks, root: string): void {
   }
 }
 
+/** Warns for each configured model (roles, overrides, agents, fallback) without a price. */
+export function checkBudgetPrices(c: CheckSink, config: FactoryConfig): void {
+  c.in("budget");
+  const uses = new Map<string, string[]>();
+  const add = (model: string, where: string) => {
+    const list = uses.get(model);
+    if (list === undefined) uses.set(model, [where]);
+    else list.push(where);
+  };
+  for (const [where, model] of modelEntries(config)) add(model, where);
+  for (const model of config.models.fallback) add(model, "fallback");
+  for (const agent of config.agents) {
+    if (agent.model !== undefined) add(agent.model, `agent ${agent.id}`);
+  }
+  const prices = effectivePrices(config.tokens.prices);
+  for (const [model, where] of [...uses.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    if (priceFor(model, prices) !== undefined) continue;
+    c.add(
+      "warn",
+      "unpriced model",
+      `${model} has no built-in or configured price (used by ${where.join(", ")})`,
+      `add tokens.prices["${model}"] with input/output rates or choose a priced model`,
+    );
+  }
+}
+
 async function checkModels(c: Checks, root: string, config: FactoryConfig): Promise<void> {
   c.in("credentials");
   const configured = modelEntries(config);
@@ -1101,6 +1128,7 @@ export async function runDoctor(root: string): Promise<DoctorReport> {
   checkRelease(c, root, config);
   await checkArtifacts(c, root, config);
   checkCaches(c, root);
+  checkBudgetPrices(c, config);
   await checkModels(c, root, config);
   await checkGraph(c, root, config, lock);
   checkChanges(c, root);
