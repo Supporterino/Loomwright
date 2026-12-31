@@ -1556,6 +1556,96 @@ describe("budget enforcement", () => {
     expect(p.budgetExceeded).toBeUndefined();
   });
 
+  test("in-turn task checks use the task captured at call entry across a shared event loop", async () => {
+    const root = tempRoot();
+    const sink = new MemorySink();
+    const turnUsage = usage({ input: 120 });
+    let deliver: ((job: () => void) => void) | undefined;
+    let delivered: (() => void) | undefined;
+    const activityDelivered = new Promise<void>((resolve) => {
+      delivered = resolve;
+    });
+    // Started inside an earlier task attempt, like the adapter's shared SSE loop, so its async
+    // context holds a stale task id when it invokes a later call's onActivity.
+    let sharedLoop: Promise<void> | undefined;
+    await withTaskBudget("1.0", async () => {
+      sharedLoop = (async () => {
+        const job = await new Promise<() => void>((resolve) => {
+          deliver = resolve;
+        });
+        job();
+        delivered?.();
+      })();
+    });
+    let abortedInTurn = false;
+    let warningsInTurn = 0;
+    class SharedLoopRuntime implements AgentRuntime {
+      readonly kind = "shared-loop";
+      readonly capabilities = {
+        mcp: true,
+        skills: true,
+        webSearch: true,
+        variants: true,
+        structuredHandoff: false,
+      };
+      async start(): Promise<void> {}
+      async stop(): Promise<void> {}
+      async close(): Promise<void> {}
+      async checkAvailability() {
+        return { ok: true } as const;
+      }
+      async listModels() {
+        return { ok: true, models: [] } as const;
+      }
+      async listCredentials() {
+        return { ok: true, credentials: [] } as const;
+      }
+      async ask() {
+        return undefined;
+      }
+      async open(spec: SessionSpec): Promise<AgentSession> {
+        return {
+          id: "ses_shared",
+          provider: "test",
+          cancel: () => {},
+          prompt: async (_text: string, signal?: AbortSignal): Promise<Turn> => {
+            deliver?.(() => spec.onActivity?.({ kind: "step-done", usage: turnUsage }));
+            await activityDelivered;
+            abortedInTurn = signal?.aborted ?? false;
+            warningsInTurn = sink.ofType("budget.warning").length;
+            return {
+              text: 'Done.\n```json\n{"status":"done","task":"x"}\n```',
+              outcome: abortedInTurn ? "interrupted" : "succeeded",
+              usage: turnUsage,
+            };
+          },
+        };
+      }
+    }
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "enforce", taskMaxTokens: 100, warnAt: 0.8 }),
+      new SharedLoopRuntime(),
+      [],
+      sink,
+    );
+    await expect(withTaskBudget("1.1", () => call(p, "1.1", "attempt"))).rejects.toThrow(
+      BudgetExceededError,
+    );
+    await sharedLoop;
+    p.progress.stop();
+
+    expect(abortedInTurn).toBe(true);
+    expect(warningsInTurn).toBe(1);
+    expect(sink.ofType("budget.exceeded")[0]?.data).toMatchObject({
+      scope: "task",
+      limit: "tokens",
+      spent: 120,
+      cap: 100,
+      task: "1.1",
+    });
+  });
+
   test("scenario: Terminal and TUI events stay in parity", () => {
     const lines: string[] = [];
     const progress = new Progress({ out: (line) => lines.push(line), heartbeatMs: 0 });

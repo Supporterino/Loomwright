@@ -298,13 +298,17 @@ export class Pipeline {
     return this.#budgetSnapshotFor(call.changeId, call.budgetScope ?? "change", call.budgetCaps);
   }
 
-  #checkBudget(snapshot: BudgetSnapshot, pending?: Spend): BudgetExceeded | undefined {
-    const taskId = activeTaskId();
+  #checkBudget(
+    snapshot: BudgetSnapshot,
+    pending: Spend | undefined,
+    taskId: string | undefined,
+  ): BudgetExceeded | undefined {
     const result = checkBudget({
       scope: snapshot.scope,
       accounting: snapshot.accounting,
       caps: snapshot.caps,
       ...(pending === undefined ? {} : { pending }),
+      task: taskId,
       ...(pending === undefined || taskId === undefined
         ? {}
         : { taskPending: this.#inFlightPending(taskId) }),
@@ -318,8 +322,12 @@ export class Pipeline {
   }
 
   /** Reads fresh caps and accounting, so calls that finished mid-turn count in the ledger. */
-  #checkBudgetFor(call: AgentCall, pending?: Spend): BudgetExceeded | undefined {
-    return this.#checkBudget(this.#budgetSnapshot(call), pending);
+  #checkBudgetFor(
+    call: AgentCall,
+    pending: Spend | undefined,
+    taskId: string | undefined,
+  ): BudgetExceeded | undefined {
+    return this.#checkBudget(this.#budgetSnapshot(call), pending, taskId);
   }
 
   /** Spend from concurrent calls not yet in the ledger; one task's calls when `taskId` is set. */
@@ -349,7 +357,8 @@ export class Pipeline {
    */
   async pauseIfOverBudget(id: string): Promise<string | undefined> {
     const exceeded =
-      this.#budgetExceeded ?? this.#checkBudget(this.#budgetSnapshotFor(id, "change"));
+      this.#budgetExceeded ??
+      this.#checkBudget(this.#budgetSnapshotFor(id, "change"), undefined, undefined);
     if (exceeded === undefined) return undefined;
     const { detail } = await pauseForBudget(this, id, exceeded);
     return detail;
@@ -466,6 +475,8 @@ export class Pipeline {
   }
 
   async #call(call: AgentCall, signal: AbortSignal): Promise<AgentResult> {
+    // The runtime may call onActivity from its shared event loop, outside this async context.
+    const taskId = activeTaskId();
     const started = this.progress.now();
     const elapsed = (): number =>
       Math.max(0, this.progress.now() - started - this.progress.waitElapsed(call.step));
@@ -483,13 +494,13 @@ export class Pipeline {
     const turnSignal = AbortSignal.any([signal, callAbort.signal]);
     const checkBeforeTurn = (): boolean => {
       if (turnBudget !== undefined) return false;
-      const exceeded = this.#checkBudgetFor(call, this.#inFlightPending());
+      const exceeded = this.#checkBudgetFor(call, this.#inFlightPending(), taskId);
       if (exceeded === undefined) return true;
       turnBudget = exceeded;
       callAbort.abort();
       return false;
     };
-    const preTurn = this.#checkBudgetFor(call, this.#inFlightPending());
+    const preTurn = this.#checkBudgetFor(call, this.#inFlightPending(), taskId);
     if (preTurn !== undefined) {
       // Intake has no run id yet: return so the caller can create the run and pause it.
       if (call.changeId === "intake") {
@@ -504,7 +515,7 @@ export class Pipeline {
       await this.#handleBudgetExceeded(call, preTurn);
       throw new BudgetExceededError(preTurn);
     }
-    this.#pendingSpends.set(pendingKey, { task: activeTaskId(), spend: pendingSpend });
+    this.#pendingSpends.set(pendingKey, { task: taskId, spend: pendingSpend });
     let raw: AgentSession | undefined;
     let lastError: unknown;
     const request = requestFields(this.config, call);
@@ -519,7 +530,7 @@ export class Pipeline {
           onActivity: (activity) => {
             if (activity.kind === "step-done" && turnBudget === undefined) {
               pendingUsage = addUsage(pendingUsage, activity.usage);
-              const exceeded = this.#checkBudgetFor(call, this.#inFlightPending());
+              const exceeded = this.#checkBudgetFor(call, this.#inFlightPending(), taskId);
               if (exceeded !== undefined) {
                 turnBudget = exceeded;
                 callAbort.abort();
@@ -677,7 +688,7 @@ export class Pipeline {
             usage,
           });
         if (turnBudget === undefined) {
-          const post = this.#checkBudgetFor(call, this.#inFlightPending());
+          const post = this.#checkBudgetFor(call, this.#inFlightPending(), taskId);
           if (post !== undefined) turnBudget = post;
         }
       }

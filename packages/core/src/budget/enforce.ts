@@ -68,7 +68,11 @@ export interface BudgetCheckInput {
   /** In-flight usage of the active task only; defaults to `pending` for task checks. */
   readonly taskPending?: Spend;
   readonly step?: string;
-  readonly task?: string;
+  /**
+   * Task id to check against `budgets.task` for non-task scopes; omitted falls back to the
+   * active task, `undefined` disables the task check.
+   */
+  readonly task?: string | undefined;
 }
 
 function copyCaps(source?: {
@@ -249,12 +253,14 @@ function evaluateBudget(input: BudgetCheckInput, scope: BudgetScope): BudgetChec
  * a task attempt the task's cap is checked alongside the change's.
  */
 export function checkBudget(input: BudgetCheckInput): BudgetCheck {
-  const own = evaluateBudget(input, input.scope);
-  const taskId = input.scope === "task" ? undefined : activeTaskId();
-  const task =
-    taskId === undefined ? undefined : evaluateBudget({ ...input, task: taskId }, "task");
-  const exceeded = own.exceeded ?? task?.exceeded;
-  const warnings = [...(own.warnings ?? []), ...(task?.warnings ?? [])];
+  if (input.scope === "task") return evaluateBudget(input, "task");
+  const { task: explicitTask, ...rest } = input;
+  const own = evaluateBudget(rest, input.scope);
+  const taskId = "task" in input ? explicitTask : activeTaskId();
+  if (taskId === undefined) return own;
+  const task = evaluateBudget({ ...rest, task: taskId }, "task");
+  const exceeded = own.exceeded ?? task.exceeded;
+  const warnings = [...(own.warnings ?? []), ...(task.warnings ?? [])];
   return {
     ...(exceeded === undefined ? {} : { exceeded }),
     ...(warnings.length === 0 ? {} : { warnings }),
