@@ -81,7 +81,7 @@ The default `loomwright/toolchains:latest` image is not published. Build it from
 
 <!-- Keeps the ordered list separate from the paragraph; Biome strips a bare blank line here. -->
 
-1. Run `bun run image:build` to build `loomwright/toolchains:latest` from `docker/toolchains/Dockerfile`. The build downloads amd64 or arm64 tools for `TARGETARCH` when the builder sets it, and for the host `uname -m` (`x86_64` or `aarch64`) otherwise, so podman and legacy docker builds work on both architectures; pass `--build-arg TARGETARCH=amd64|arm64` to override.
+1. Run `bun run image:build` to build `loomwright/toolchains:latest` from `docker/toolchains/Dockerfile`. The build downloads amd64 or arm64 tools for `TARGETARCH` when the builder sets it, and for the host `uname -m` (`x86_64` or `aarch64`) otherwise, so podman and legacy docker builds work on both architectures. For a different architecture, run `docker build --build-arg TARGETARCH=amd64|arm64 -f docker/toolchains/Dockerfile docker/toolchains` (or the same with `podman build`) directly.
 2. Run `bun run image:check` to run `docker/toolchains/smoke.sh` in the image with `--pull=never`, `--read-only`, `--tmpfs /tmp:rw,exec`, `--user 1000:1000` and `--network none`.
 3. Set `security.container.image` to the tag you built. Pass `--tag <tag>` to both commands for a different tag, and `--runtime docker|podman` to choose the runtime.
 
