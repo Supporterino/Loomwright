@@ -3076,4 +3076,28 @@ describe("guide change flow", () => {
     ])
       expect(changeset, term).toContain(term);
   });
+
+  // scenario: ADR-0068 is indexed and names the escape hatch
+  test("scenario: ADR-0068 is indexed and names the escape hatch", () => {
+    const adr = read("docs/decisions/0068-finding-scoped-fix-touches.md");
+    expect(adr.startsWith("# 0068 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of ["findingTouches", '["**"]', "--add-touch"])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    const index = read("docs/decisions/README.md");
+    expect(index).toContain("| [0068](0068-finding-scoped-fix-touches.md)");
+    expect(index).toContain("Finding-scoped fix touches");
+  });
+
+  // scenario: ADR-0019 and a changeset are amended
+  test("scenario: ADR-0019 and a changeset are amended", () => {
+    const adr = read("docs/decisions/0019-pipeline.md");
+    expect(adr).toContain("findingTouches");
+    expect(adr).toContain('["**"]');
+    const changeset = read(".changeset/finding-scoped-fix-touches.md");
+    expect(changeset).toContain('"@loomwright/cli": minor');
+    expect(changeset).toContain("findingTouches");
+  });
 });

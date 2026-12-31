@@ -71,3 +71,4 @@ Short ADRs for every choice the build prompt did not lock. Format: Context / Dec
 | [0065](0065-linux-and-container-sandbox-backends.md) | Linux and container sandbox backends                                 |
 | [0066](0066-toolchains-container-image.md)           | Pinned toolchains container image for docker and podman              |
 | [0067](0067-token-cost-budgets.md)                   | Token and cost budgets                                               |
+| [0068](0068-finding-scoped-fix-touches.md)           | Finding-scoped fix touches                                           |
