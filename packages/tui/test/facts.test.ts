@@ -398,6 +398,57 @@ describe("every run event folds into the activity facts", () => {
     expect(gate?.name).toBe("[2Jlint");
   });
 
+  test("scenario: A budget warning event adds an activity line naming scope, spent and cap", () => {
+    const facts = collectFacts([
+      event(1, "budget.warning", {
+        scope: "change",
+        limit: "tokens",
+        spent: 800,
+        cap: 1000,
+        warnAt: 0.8,
+        task: "1.1",
+      }),
+    ]);
+    expect(facts.activity).toHaveLength(1);
+    const line = facts.activity[0];
+    expect(line?.step).toBe("1.1");
+    expect(line?.kind).toBe("budget");
+    expect(line?.text).toContain("change");
+    expect(line?.text).toContain("800");
+    expect(line?.text).toContain("1000");
+  });
+
+  test("budget.exceeded and budget.raised add budget lines with their limits and caps", () => {
+    const facts = collectFacts([
+      event(1, "budget.exceeded", {
+        scope: "task",
+        limit: "cost",
+        spent: 12,
+        cap: 10,
+        task: "1.1",
+      }),
+      event(2, "budget.raised", { limit: "tokens", previousCap: 1000, cap: 2000 }),
+    ]);
+    expect(facts.activity.map((line) => line.kind)).toEqual(["budget", "budget"]);
+    expect(facts.activity[0]?.step).toBe("1.1");
+    expect(facts.activity[0]?.text).toContain("task");
+    expect(facts.activity[0]?.text).toContain("12");
+    expect(facts.activity[0]?.text).toContain("10");
+    expect(facts.activity[1]?.step).toBe("run");
+    expect(facts.activity[1]?.text).toContain("1000");
+    expect(facts.activity[1]?.text).toContain("2000");
+  });
+
+  test("scenario: Terminal and TUI events stay in parity", () => {
+    const budgetTypes = EVENT_TYPES.filter(
+      (type) => type === "budget.warning" || type === "budget.exceeded" || type === "budget.raised",
+    );
+    expect(budgetTypes).toEqual(["budget.warning", "budget.exceeded", "budget.raised"]);
+    expect(() =>
+      collectFacts(budgetTypes.map((type, index) => event(index + 1, type, PAYLOADS[type]))),
+    ).not.toThrow();
+  });
+
   test("the task detail stays task-scoped: only its source lines, while the run tail keeps both", () => {
     const run = RunState.parse({
       version: 1,

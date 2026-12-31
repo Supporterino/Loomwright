@@ -3,6 +3,7 @@
  * API (status/listRuns), the reduced snapshot and the event facts; it reads no files, starts no
  * clock and imports no engine module as a value.
  */
+import type { BudgetFigures, RunBudgetStatus } from "@loomwright/core/budget/accounting";
 import type { StatusDocument } from "@loomwright/core/factory";
 import type { RunState, TaskState } from "@loomwright/core/state/run";
 import { totalTokens } from "@loomwright/core/usage/usage";
@@ -39,6 +40,8 @@ export interface RunListItem {
   readonly elapsedMs: number;
   /** Recorded spec findings; the row shows the count only when it is above zero. */
   readonly findings: number;
+  /** Budget figures from `Factory.status()`; null for a bare run-state fallback. */
+  readonly budget: RunBudgetStatus | null;
   readonly selected: boolean;
 }
 
@@ -117,6 +120,7 @@ export interface TaskDetail {
   readonly task: TaskRow;
   readonly agent: AgentFact | null;
   readonly retries: number;
+  readonly budget: BudgetFigures | null;
   readonly gates: readonly GateRow[];
   readonly activity: readonly ActivityLine[];
 }
@@ -128,6 +132,7 @@ export interface RunDetail {
   readonly elapsedMs: number;
   readonly tokens: number;
   readonly cost: number;
+  readonly budget: RunBudgetStatus | null;
   readonly lock: RunRole;
   readonly tasks: readonly TaskRow[];
   readonly selectedTaskId: string | null;
@@ -200,6 +205,7 @@ interface RunEntry {
   readonly run: RunState;
   readonly tokens: number;
   readonly cost: number;
+  readonly budget: RunBudgetStatus | null;
 }
 
 function elapsedSince(createdAt: string, now: number): number {
@@ -239,8 +245,9 @@ function runEntries(input: ViewModelInput): RunEntry[] {
       run,
       tokens: totalTokens(run.usage.total),
       cost: run.usage.total.cost,
+      budget: run.budget ?? null,
     }));
-  return input.runs.map((run) => ({ run, tokens: 0, cost: 0 }));
+  return input.runs.map((run) => ({ run, tokens: 0, cost: 0, budget: null }));
 }
 
 function taskRow(
@@ -350,11 +357,17 @@ function findingRows(run: RunState): SpecFindingRow[] {
   }));
 }
 
-function taskDetail(row: TaskRow, facts: EventFacts, tasks: readonly ScopeTask[]): TaskDetail {
+function taskDetail(
+  row: TaskRow,
+  facts: EventFacts,
+  tasks: readonly ScopeTask[],
+  budget: RunBudgetStatus | null,
+): TaskDetail {
   return {
     task: row,
     agent: facts.agents[row.id] ?? null,
     retries: facts.retries[row.id] ?? 0,
+    budget: budget?.tasks[row.id] ?? null,
     gates: facts.gates[row.id] ?? [],
     activity: linesInScope(tasks, facts.activity, { kind: "task", taskId: row.id }),
   };
@@ -406,10 +419,11 @@ function runDetail(entry: RunEntry, input: ViewModelInput): RunDetail {
     elapsedMs: elapsedSince(run.createdAt, input.now),
     tokens: entry.tokens,
     cost: entry.cost,
+    budget: entry.budget,
     lock: roleOf(run.id, input.status),
     tasks,
     selectedTaskId: input.selectedTaskId,
-    detail: selected === null ? null : taskDetail(selected, input.facts, scopeTasks),
+    detail: selected === null ? null : taskDetail(selected, input.facts, scopeTasks, entry.budget),
     activity: input.facts.activity,
     questions: questionRows(run, input.snapshot),
     approval: approvalView(run, input.snapshot),
@@ -490,11 +504,24 @@ function footerFor(input: ViewModelInput, run: RunDetail | null): readonly KeyHi
 /** The overview's compact tail never drops below four rows; a shorter terminal scrolls the graph. */
 export const TAIL_FLOOR = 4;
 
-/** Header rows: the phase line, plus the approving or paused-findings banner when it renders. */
+/** True when the run is paused because a budget cap was exceeded. */
+export function isBudgetPaused(run: RunDetail): boolean {
+  return (
+    run.phase === "paused" &&
+    (run.pausedReason === "budget" || run.budget?.change.pausedReason === "budget")
+  );
+}
+
+/** Header rows: the phase line, plus the approving or paused banner when it renders. */
 function headerRows(run: RunDetail | null): number {
   if (run === null) return 1;
   if (run.phase === "awaiting-approval") return 2;
-  if (run.phase === "paused" && run.specFindings.length > 0) return 2;
+  if (run.phase === "paused") {
+    let rows = 1;
+    if (run.specFindings.length > 0) rows += 1;
+    if (isBudgetPaused(run)) rows += 1;
+    return rows;
+  }
   return 1;
 }
 
@@ -533,7 +560,7 @@ export function twoPaneTailRows(viewModel: ViewModel): number {
   return Math.max(0, viewModel.rows - headerRows(run) - noticeRows - 1);
 }
 
-/** The detail rows that are never windowed: eight facts plus the `Gates` and `Activity` titles. */
+/** The detail rows never windowed: eight facts plus the `Gates` and `Activity` titles; a budget fact adds one. */
 const DETAIL_FIXED_ROWS = 10;
 
 /** The detail's minimum: the fixed rows plus the `no gate results` row an empty gate list renders. */
@@ -551,7 +578,10 @@ function detailBodyRows(viewModel: ViewModel, run: RunDetail): number {
 /** Fixed rows plus the empty states an empty gate list or activity tail still renders. */
 function detailFixedRows(detail: TaskDetail): number {
   return (
-    DETAIL_FIXED_ROWS + (detail.gates.length === 0 ? 1 : 0) + (detail.activity.length === 0 ? 1 : 0)
+    DETAIL_FIXED_ROWS +
+    (detail.budget === null ? 0 : 1) +
+    (detail.gates.length === 0 ? 1 : 0) +
+    (detail.activity.length === 0 ? 1 : 0)
   );
 }
 
@@ -579,13 +609,14 @@ export function buildViewModel(input: ViewModelInput): ViewModel {
   const ordered = runEntries(input).sort(
     (a, b) => Date.parse(b.run.createdAt) - Date.parse(a.run.createdAt),
   );
-  const list: RunListItem[] = ordered.map(({ run, tokens, cost }) => ({
+  const list: RunListItem[] = ordered.map(({ run, tokens, cost, budget }) => ({
     id: run.id,
     summary: flat(run.summary),
     phase: run.phase,
     role: roleOf(run.id, input.status),
     tokens,
     cost,
+    budget,
     elapsedMs: elapsedSince(run.createdAt, input.now),
     findings: run.specFindings.length,
     selected: run.id === input.selectedRunId,

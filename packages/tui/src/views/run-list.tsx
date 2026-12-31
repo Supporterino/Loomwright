@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { formatElapsed, formatTokensShort } from "../model/format.ts";
 import { type RunListItem, roleLabel, type ViewModel } from "../model/view-model.ts";
 import { sliceWindow, windowTitle } from "../model/viewport.ts";
-import { findingsCount, LABELS } from "../strings.ts";
+import { budgetFields, budgetWarning, findingsCount, LABELS } from "../strings.ts";
 import type { GlyphSet } from "../theme/glyphs.ts";
 import type { ColorDepth } from "../theme/tokens.ts";
 import { clip, colorProps, phaseGlyph, phaseToken } from "./style.ts";
@@ -26,19 +26,20 @@ function clipHead(item: RunListItem, room: number, glyphs: GlyphSet): string {
   return `${item.id}  ${clip(item.summary, summaryRoom, glyphs)}`;
 }
 
-/** The findings marker: the gate glyph and label, never the coral approval hue. */
+/** The findings and budget-warning markers: gate glyph and label, never the coral approval hue. */
 function markerOf(item: RunListItem, glyphs: GlyphSet): string {
-  return item.findings > 0 ? `  ${glyphs.blocked} ${findingsCount(item.findings)}` : "";
+  const findings = item.findings > 0 ? `  ${glyphs.blocked} ${findingsCount(item.findings)}` : "";
+  const warning = item.budget?.change.warning === true ? `  ${budgetWarning(glyphs)}` : "";
+  return `${findings}${warning}`;
 }
 
 function metaOf(item: RunListItem): readonly string[] {
-  return [
-    LABELS[item.phase],
-    roleLabel(item.role),
-    `${formatTokensShort(item.tokens)} tokens`,
-    `$${item.cost.toFixed(2)}`,
-    formatElapsed(item.elapsedMs),
-  ];
+  const budget = item.budget?.change;
+  const accounting =
+    budget === undefined
+      ? [`${formatTokensShort(item.tokens)} tokens`, `$${item.cost.toFixed(2)}`]
+      : budgetFields(budget);
+  return [LABELS[item.phase], roleLabel(item.role), ...accounting, formatElapsed(item.elapsedMs)];
 }
 
 /** The pane's cells: a two-pane list takes the left half of the frame. */
@@ -94,10 +95,14 @@ export function RunList({ viewModel, glyphs, depth }: RunListProps): ReactElemen
                 <Text>{meta[0] ?? ""}</Text>
                 {` ${glyphs.bullet} `}
                 <Text>{meta[1] ?? ""}</Text>
-                {` ${glyphs.bullet} `}
-                <Text {...colorProps("muted", depth)}>
-                  {`${meta[2] ?? ""} ${glyphs.bullet} ${meta[3] ?? ""} ${glyphs.bullet} ${meta[4] ?? ""}`}
-                </Text>
+                {meta.length > 2 ? (
+                  <>
+                    {` ${glyphs.bullet} `}
+                    <Text {...colorProps("muted", depth)}>
+                      {meta.slice(2).join(` ${glyphs.bullet} `)}
+                    </Text>
+                  </>
+                ) : null}
               </>
             ) : (
               <Text {...colorProps("muted", depth)}>{clippedMeta}</Text>

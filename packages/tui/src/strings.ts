@@ -1,6 +1,9 @@
 /** Eagerly bundled labels and help: kept free of Ink so the CLI stays light. */
+import type { BudgetFigures } from "@loomwright/core/budget/accounting";
 import type { Phase } from "@loomwright/protocol";
+import { formatTokensShort } from "./model/format.ts";
 import type { KeyHint } from "./model/view-model.ts";
+import type { GlyphSet } from "./theme/glyphs.ts";
 
 export const TUI_SUMMARY = "Watch and drive runs in the terminal";
 
@@ -47,6 +50,45 @@ export function findingsCount(count: number): string {
 export function pausedFindings(dash: string, count: number): string {
   if (count === 1) return `paused ${dash} 1 spec finding needs reword`;
   return `paused ${dash} ${count} spec findings need reword`;
+}
+
+/** Spent and effective cap fields for one budget figure, e.g. `850/1.0k tokens (85%)`. */
+export function budgetFields(figures: BudgetFigures): readonly string[] {
+  const fields: string[] = [];
+  const maxTokens = figures.cap.maxTokens;
+  if (maxTokens === undefined) {
+    fields.push(`${formatTokensShort(figures.spent.tokens)} tokens`);
+  } else {
+    const percent = figures.percent.tokens ?? 0;
+    fields.push(
+      `${formatTokensShort(figures.spent.tokens)}/${formatTokensShort(maxTokens)} tokens (${percent}%)`,
+    );
+  }
+  const maxCost = figures.cap.maxCost;
+  if (maxCost === undefined) {
+    fields.push(`$${figures.spent.cost.toFixed(2)}`);
+  } else {
+    const percent = figures.percent.cost ?? 0;
+    fields.push(`$${figures.spent.cost.toFixed(2)}/$${maxCost.toFixed(2)} (${percent}%)`);
+  }
+  return fields;
+}
+
+/** The warning marker beside budget figures once spend reaches `warnAt`. */
+export function budgetWarning(glyphs: GlyphSet): string {
+  return `${glyphs.blocked} budget warning`;
+}
+
+/** A task-detail budget row: spent, cap, percentage and warning marker. */
+export function budgetText(figures: BudgetFigures, glyphs: GlyphSet): string {
+  const fields = [...budgetFields(figures)];
+  if (figures.warning) fields.push(budgetWarning(glyphs));
+  return fields.join(` ${glyphs.bullet} `);
+}
+
+/** The run view's words for a run paused because a budget cap was exceeded. */
+export function pausedBudget(dash: string): string {
+  return `paused ${dash} budget cap exceeded`;
 }
 
 /** The diff pane's title; `dash` is the glyph set's dash (`—` or ASCII `-`). */

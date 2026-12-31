@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { BudgetFigures, RunBudgetStatus } from "@loomwright/core/budget/accounting";
 import type { Factory, StatusDocument } from "@loomwright/core/factory";
 import type { ChangeDiff } from "@loomwright/core/pipeline/diff";
 import type { ActiveLock } from "@loomwright/core/state/active";
@@ -107,8 +108,24 @@ function usageSummary(tokens: number, cost: number): UsageSummary {
   };
 }
 
+function budgetFigures(overrides: Partial<BudgetFigures> = {}): BudgetFigures {
+  return {
+    spent: { tokens: 850, cost: 0.42 },
+    cap: { maxTokens: 1000 },
+    percent: { tokens: 85 },
+    warning: true,
+    pausedReason: null,
+    ...overrides,
+  };
+}
+
 function statusDoc(
-  entries: readonly { readonly run: RunState; readonly tokens: number; readonly cost: number }[],
+  entries: readonly {
+    readonly run: RunState;
+    readonly tokens: number;
+    readonly cost: number;
+    readonly budget?: RunBudgetStatus;
+  }[],
   extras: { readonly active?: ActiveLock | null; readonly queue?: readonly string[] } = {},
 ): StatusDocument {
   const active = extras.active ?? null;
@@ -117,9 +134,10 @@ function statusDoc(
     driverAlive: active !== null,
     queue: [...(extras.queue ?? [])],
     corrupt: [],
-    runs: entries.map(({ run, tokens, cost }) => ({
+    runs: entries.map(({ run, tokens, cost, budget }) => ({
       ...run,
       usage: usageSummary(tokens, cost),
+      ...(budget === undefined ? {} : { budget }),
     })),
   };
 }
@@ -977,6 +995,60 @@ describe("run header", () => {
     expect(narrowHeader).not.toContain("…");
     expect(narrowHeader?.length).toBeLessThanOrEqual(100);
   });
+
+  test("scenario: The header shows a warning marker", async () => {
+    const run = runState();
+    const budget: RunBudgetStatus = { change: budgetFigures(), tasks: {} };
+    const view = buildViewModel(
+      vmInput({
+        screen: "run",
+        status: statusDoc([{ run, tokens: 850, cost: 0.42, budget }]),
+        runs: [run],
+        selectedRunId: RUN,
+      }),
+    );
+    const text = await frame(view, 120, 40, true);
+    const header = text.split("\n")[0] ?? "";
+    expect(header).toContain("850/1.0k tokens (85%)");
+    expect(header).toContain("! budget warning");
+  });
+
+  test("scenario: A budget pause shows its reason", async () => {
+    const run = runState({ phase: "paused", pausedReason: "budget" });
+    const budget: RunBudgetStatus = {
+      change: budgetFigures({ pausedReason: "budget" }),
+      tasks: {},
+    };
+    const view = buildViewModel(
+      vmInput({
+        screen: "run",
+        status: statusDoc([{ run, tokens: 850, cost: 0.42, budget }]),
+        runs: [run],
+        selectedRunId: RUN,
+      }),
+    );
+    const text = await frame(view, 120, 40, true);
+    expect(text).toContain("paused - budget cap exceeded");
+  });
+
+  test("the run list shows budget spend, percentage and the warning marker", async () => {
+    const run = runState({ summary: "Budgeted change" });
+    const budget: RunBudgetStatus = { change: budgetFigures(), tasks: {} };
+    const view = buildViewModel(
+      vmInput({
+        screen: "list",
+        columns: 99,
+        status: statusDoc([{ run, tokens: 850, cost: 0.42, budget }]),
+        runs: [run],
+        selectedRunId: RUN,
+      }),
+    );
+    const text = await frame(view, 99, 24, true);
+    const row = text.split("\n").find((line) => line.includes(RUN));
+    expect(row).toBeDefined();
+    expect(row).toContain("850/1.0k tokens (85%)");
+    expect(row).toContain("! budget warning");
+  });
 });
 
 describe("task detail", () => {
@@ -1113,6 +1185,31 @@ describe("task detail", () => {
     expect(lines.at(-1)).toContain("q quit");
     expect(text).toContain("Gates - 2 hidden");
     expect(text).not.toContain("lint fail");
+  });
+
+  test("the task detail shows the task's budget figures and warning marker", async () => {
+    const run = runState({ tasks: [taskState({ id: "first", status: "running" })] });
+    const taskBudget = budgetFigures({
+      spent: { tokens: 300, cost: 0.1 },
+      cap: { maxTokens: 500 },
+      percent: { tokens: 60 },
+    });
+    const budget: RunBudgetStatus = {
+      change: budgetFigures(),
+      tasks: { first: taskBudget },
+    };
+    const view = buildViewModel(
+      runInput(run, [], {
+        status: statusDoc([{ run, tokens: 850, cost: 0.42, budget }]),
+        selectedTaskId: "first",
+      }),
+    );
+    const text = await frame(view, 80, 24, true);
+    const row = text.split("\n").find((line) => line.trimStart().startsWith("budget "));
+    expect(row).toBeDefined();
+    expect(row).toContain("300/500 tokens (60%)");
+    expect(row).toContain("$0.10");
+    expect(row).toContain("! budget warning");
   });
 
   test("a 12-line failure notice with an empty task detail fits at 80x24", async () => {

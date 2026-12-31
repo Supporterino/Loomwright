@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { BudgetFigures, RunBudgetStatus } from "@loomwright/core/budget/accounting";
 import type { StatusDocument } from "@loomwright/core/factory";
 import type { ActiveLock } from "@loomwright/core/state/active";
 import { RunState, TaskState } from "@loomwright/core/state/run";
@@ -19,6 +20,7 @@ import { formatElapsed, formatPercent, formatTokensShort, truncate } from "../sr
 import { applyKey } from "../src/model/keys.ts";
 import {
   buildViewModel,
+  isBudgetPaused,
   roleLabel,
   type SpecFindingRow,
   singlePaneTailRows,
@@ -90,6 +92,18 @@ interface StatusRun {
   readonly run: RunState;
   readonly tokens: number;
   readonly cost: number;
+  readonly budget?: RunBudgetStatus;
+}
+
+function budgetFigures(overrides: Partial<BudgetFigures> = {}): BudgetFigures {
+  return {
+    spent: { tokens: 850, cost: 0.42 },
+    cap: { maxTokens: 1000 },
+    percent: { tokens: 85 },
+    warning: true,
+    pausedReason: null,
+    ...overrides,
+  };
 }
 
 function usageSummary(tokens: number, cost: number): UsageSummary {
@@ -119,9 +133,10 @@ function statusDoc(
     driverAlive: extras.driverAlive ?? active !== null,
     queue: [...(extras.queue ?? [])],
     corrupt: [],
-    runs: entries.map(({ run, tokens, cost }) => ({
+    runs: entries.map(({ run, tokens, cost, budget }) => ({
       ...run,
       usage: usageSummary(tokens, cost),
+      ...(budget === undefined ? {} : { budget }),
     })),
   };
 }
@@ -224,6 +239,57 @@ describe("buildViewModel", () => {
     expect(view.run?.tokens).toBe(12_345);
     expect(view.run?.cost).toBe(0.42);
     expect(view.run?.lock).toEqual({ kind: "idle" });
+  });
+
+  test("scenario: The header shows a warning marker", () => {
+    const run = runState({ tasks: [taskState({ id: "first", status: "running" })] });
+    const taskBudget = budgetFigures({
+      spent: { tokens: 300, cost: 0.1 },
+      cap: { maxTokens: 500 },
+      percent: { tokens: 60 },
+      warning: true,
+    });
+    const budget: RunBudgetStatus = {
+      change: budgetFigures(),
+      tasks: { first: taskBudget },
+    };
+    const view = buildViewModel(
+      vmInput({
+        status: statusDoc([{ run, tokens: 850, cost: 0.42, budget }]),
+        runs: [run],
+        selectedRunId: RUN,
+        selectedTaskId: "first",
+      }),
+    );
+    expect(view.run?.budget?.change.warning).toBe(true);
+    expect(view.run?.budget?.change.spent.tokens).toBe(850);
+    expect(view.run?.budget?.change.cap.maxTokens).toBe(1000);
+    expect(view.run?.budget?.change.percent.tokens).toBe(85);
+    expect(view.list[0]?.budget?.change.warning).toBe(true);
+    expect(view.run?.detail?.budget).toEqual(taskBudget);
+    // Existing totals stay populated from usage alongside the budget figures.
+    expect(view.run?.tokens).toBe(850);
+    expect(view.run?.cost).toBe(0.42);
+  });
+
+  test("scenario: A budget pause shows its reason", () => {
+    const run = runState({ phase: "paused", pausedReason: "budget" });
+    const budget: RunBudgetStatus = {
+      change: budgetFigures({
+        spent: { tokens: 1000, cost: 1 },
+        percent: { tokens: 100 },
+        pausedReason: "budget",
+      }),
+      tasks: {},
+    };
+    const view = buildViewModel(
+      runInput(run, [], { status: statusDoc([{ run, tokens: 1000, cost: 1, budget }]) }),
+    );
+    const detail = view.run;
+    expect(detail?.pausedReason).toBe("budget");
+    expect(detail?.budget?.change.pausedReason).toBe("budget");
+    expect(detail === null ? false : isBudgetPaused(detail)).toBe(true);
+    expect(view.list[0]?.budget?.change.pausedReason).toBe("budget");
   });
 
   test("the list is ordered and labelled: newest first, active pid, queued #1, idle", () => {
