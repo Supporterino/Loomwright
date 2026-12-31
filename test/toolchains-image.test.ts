@@ -380,7 +380,7 @@ describe("toolchains smoke script", () => {
     chmodSync(path, 0o755);
   }
 
-  function runSmoke(binDir: string, tmpDir = "/tmp") {
+  function runSmoke(binDir: string, tmpDir: string) {
     return spawnSync("/bin/sh", [smokeScriptPath], {
       env: { PATH: binDir, HOME: tmpDir, TMPDIR: tmpDir },
       encoding: "utf8",
@@ -463,6 +463,7 @@ describe("toolchains smoke script", () => {
 
   test("scenario: smoke script fails on a missing tool", () => {
     const binDir = mkdtempSync(join(tmpdir(), "loomwright-smoke-"));
+    const tmpDir = mkdtempSync(join(tmpdir(), "loomwright-smoke-tmp-"));
     try {
       for (const tool of stubTools) writeStub(binDir, tool);
       addChmod(binDir);
@@ -472,28 +473,29 @@ describe("toolchains smoke script", () => {
         '#!/bin/sh\nif [ "$1" = "plugin" ] && [ "$2" = "list" ]; then printf "unittest\\t0.0.0\\n"; fi\nexit 0\n',
       );
 
-      const ok = runSmoke(binDir);
+      const ok = runSmoke(binDir, tmpDir);
       expect(ok.status, ok.stderr).toBe(0);
 
       rmSync(join(binDir, "node"));
-      const missingFirst = runSmoke(binDir);
+      const missingFirst = runSmoke(binDir, tmpDir);
       expect(missingFirst.status).not.toBe(0);
       expect(missingFirst.stderr).toContain("node");
 
       writeStub(binDir, "node");
       writeStub(binDir, "ruff", '#!/bin/sh\necho "broken ruff" >&2\nexit 9\n');
-      const failing = runSmoke(binDir);
+      const failing = runSmoke(binDir, tmpDir);
       expect(failing.status).not.toBe(0);
       expect(failing.stderr).toContain("ruff");
       expect(failing.stderr).toContain("broken ruff");
 
       writeStub(binDir, "ruff");
       writeStub(binDir, "helm", "#!/bin/sh\nexit 0\n");
-      const missingPlugin = runSmoke(binDir);
+      const missingPlugin = runSmoke(binDir, tmpDir);
       expect(missingPlugin.status).not.toBe(0);
       expect(missingPlugin.stderr).toContain("helm-unittest");
     } finally {
       rmSync(binDir, { recursive: true, force: true });
+      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });
