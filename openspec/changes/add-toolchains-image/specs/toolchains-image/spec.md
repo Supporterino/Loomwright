@@ -38,7 +38,7 @@ Every image and tool version in `docker/toolchains/Dockerfile` SHALL be pinned: 
 
 ### Requirement: World-readable installs and /tmp defaults
 
-`docker/toolchains/Dockerfile` SHALL install tools world-readable and world-executable so any `--user uid:gid` can run them. It MUST put tool directories on `PATH` and set `HOME`, `TMPDIR` and package-manager cache defaults under `/tmp`, so tools work with `--read-only --tmpfs /tmp` and no host home. Tools MUST NOT need a writable path outside `/tmp` or the mounted worktree.
+`docker/toolchains/Dockerfile` SHALL install tools world-readable and world-executable so any `--user uid:gid` can run them. It MUST put tool directories on `PATH` and set `HOME`, `TMPDIR` and cache defaults under an executable `/tmp`, so tools work with `--read-only --tmpfs /tmp:rw,exec` and no host home. Tools MUST NOT need a writable path outside `/tmp` or the mounted worktree.
 
 #### Scenario: environment defaults point at tool directories and /tmp
 
@@ -48,14 +48,15 @@ Every image and tool version in `docker/toolchains/Dockerfile` SHALL be pinned: 
 
 #### Scenario: arbitrary uid can run tools on a read-only root
 
-- **WHEN** the image runs with `--read-only --tmpfs /tmp --user 1000:1000` and no host home
+- **WHEN** the image runs with `--read-only --tmpfs /tmp:rw,exec --user 1000:1000` and no host home
 - **THEN** every required tool starts and reports its version
 - **AND** default cache and home writes go to `/tmp`
 - **AND** tool installs are under world-readable directories, not `/root` or mode-700 homes
+- **AND** a binary built under `/tmp` (a Go test binary under `TMPDIR` or a Cargo target) executes, which requires the tmpfs to be mounted `exec` rather than Docker's `noexec` default
 
 ### Requirement: Smoke script verifies the image in a hardened container
 
-`docker/toolchains/smoke.sh` SHALL check every required binary by running it (`--version`, or `helm plugin list` for helm-unittest) and MUST exit non-zero naming the first missing or failing tool. The image check MUST run it in the selected runtime with `--pull=never --read-only --tmpfs /tmp --user 1000:1000 --network none` and no host `$HOME` mount.
+`docker/toolchains/smoke.sh` SHALL check every required binary by running it (`--version`, or `helm plugin list` for helm-unittest) and MUST exit non-zero naming the first missing or failing tool. The image check MUST run it in the selected runtime with `--pull=never --read-only --tmpfs /tmp:rw,exec --user 1000:1000 --network none` and no host `$HOME` mount.
 
 #### Scenario: smoke script covers every required binary
 
@@ -71,7 +72,7 @@ Every image and tool version in `docker/toolchains/Dockerfile` SHALL be pinned: 
 #### Scenario: image check runs hardened and never pulls
 
 - **WHEN** `scripts/toolchains-image.ts` checks the image
-- **THEN** the container runs with `--pull=never`, `--read-only`, `--tmpfs /tmp`, `--user 1000:1000` and `--network none`
+- **THEN** the container runs with `--pull=never`, `--read-only`, `--tmpfs /tmp:rw,exec`, `--user 1000:1000` and `--network none`
 - **AND** the run mounts no host `$HOME`
 - **AND** a missing image fails the command without a pull or build
 
@@ -94,7 +95,7 @@ Every image and tool version in `docker/toolchains/Dockerfile` SHALL be pinned: 
 #### Scenario: check argv uses the hardened flags
 
 - **WHEN** the pure check argv builder runs for the selected runtime
-- **THEN** the argv runs `docker/toolchains/smoke.sh` in the image with `--pull=never`, `--read-only`, `--tmpfs /tmp`, `--user 1000:1000` and `--network none`
+- **THEN** the argv runs `docker/toolchains/smoke.sh` in the image with `--pull=never`, `--read-only`, `--tmpfs /tmp:rw,exec`, `--user 1000:1000` and `--network none`
 - **AND** the argv contains no build or pull command and no host `$HOME` mount
 
 ### Requirement: Package scripts and changeset
@@ -127,7 +128,7 @@ Every image and tool version in `docker/toolchains/Dockerfile` SHALL be pinned: 
 
 ### Requirement: Unit tests assert toolchain, profile and docs parity
 
-`test/toolchains-image.test.ts` SHALL be a `bun:test` unit suite that runs without Docker, Podman or network. It MUST assert that the Dockerfile and smoke script cover every program in the Linux profile gate commands (Swift excluded) and that the docs name the build command. `test/timings.json` SHALL record the file within the unit-tier budget so `bun run test:fast` runs it.
+`test/toolchains-image.test.ts` SHALL be a `bun:test` unit suite that runs without Docker, Podman or network. It MUST assert that the Dockerfile and smoke script cover every program in the Linux profile gate commands (Swift excluded), that the check argv mounts `/tmp` with `--tmpfs /tmp:rw,exec`, and that the docs name the build command. `test/timings.json` SHALL record the file within the unit-tier budget so `bun run test:fast` runs it.
 
 #### Scenario: parity with profile gate commands
 
@@ -149,13 +150,14 @@ Every image and tool version in `docker/toolchains/Dockerfile` SHALL be pinned: 
 
 ### Requirement: Backend and config stay unchanged
 
-The container backend, `security.container.image`, `DEFAULT_CONTAINER_IMAGE` and the `--pull=never` argv SHALL NOT change. `docker/toolchains/Dockerfile`, the smoke script, the image script, the package scripts and the CI workflow MUST NOT build or pull images at sandbox runtime.
+The container backend, `security.container.image`, `DEFAULT_CONTAINER_IMAGE` and the `--pull=never` argv SHALL NOT change in this change. The backend still mounts `--tmpfs /tmp` (noexec); mounting it `rw,exec` is a follow-up outside this change, and until then Go and Rust test gates need that executable `/tmp`. The Dockerfile, smoke script, image script, package scripts and CI workflow MUST NOT build or pull images at sandbox runtime.
 
 #### Scenario: existing container backend behaviour is preserved
 
 - **WHEN** the container backend unit suites run
 - **THEN** docker and podman argv snapshots, the default image and `--pull=never` are unchanged
 - **AND** the backend never builds or pulls an image
+- **AND** the backend's `--tmpfs /tmp` mount is untouched here, with making it executable recorded as a follow-up
 
 ### Requirement: Guides document building the image and keep existing phrases
 
