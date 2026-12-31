@@ -287,6 +287,21 @@ export function findingPack(f: Finding): string {
 ${f.file ? `- Location: ${f.file}${f.line ? `:${f.line}` : ""}` : ""}`;
 }
 
+const usableTouch = (file: string | undefined): file is string =>
+  file !== undefined &&
+  file !== "" &&
+  !file.startsWith("/") &&
+  !file.includes("\\") &&
+  !file.split("/").includes("..");
+
+export function findingTouches(findings: readonly Finding[]): string[] {
+  const touches: string[] = [];
+  for (const f of findings) {
+    if (usableTouch(f.file) && !touches.includes(f.file)) touches.push(f.file);
+  }
+  return touches.length === 0 ? ["**"] : touches;
+}
+
 /**
  * `loomwright reword`: the architect revises an approved change from review findings. Wording
  * only: the task DAG stays as approved, and the factory rejects structural edits.
