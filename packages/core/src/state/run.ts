@@ -178,6 +178,14 @@ const RunStateSchema = z.strictObject({
   contractResults: z
     .record(z.string(), z.strictObject({ passed: z.boolean(), summary: z.string() }))
     .default({}),
+  /** Budget overrides for this run: a one-off max-cost and caps raised by `--raise-budget`. */
+  budgetOverride: z
+    .strictObject({
+      maxCost: z.number().positive().optional(),
+      raiseTokens: z.boolean().default(false),
+      raiseCost: z.boolean().default(false),
+    })
+    .optional(),
   /** Provisional pointer bump commit (submodules layout). */
   pointerCommit: z.string().optional(),
   /** Close steps already done, so a resumed close skips them (audit P6). */

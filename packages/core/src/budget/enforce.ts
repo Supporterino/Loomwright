@@ -1,0 +1,237 @@
+import type { FactoryConfig } from "../config/schema.ts";
+import { CommitTimeoutError } from "../errors.ts";
+import type { Usage } from "../runtime/types.ts";
+import type { RunState } from "../state/run.ts";
+import { type Price, priceFor, priceUsage } from "../usage/pricing.ts";
+import { totalTokens } from "../usage/usage.ts";
+import type { Accounting, BudgetLimit, BudgetScope, Spend } from "./accounting.ts";
+
+export type { BudgetLimit, BudgetScope } from "./accounting.ts";
+
+/** Token and cost caps for one budget scope. */
+export interface ScopeCaps {
+  readonly maxTokens?: number;
+  readonly maxCost?: number;
+}
+
+/** The effective budgets for one pipeline invocation (config + run state + one-off flags). */
+export interface EffectiveCaps {
+  readonly mode: "report" | "warn" | "enforce";
+  readonly warnAt: number;
+  readonly change?: ScopeCaps;
+  readonly task?: ScopeCaps;
+  readonly quick?: ScopeCaps;
+  /** A one-off `--max-cost` on `run` enforces the change cost cap even in report mode. */
+  readonly overrideChangeCost: boolean;
+  /** A one-off `--max-cost` on `quick` enforces the quick cost cap even in report mode. */
+  readonly overrideQuickCost: boolean;
+}
+
+/** One-off command-line cap overrides, applied on top of config and run state. */
+export interface OneOffBudget {
+  readonly maxCost?: number;
+  readonly scope?: "change" | "quick";
+}
+
+export interface BudgetExceeded {
+  readonly scope: BudgetScope;
+  readonly limit: BudgetLimit;
+  readonly spent: number;
+  readonly cap: number;
+  readonly step?: string;
+  readonly task?: string;
+}
+
+export interface BudgetWarning extends BudgetExceeded {
+  readonly warnAt: number;
+}
+
+export interface BudgetCheck {
+  readonly warning?: BudgetWarning;
+  readonly exceeded?: BudgetExceeded;
+}
+
+export interface BudgetCheckInput {
+  readonly scope: BudgetScope;
+  readonly accounting: Accounting;
+  readonly caps: EffectiveCaps;
+  /** Usage of the current turn not yet in the append-only ledger. */
+  readonly pending?: Spend;
+  readonly step?: string;
+  readonly task?: string;
+}
+
+function copyCaps(source?: {
+  readonly maxTokens?: number | undefined;
+  readonly maxCost?: number | undefined;
+}): { maxTokens?: number; maxCost?: number } {
+  const caps: { maxTokens?: number; maxCost?: number } = {};
+  if (source?.maxTokens !== undefined) caps.maxTokens = source.maxTokens;
+  if (source?.maxCost !== undefined) caps.maxCost = source.maxCost;
+  return caps;
+}
+
+/**
+ * Merges config caps, run-state overrides/raises and one-off flags. A one-off max-cost enables
+ * cost enforcement for its scope even when the workspace mode is `"report"`.
+ */
+export function resolveCaps(
+  config: FactoryConfig,
+  run?: RunState,
+  oneOff?: OneOffBudget,
+): EffectiveCaps {
+  const budgets = config.tokens.budgets;
+  const change = copyCaps(budgets.change);
+  const quick = copyCaps(budgets.quick);
+  const override = run?.budgetOverride;
+  if (override?.maxCost !== undefined && !override.raiseCost) change.maxCost = override.maxCost;
+  if (override?.raiseTokens) delete change.maxTokens;
+  if (override?.raiseCost) delete change.maxCost;
+  if (oneOff?.maxCost !== undefined && (oneOff.scope ?? "change") === "change")
+    change.maxCost = oneOff.maxCost;
+  if (oneOff?.maxCost !== undefined && oneOff.scope === "quick") quick.maxCost = oneOff.maxCost;
+  const overrideQuickCost = oneOff?.scope === "quick" && oneOff.maxCost !== undefined;
+  const task = copyCaps(budgets.task);
+  return {
+    mode: config.tokens.mode,
+    warnAt: budgets.warnAt,
+    change,
+    ...(task.maxTokens === undefined && task.maxCost === undefined ? {} : { task }),
+    quick,
+    overrideChangeCost:
+      (oneOff?.maxCost !== undefined && (oneOff.scope ?? "change") === "change") ||
+      (override?.maxCost !== undefined && !override.raiseCost),
+    overrideQuickCost,
+  };
+}
+
+/** Whether one limit is off, warns only, or interrupts at its cap. */
+export function limitMode(
+  caps: EffectiveCaps,
+  scope: BudgetScope,
+  limit: BudgetLimit,
+): "off" | "warn" | "enforce" {
+  if (limit === "cost") {
+    if (scope === "change" && caps.overrideChangeCost) return "enforce";
+    if (scope === "quick" && caps.overrideQuickCost) return "enforce";
+  }
+  return caps.mode === "report" ? "off" : caps.mode;
+}
+
+/** Spend of an in-turn usage update, using reported cost first and then the model price. */
+export function spendOfUsage(
+  usage: Usage,
+  model: string,
+  prices: Readonly<Record<string, Price>>,
+): Spend {
+  const reported = usage.cost > 0 ? usage.cost : undefined;
+  const price = reported === undefined ? priceFor(model, prices) : undefined;
+  const cost = reported ?? (price === undefined ? 0 : priceUsage(usage, price));
+  return { tokens: totalTokens(usage), cost, usage };
+}
+
+const addSpend = (base: Spend, extra?: Spend): Spend => ({
+  tokens: base.tokens + (extra?.tokens ?? 0),
+  cost: base.cost + (extra?.cost ?? 0),
+  usage: base.usage,
+});
+
+function spendFor(input: BudgetCheckInput): Spend {
+  const base =
+    input.scope === "task"
+      ? (input.accounting.byTask[input.task ?? ""] ?? {
+          tokens: 0,
+          cost: 0,
+          usage: input.accounting.change.usage,
+        })
+      : input.accounting.change;
+  return addSpend(base, input.pending);
+}
+
+function capsFor(caps: EffectiveCaps, scope: BudgetScope): ScopeCaps | undefined {
+  if (scope === "change") return caps.change;
+  if (scope === "task") return caps.task;
+  return caps.quick;
+}
+
+/**
+ * Compares one scope's spend with its configured caps. Report mode returns nothing; warn mode
+ * only warns; enforce mode (or a one-off cost override) reports exceeded above the cap.
+ */
+export function checkBudget(input: BudgetCheckInput): BudgetCheck {
+  const { caps, scope } = input;
+  const limits = capsFor(caps, scope);
+  if (limits === undefined) return {};
+  const spend = spendFor(input);
+  const checks: {
+    limit: BudgetLimit;
+    spent: number;
+    cap: number;
+    warnAt: number;
+    behavior: "off" | "warn" | "enforce";
+  }[] = [];
+  for (const limit of ["tokens", "cost"] as const) {
+    const cap = limit === "tokens" ? limits.maxTokens : limits.maxCost;
+    if (cap === undefined) continue;
+    const behavior = limitMode(caps, scope, limit);
+    if (behavior === "off") continue;
+    checks.push({
+      limit,
+      spent: limit === "tokens" ? spend.tokens : spend.cost,
+      cap,
+      warnAt: caps.warnAt,
+      behavior,
+    });
+  }
+  const exceeded = checks.find((c) => c.behavior === "enforce" && c.spent > c.cap);
+  if (exceeded !== undefined) {
+    return {
+      exceeded: {
+        scope,
+        limit: exceeded.limit,
+        spent: exceeded.spent,
+        cap: exceeded.cap,
+        ...(input.step === undefined ? {} : { step: input.step }),
+        ...(input.task === undefined ? {} : { task: input.task }),
+      },
+    };
+  }
+  const warning = checks.find((c) => c.spent >= c.warnAt * c.cap);
+  if (warning === undefined) return {};
+  return {
+    warning: {
+      scope,
+      limit: warning.limit,
+      spent: warning.spent,
+      cap: warning.cap,
+      warnAt: warning.warnAt,
+      ...(input.step === undefined ? {} : { step: input.step }),
+      ...(input.task === undefined ? {} : { task: input.task }),
+    },
+  };
+}
+
+export function budgetAmount(limit: BudgetLimit, value: number): string {
+  return limit === "cost" ? `$${value.toFixed(2)}` : `${Math.round(value)} tokens`;
+}
+
+export function budgetWarningLine(warning: BudgetWarning): string {
+  const pct = warning.cap === 0 ? 100 : Math.round((warning.spent / warning.cap) * 100);
+  return `! budget warning: ${warning.scope} ${warning.limit} ${budgetAmount(warning.limit, warning.spent)} of ${budgetAmount(warning.limit, warning.cap)} (${pct}%)`;
+}
+
+export function budgetExceededMessage(exceeded: BudgetExceeded): string {
+  return `${exceeded.scope} ${exceeded.limit} cap exceeded: ${budgetAmount(exceeded.limit, exceeded.spent)} spent of ${budgetAmount(exceeded.limit, exceeded.cap)}`;
+}
+
+/**
+ * A change-level cap was exceeded. Extends `CommitTimeoutError` so the scheduler's task runner
+ * treats it like the other non-task-failure halt (task stays pending, no retry budget spent).
+ */
+export class BudgetExceededError extends CommitTimeoutError {
+  constructor(readonly exceeded: BudgetExceeded) {
+    super(exceeded.scope, {});
+    this.name = "BudgetExceededError";
+    this.message = budgetExceededMessage(exceeded);
+  }
+}

@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { changeShortcuts } from "../addons/shortcuts.ts";
 import { isSpecPath } from "../approval/approval.ts";
 import { maybeExport } from "../artifacts/export.ts";
+import { type Accounting, accountUsage } from "../budget/accounting.ts";
+import { type BudgetExceeded, budgetExceededMessage, resolveCaps } from "../budget/enforce.ts";
 import { sessionInstructionPaths } from "../config/instructions.ts";
 import { repoLanguages } from "../config/schema.ts";
 import { reportStepResult } from "../crossrepo/report.ts";
@@ -25,7 +27,8 @@ import { type RunState, recordTask, TaskState } from "../state/run.ts";
 import { opencodeGlobRegExp } from "../tasks/glob.ts";
 import { setTaskChecked } from "../tasks/parse.ts";
 import { dropAgentSnapshot } from "../update/snapshot.ts";
-import { summarizeUsage, usageReport } from "../usage/usage.ts";
+import { effectivePrices } from "../usage/pricing.ts";
+import { formatCost, formatTokens, summarizeUsage, usageReport } from "../usage/usage.ts";
 import { fence } from "../util/fence.ts";
 import type { Pipeline } from "./context.ts";
 import {
@@ -402,10 +405,111 @@ function harvest(run: RunState): { risks: string[]; questions: string[]; finding
 const reportFile = (root: string, id: string, kind: "final" | "paused"): string =>
   join(root, ".factory", "reports", kind === "final" ? `${id}.md` : `${id}-paused.md`);
 
+/** The change or task cap the recorded spend currently exceeds, if any. */
+function budgetHit(
+  p: Pipeline,
+  run: ReturnType<Pipeline["run"]>,
+  accounting: Accounting,
+): BudgetExceeded | undefined {
+  const caps = resolveCaps(p.config, run);
+  const changeTokens = caps.change?.maxTokens;
+  const changeCost = caps.change?.maxCost;
+  if (changeCost !== undefined && accounting.change.cost > changeCost)
+    return { scope: "change", limit: "cost", spent: accounting.change.cost, cap: changeCost };
+  if (changeTokens !== undefined && accounting.change.tokens > changeTokens)
+    return { scope: "change", limit: "tokens", spent: accounting.change.tokens, cap: changeTokens };
+  const taskTokens = caps.task?.maxTokens;
+  const taskCost = caps.task?.maxCost;
+  for (const [task, spend] of Object.entries(accounting.byTask)) {
+    if (taskCost !== undefined && spend.cost > taskCost)
+      return { scope: "task", limit: "cost", spent: spend.cost, cap: taskCost, task };
+    if (taskTokens !== undefined && spend.tokens > taskTokens)
+      return { scope: "task", limit: "tokens", spent: spend.tokens, cap: taskTokens, task };
+  }
+  return undefined;
+}
+
+function budgetResumeCommand(id: string, hit: BudgetExceeded | undefined): string {
+  if (hit?.scope === "change") return `loomwright resume ${id} --raise-budget ${hit.limit}`;
+  if (hit?.scope === "task")
+    return `loomwright retry ${id} --task ${hit.task ?? "<task>"}, then loomwright resume ${id}`;
+  return `loomwright resume ${id}`;
+}
+
+function budgetReportLines(
+  id: string,
+  hit: BudgetExceeded | undefined,
+  accounting: Accounting,
+): string[] {
+  const spendTable = (
+    title: string,
+    header: string,
+    map: Record<string, { tokens: number; cost: number }>,
+  ): string[] => [
+    `${title}:`,
+    "",
+    `| ${header} | Tokens | Cost |`,
+    "|---|---|---|",
+    ...Object.entries(map)
+      .sort((a, b) => b[1].tokens - a[1].tokens)
+      .map(
+        ([name, spend]) =>
+          `| ${name} | ${formatTokens(spend.tokens)} | ${formatCost(spend.cost)} |`,
+      ),
+    "",
+  ];
+  const lines = ["## Budget", ""];
+  if (hit !== undefined) {
+    const capKey = hit.limit === "cost" ? "maxCost" : "maxTokens";
+    lines.push(`${budgetExceededMessage(hit)} (\`tokens.budgets.${hit.scope}.${capKey}\`).`, "");
+  } else {
+    lines.push("A budget cap was exceeded; raise it and resume.", "");
+  }
+  lines.push(
+    ...spendTable("Spend by role", "Role", accounting.byRole),
+    ...spendTable("Spend by task", "Task or step", accounting.byTask),
+    `Resume: \`${budgetResumeCommand(id, hit)}\`.`,
+    "",
+  );
+  return lines;
+}
+
+/** Writes the pause report, sets the budget pause and reports the paused change. */
+export async function pauseForBudget(
+  p: Pipeline,
+  id: string,
+  exceeded: BudgetExceeded,
+): Promise<{ readonly detail: string; readonly report: string }> {
+  p.markBudgetExceeded(exceeded);
+  const before = p.run(id);
+  const already = before.phase === "paused" && before.pausedReason === "budget";
+  if (!already) {
+    await p.update(id, (d) => {
+      if (d.abortRequested) return;
+      d.phase = "paused";
+      d.pausedReason = "budget";
+    });
+    const after = p.run(id);
+    if (after.phase === "paused") {
+      if (before.phase !== "paused")
+        p.emit("phase.changed", { from: before.phase, to: "paused", reason: "budget" });
+      p.emit("run.paused", { reason: "budget" });
+    }
+  }
+  const report = writePauseReport(p, id);
+  const detail = `${budgetExceededMessage(exceeded)}; report: ${report}; ${budgetResumeCommand(id, exceeded)}`;
+  return { detail, report };
+}
+
 /** The pause report (§7 failure semantics): what completed, failed, was cancelled, and what next. */
 export function writePauseReport(p: Pipeline, id: string, summary?: RunSummary): string {
   const run = p.run(id);
   const failed = run.tasks.filter((t) => t.status === "failed");
+  const budgetPaused = run.pausedReason === "budget";
+  const accounting = budgetPaused
+    ? accountUsage(p.root, id, effectivePrices(p.config.tokens.prices))
+    : undefined;
+  const hit = accounting === undefined ? undefined : budgetHit(p, run, accounting);
   // A full-suite pause has no scheduler summary: the run state carries the same tallies.
   const ids = (status: TaskState["status"]): string[] =>
     run.tasks.filter((t) => t.status === status).map((t) => t.id);
@@ -418,8 +522,17 @@ export function writePauseReport(p: Pipeline, id: string, summary?: RunSummary):
   };
   const counts = summary ?? derived;
   const suiteFailing = Object.entries(run.fullSuite).filter(([, result]) => !result.passed);
-  const nextSteps =
-    failed.length > 0
+  const nextSteps = budgetPaused
+    ? hit?.scope === "change"
+      ? [
+          `1. Raise the change ${hit.limit} cap for this run: \`${budgetResumeCommand(id, hit)}\`.`,
+          `2. Or raise \`tokens.budgets.change.${hit.limit === "cost" ? "maxCost" : "maxTokens"}\` in factory.config.jsonc, then \`loomwright resume ${id}\`.`,
+        ]
+      : [
+          `1. \`${budgetResumeCommand(id, hit)}\`.`,
+          `2. Change the task cap in factory.config.jsonc if the work should be allowed to spend more.`,
+        ]
+    : failed.length > 0
       ? [
           "1. Inspect the failed task's worktree and fix the cause (or change the spec and approve again).",
           `2. \`loomwright retry ${id} --task <task>\` resets the task's retry budget.`,
@@ -465,6 +578,7 @@ export function writePauseReport(p: Pipeline, id: string, summary?: RunSummary):
           "",
         ]
       : []),
+    ...(accounting === undefined ? [] : budgetReportLines(id, hit, accounting)),
     "## Next steps",
     "",
     ...nextSteps,

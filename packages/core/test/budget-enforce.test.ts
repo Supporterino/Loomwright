@@ -1,0 +1,634 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
+import { ScriptedRuntime, USAGE_PER_TURN } from "../../../test/fixtures/scripted-runtime.ts";
+import {
+  createInitialisedSingleRepoFixture,
+  type Fixture,
+  fixtureGit,
+} from "../../../test/fixtures/workspaces.ts";
+import { cliWith } from "../../../test/helpers.ts";
+import { accountUsage } from "../src/budget/accounting.ts";
+import { checkBudget, resolveCaps, spendOfUsage } from "../src/budget/enforce.ts";
+import { FactoryConfig } from "../src/config/schema.ts";
+import { MemorySink } from "../src/events/memory.ts";
+import { RunEvent } from "../src/events/protocol.ts";
+import { readEvents } from "../src/events/reader.ts";
+import { TerminalSink } from "../src/events/terminal.ts";
+import { ExitCode } from "../src/exit-codes.ts";
+import { Pipeline } from "../src/pipeline/context.ts";
+import { writePauseReport } from "../src/pipeline/finish.ts";
+import { Progress } from "../src/pipeline/progress.ts";
+import type { AgentRuntime, AgentSession, SessionSpec, Turn, Usage } from "../src/runtime/types.ts";
+import { loadRun, newRun, saveRun } from "../src/state/run.ts";
+import { recordUsage, type UsageEntry } from "../src/usage/usage.ts";
+
+const ID = "h1";
+const MODEL = "anthropic/claude-sonnet-5-5";
+
+const usage = (parts: Partial<Usage> = {}): Usage => ({
+  input: 0,
+  output: 0,
+  reasoning: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  cost: 0,
+  ...parts,
+});
+
+const PASS_ALL = {
+  format: "true",
+  lint: "true",
+  types: "true",
+  test: "true",
+  testAffected: "true",
+} as const;
+
+const TASKS: ScriptedTask[] = [
+  {
+    id: "1.1",
+    title: "Add a multiply helper",
+    repo: "app",
+    deps: [],
+    touches: ["src/mul.ts"],
+    file: "src/mul.ts",
+    content: "export const mul = (a: number, b: number): number => a * b;\n",
+  },
+  {
+    id: "1.2",
+    title: "Add a divide helper",
+    repo: "app",
+    deps: [],
+    touches: ["src/div.ts"],
+    file: "src/div.ts",
+    content: "export const div = (a: number, b: number): number => a / b;\n",
+  },
+];
+
+function makeConfig(options: {
+  readonly mode?: "report" | "warn" | "enforce";
+  readonly maxTokens?: number;
+  readonly maxCost?: number;
+  readonly taskMaxTokens?: number;
+  readonly taskMaxCost?: number;
+  readonly warnAt?: number;
+}): FactoryConfig {
+  return FactoryConfig.parse({
+    schemaVersion: 5,
+    layout: "single",
+    repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+    models: {
+      orchestrator: MODEL,
+      architect: MODEL,
+      reviewer: MODEL,
+      implementer: MODEL,
+      tester: MODEL,
+      explorer: MODEL,
+    },
+    gates: { overrides: { app: PASS_ALL } },
+    tokens: {
+      mode: options.mode ?? "enforce",
+      budgets: {
+        ...(options.maxTokens === undefined && options.maxCost === undefined
+          ? {}
+          : {
+              change: {
+                ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+                ...(options.maxCost === undefined ? {} : { maxCost: options.maxCost }),
+              },
+            }),
+        ...(options.taskMaxTokens === undefined && options.taskMaxCost === undefined
+          ? {}
+          : {
+              task: {
+                ...(options.taskMaxTokens === undefined
+                  ? {}
+                  : { maxTokens: options.taskMaxTokens }),
+                ...(options.taskMaxCost === undefined ? {} : { maxCost: options.taskMaxCost }),
+              },
+            }),
+        ...(options.warnAt === undefined ? {} : { warnAt: options.warnAt }),
+      },
+    },
+  });
+}
+
+/** Delegates to a scripted runtime while replacing each turn's usage. */
+class UsageRuntime implements AgentRuntime {
+  #index = 0;
+  constructor(
+    readonly inner: AgentRuntime,
+    readonly usageFor: (call: { agent: string; prompt: string; index: number }) => Usage,
+  ) {}
+  get kind(): string {
+    return this.inner.kind;
+  }
+  get capabilities(): AgentRuntime["capabilities"] {
+    return this.inner.capabilities;
+  }
+  start(): Promise<void> {
+    return this.inner.start();
+  }
+  stop(): Promise<void> {
+    return this.inner.stop();
+  }
+  close(): Promise<void> {
+    return this.inner.close();
+  }
+  checkAvailability(): ReturnType<AgentRuntime["checkAvailability"]> {
+    return this.inner.checkAvailability();
+  }
+  listModels(): ReturnType<AgentRuntime["listModels"]> {
+    return this.inner.listModels();
+  }
+  listCredentials(): ReturnType<AgentRuntime["listCredentials"]> {
+    return this.inner.listCredentials();
+  }
+  ask(question: string, initial?: string, signal?: AbortSignal): ReturnType<AgentRuntime["ask"]> {
+    return this.inner.ask(question, initial, signal);
+  }
+  async open(spec: SessionSpec): Promise<AgentSession> {
+    const session = await this.inner.open(spec);
+    return {
+      id: session.id,
+      provider: session.provider,
+      cancel: () => session.cancel(),
+      prompt: async (text: string, signal?: AbortSignal): Promise<Turn> => {
+        const index = this.#index++;
+        const turn = await session.prompt(text, signal);
+        return { ...turn, usage: this.usageFor({ agent: spec.agent, prompt: text, index }) };
+      },
+    };
+  }
+}
+
+class HoldingRuntime implements AgentRuntime {
+  #next = 0;
+  readonly kind = "holding";
+  readonly capabilities = {
+    mcp: true,
+    skills: true,
+    webSearch: true,
+    variants: true,
+    structuredHandoff: false,
+  };
+  constructor(readonly calls: { agent: string; prompt: string }[] = []) {}
+  async start(): Promise<void> {}
+  async stop(): Promise<void> {}
+  async close(): Promise<void> {}
+  async checkAvailability() {
+    return { ok: true } as const;
+  }
+  async listModels() {
+    return { ok: true, models: [] } as const;
+  }
+  async listCredentials() {
+    return { ok: true, credentials: [] } as const;
+  }
+  async ask() {
+    return undefined;
+  }
+  async open(spec: SessionSpec): Promise<AgentSession> {
+    const id = `ses_${++this.#next}`;
+    return {
+      id,
+      provider: "test",
+      cancel: () => {},
+      prompt: async (text: string): Promise<Turn> => {
+        this.calls.push({ agent: spec.agent, prompt: text });
+        return {
+          text: 'Done.\n```json\n{"status":"done","task":"x"}\n```',
+          outcome: "succeeded",
+          usage: { ...USAGE_PER_TURN },
+        };
+      },
+    };
+  }
+}
+
+const tempRoots: string[] = [];
+afterEach(() => {
+  for (const dir of tempRoots.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), "loomwright-budget-enforce-"));
+  tempRoots.push(root);
+  const run = newRun(ID, "Add math helpers", "design");
+  run.branches["."] = { branch: `change/${ID}`, base: "HEAD" };
+  saveRun(root, run);
+  return root;
+}
+
+function pipeline(
+  root: string,
+  config: FactoryConfig,
+  runtime: AgentRuntime,
+  lines: string[] = [],
+  sink = new MemorySink(),
+): Pipeline {
+  const p = new Pipeline(root, config, {
+    runtime,
+    out: (line) => lines.push(line),
+    signal: new AbortController().signal,
+    events: { sink },
+    heartbeatMs: 0,
+  });
+  p.bindRun(ID);
+  return p;
+}
+
+let callIndex = 0;
+const call = (p: Pipeline, step = "design", kind?: "attempt" | "step") =>
+  p.call({
+    changeId: ID,
+    agent: "architect",
+    role: "architect",
+    modelRole: "architect",
+    context: { directory: p.root, workspace: p.root },
+    title: `turn ${++callIndex}`,
+    step,
+    ...(kind === undefined ? {} : { kind }),
+    prompt: `Do ${step}`,
+  });
+
+const ledgerEntry = (overrides: Partial<UsageEntry> & { usage: Usage }): UsageEntry => ({
+  at: "2026-12-31T10:00:00.000Z",
+  sessionId: "s1",
+  agent: "architect",
+  role: "architect",
+  model: MODEL,
+  step: "design",
+  kind: "step",
+  ...overrides,
+});
+
+async function configureFixture(root: string, tokens: Record<string, unknown>): Promise<void> {
+  const file = join(root, "factory.config.jsonc");
+  const text = readFileSync(file, "utf8").replace(
+    '"overrides": {}',
+    `"overrides": ${JSON.stringify({ app: PASS_ALL })}`,
+  );
+  const key = text.indexOf('"tokens": {');
+  if (key < 0) throw new Error("fixture config has no tokens block");
+  const open = text.indexOf("{", key);
+  let depth = 0;
+  let end = -1;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}") {
+      depth--;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end < 0) throw new Error("fixture config has an unbalanced tokens block");
+  writeFileSync(
+    file,
+    `${text.slice(0, key)}"tokens": ${JSON.stringify(tokens, null, 2)}${text.slice(end + 1)}`,
+  );
+  await fixtureGit(root, "commit", "-q", "-am", "chore: configure tokens");
+}
+
+const scriptRuntime = (options: { implementActivity?: boolean } = {}) =>
+  new UsageRuntime(
+    new ScriptedRuntime(
+      factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+        ...(options.implementActivity === true
+          ? {
+              implement: (task) => ({
+                edits: { [task.file]: task.content },
+                handoff: { task: task.id },
+                activity: { kind: "step-done", usage: usage({ input: 10_000 }) },
+              }),
+            }
+          : {}),
+      }),
+    ),
+    (c) =>
+      options.implementActivity === true && c.agent.startsWith("implementer-")
+        ? usage({ input: 10_000 })
+        : { ...USAGE_PER_TURN },
+  );
+
+describe("budget enforcement", () => {
+  test("scenario: Report mode does not pause over a configured cap", async () => {
+    const root = tempRoot();
+    const lines: string[] = [];
+    const sink = new MemorySink();
+    const runtime = new UsageRuntime(new ScriptedRuntime(() => ({ handoff: { task: "x" } })), () =>
+      usage({ input: 100 }),
+    );
+    const p = pipeline(root, makeConfig({ mode: "report", maxTokens: 10 }), runtime, lines, sink);
+    const result = await call(p);
+    p.progress.stop();
+
+    expect(result.outcome).toBe("succeeded");
+    expect(loadRun(root, ID)?.phase).toBe("design");
+    expect(sink.ofType("budget.warning")).toHaveLength(0);
+    expect(sink.ofType("budget.exceeded")).toHaveLength(0);
+    expect(lines.some((line) => line.includes("budget"))).toBe(false);
+  });
+
+  test("scenario: Crossing the warn threshold warns once", async () => {
+    const root = tempRoot();
+    const lines: string[] = [];
+    const sink = new MemorySink();
+    const spend = [800, 50];
+    const runtime = new UsageRuntime(new ScriptedRuntime(() => ({ handoff: { task: "x" } })), (c) =>
+      usage({ input: spend[c.index] ?? 0 }),
+    );
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "warn", maxTokens: 1000, warnAt: 0.8 }),
+      runtime,
+      lines,
+      sink,
+    );
+    await call(p, "design");
+    await call(p, "context-packs");
+    p.progress.stop();
+
+    const warnings = sink.ofType("budget.warning");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.data).toMatchObject({
+      scope: "change",
+      limit: "tokens",
+      spent: 800,
+      cap: 1000,
+      warnAt: 0.8,
+    });
+    const warningLines = lines.filter((line) => line.includes("budget warning"));
+    expect(warningLines).toHaveLength(1);
+    expect(warningLines[0]).toContain("80%");
+  });
+
+  test("scenario: Usage below the threshold emits no event", async () => {
+    const root = tempRoot();
+    const lines: string[] = [];
+    const sink = new MemorySink();
+    const runtime = new UsageRuntime(new ScriptedRuntime(() => ({ handoff: { task: "x" } })), () =>
+      usage({ input: 790 }),
+    );
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "warn", maxTokens: 1000, warnAt: 0.8 }),
+      runtime,
+      lines,
+      sink,
+    );
+    await call(p);
+    p.progress.stop();
+
+    expect(sink.ofType("budget.warning")).toHaveLength(0);
+    expect(lines.some((line) => line.includes("budget warning"))).toBe(false);
+  });
+
+  test("scenario: Pre-turn check blocks a turn already over the cap", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { change: { maxTokens: 1_000_000 } },
+      });
+      const runtime = scriptRuntime();
+      expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
+      const approve = await cliWith(runtime, fx.root, "approve", ID, "--no-continue");
+      expect(approve.code).toBe(ExitCode.Ok);
+      await recordUsage(
+        fx.root,
+        ID,
+        ledgerEntry({ usage: usage({ input: 1_000_000 }), step: "design" }),
+      );
+      const promptsBefore =
+        runtime.inner instanceof ScriptedRuntime ? runtime.inner.calls.length : 0;
+      const resumed = await cliWith(runtime, fx.root, "resume", ID);
+      expect(resumed.code).toBe(ExitCode.Paused);
+      if (runtime.inner instanceof ScriptedRuntime)
+        expect(runtime.inner.calls.length).toBe(promptsBefore);
+      const run = loadRun(fx.root, ID);
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toBe("budget");
+      expect(existsSync(join(fx.root, ".factory/reports", `${ID}-paused.md`))).toBe(true);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
+  test("scenario: In-turn usage update interrupts the turn", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { change: { maxTokens: 10_000 } },
+      });
+      const runtime = scriptRuntime({ implementActivity: true });
+      expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
+      const approve = await cliWith(runtime, fx.root, "approve", ID);
+      expect(approve.code).toBe(ExitCode.Paused);
+      const run = loadRun(fx.root, ID);
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toBe("budget");
+      expect(run?.tasks.every((task) => task.status !== "failed")).toBe(true);
+      const events = readEvents(fx.root, ID).events;
+      expect(events.some((event) => event.type === "budget.exceeded")).toBe(true);
+      expect(events.some((event) => event.type === "run.paused")).toBe(true);
+      const finished = events.filter(
+        (event) => event.type === "agent.finished" && event.data.outcome === "interrupted",
+      );
+      expect(finished.length).toBeGreaterThan(0);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
+  test("scenario: Change cap pauses during design", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { change: { maxCost: 1 } },
+      });
+      const runtime = new UsageRuntime(
+        new ScriptedRuntime(
+          factoryScript({ changeId: ID, summary: "Math helpers", repos: ["app"], tasks: TASKS }),
+        ),
+        (c) =>
+          c.agent === "orchestrator"
+            ? usage({ input: 10, cost: 0 })
+            : usage({ input: 10, cost: 1.01 }),
+      );
+      const result = await cliWith(runtime, fx.root, "run", "Add math helpers");
+      expect(result.code).toBe(ExitCode.Paused);
+      const run = loadRun(fx.root, ID);
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toBe("budget");
+      expect(run?.tasks).toHaveLength(0);
+      expect(run?.tasks.some((task) => task.status === "failed")).toBe(false);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
+  test("scenario: Change cap pauses while tasks are under their own caps", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { change: { maxTokens: 10_500 }, task: { maxTokens: 5_000 } },
+      });
+      const runtime = scriptRuntime();
+      expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
+      const approve = await cliWith(runtime, fx.root, "approve", ID);
+      expect(approve.code).toBe(ExitCode.Paused);
+      const run = loadRun(fx.root, ID);
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toBe("budget");
+      expect(run?.tasks.every((task) => task.status !== "failed")).toBe(true);
+      const accounting = accountUsage(fx.root, ID);
+      for (const task of run?.tasks ?? []) {
+        expect(accounting.byTask[task.id]?.tokens ?? 0).toBeLessThan(5_000);
+      }
+      expect(accounting.change.tokens).toBeGreaterThan(10_500);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
+  test("scenario: Report states the cap, spend and resume command", async () => {
+    const root = tempRoot();
+    const config = makeConfig({ mode: "enforce", maxCost: 1 });
+    await recordUsage(
+      root,
+      ID,
+      ledgerEntry({
+        role: "implementer",
+        agent: "implementer-app",
+        step: "1.1",
+        usage: usage({ input: 100, cost: 0.6 }),
+      }),
+    );
+    await recordUsage(
+      root,
+      ID,
+      ledgerEntry({
+        role: "architect",
+        step: "design",
+        usage: usage({ input: 100, cost: 0.5 }),
+      }),
+    );
+    const run = loadRun(root, ID);
+    if (run === undefined) throw new Error("missing seeded run");
+    run.phase = "paused";
+    run.pausedReason = "budget";
+    saveRun(root, run);
+    const p = pipeline(root, config, new HoldingRuntime());
+    const file = writePauseReport(p, ID);
+    p.progress.stop();
+    const report = readFileSync(file, "utf8");
+
+    expect(file).toBe(join(root, ".factory/reports", `${ID}-paused.md`));
+    expect(existsSync(join(root, ".factory/reports", `${ID}.md`))).toBe(false);
+    expect(report).toContain("change cost cap");
+    expect(report).toContain("Spend by role");
+    expect(report).toContain("implementer");
+    expect(report).toContain("architect");
+    expect(report).toContain("Spend by task");
+    expect(report).toContain("1.1");
+    expect(report).toContain("design");
+    expect(report).toContain(`loomwright resume ${ID} --raise-budget cost`);
+  });
+
+  test("scenario: Warning dedup repeated usage updates do not emit duplicate events", async () => {
+    const root = tempRoot();
+    const lines: string[] = [];
+    const sink = new MemorySink();
+    let emitted = 0;
+    const runtime = new UsageRuntime(
+      new ScriptedRuntime(async () => ({
+        handoff: { task: "x" },
+        ...(emitted++ === 0
+          ? {
+              activity: [
+                { kind: "step-done" as const, usage: usage({ input: 800 }) },
+                { kind: "step-done" as const, usage: usage({ input: 100 }) },
+              ],
+            }
+          : {}),
+      })),
+      () => usage({ input: 900 }),
+    );
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "warn", maxTokens: 1000, warnAt: 0.8 }),
+      runtime,
+      lines,
+      sink,
+    );
+    await call(p);
+    await call(p);
+    p.progress.stop();
+
+    expect(sink.ofType("budget.warning")).toHaveLength(1);
+    expect(lines.filter((line) => line.includes("budget warning"))).toHaveLength(1);
+  });
+
+  test("scenario: Terminal and TUI events stay in parity", () => {
+    const lines: string[] = [];
+    const progress = new Progress({ out: (line) => lines.push(line), heartbeatMs: 0 });
+    const sink = new TerminalSink(progress);
+    const event = (type: string, data: unknown) =>
+      RunEvent.parse({
+        v: 1,
+        runId: ID,
+        seq: 1,
+        ts: "2026-12-31T10:00:00.000Z",
+        type,
+        data,
+      });
+    expect(() => {
+      sink.write(
+        event("budget.warning", {
+          scope: "change",
+          limit: "tokens",
+          spent: 800,
+          cap: 1000,
+          warnAt: 0.8,
+        }),
+      );
+      sink.write(
+        event("budget.exceeded", { scope: "change", limit: "tokens", spent: 1100, cap: 1000 }),
+      );
+      sink.write(event("budget.raised", { limit: "cost", previousCap: 1 }));
+      progress.stop();
+    }).not.toThrow();
+  });
+
+  test("checkBudget resolves caps and prices in-turn usage", () => {
+    const config = makeConfig({ mode: "enforce", maxTokens: 100, warnAt: 0.8 });
+    const caps = resolveCaps(config);
+    const spend = spendOfUsage(usage({ input: 101 }), MODEL, {});
+    expect(spend.tokens).toBe(101);
+    const check = checkBudget({
+      scope: "change",
+      accounting: {
+        change: { tokens: 0, cost: 0, usage: usage() },
+        byTask: {},
+        byRole: {},
+        byModel: {},
+        unpriced: [],
+      },
+      caps,
+      pending: spend,
+    });
+    expect(check.exceeded?.cap).toBe(100);
+  });
+});

@@ -1,3 +1,4 @@
+import { BudgetExceededError } from "../budget/enforce.ts";
 import { CommitTimeoutError, PreconditionError, TransientError } from "../errors.ts";
 import { readCommands, removeCommand, reportCommandProblem } from "../events/inbox.ts";
 import type { Finding } from "../handoff/schema.ts";
@@ -15,6 +16,7 @@ import {
   archivedName,
   close,
   fullSuite,
+  pauseForBudget,
   review,
   specPauseReason,
   writePauseReport,
@@ -246,6 +248,11 @@ export async function drive(p: Pipeline, firstId: string): Promise<DriveOutcome>
         return { id, phase: "paused", detail: PAUSE_REASON };
     } catch (err) {
       if (err instanceof ChangeAborted) return stopAborted(p, err.changeId);
+      if (err instanceof BudgetExceededError) {
+        p.markBudgetExceeded(err.exceeded);
+        const { detail } = await pauseForBudget(p, id, err.exceeded);
+        return { id, phase: "paused", detail };
+      }
       if (err instanceof CommitTimeoutError) {
         // Spec, artifact, pointer and close commits: pause with the reason, nothing is spent.
         await setPhase(p, id, "paused", err.message);
@@ -360,6 +367,11 @@ async function step(p: Pipeline, id: string): Promise<Step> {
       if (summary.status === "aborted" || p.deps.signal.aborted) {
         if (p.abortRequested(id)) return stop(await stopAborted(p, id));
         return stop({ id, phase: p.run(id).phase, detail: "interrupted" });
+      }
+      const budget = p.budgetExceeded;
+      if (budget !== undefined) {
+        const { detail } = await pauseForBudget(p, id, budget);
+        return stop({ id, phase: "paused", detail });
       }
       const specs = p.run(id).specFindings;
       if (specs.length > 0) {

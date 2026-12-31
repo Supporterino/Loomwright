@@ -1,4 +1,20 @@
 import { join } from "node:path";
+import {
+  type Accounting,
+  accountUsage,
+  type BudgetScope,
+  type Spend,
+} from "../budget/accounting.ts";
+import {
+  type BudgetExceeded,
+  BudgetExceededError,
+  type BudgetWarning,
+  budgetWarningLine,
+  checkBudget,
+  type EffectiveCaps,
+  resolveCaps,
+  spendOfUsage,
+} from "../budget/enforce.ts";
 import { type FactoryConfig, modelFor, type RepoConfig, type Role } from "../config/schema.ts";
 import { type Emitter, EventEmitter } from "../events/emitter.ts";
 import { JsonlSink } from "../events/jsonl.ts";
@@ -23,9 +39,11 @@ import {
   ZERO_USAGE,
 } from "../runtime/types.ts";
 import { loadRun, type RunState, updateRun } from "../state/run.ts";
+import { effectivePrices } from "../usage/pricing.ts";
 import { recordUsage, type UsageEntry } from "../usage/usage.ts";
 import { Semaphore } from "../util/semaphore.ts";
 import type { Ask } from "./clarify.ts";
+import { pauseForBudget } from "./finish.ts";
 import { describeTool, failedToolLine, Progress, type Verbosity } from "./progress.ts";
 
 /** Everything a pipeline step needs; one per CLI command invocation. */
@@ -141,6 +159,9 @@ export class Pipeline {
   #bound: string | undefined;
   #waiting = false;
   #interruptedWait = false;
+  #budgetWarnings = new Set<string>();
+  #budgetExceeded: BudgetExceeded | undefined;
+  #budgetExceededEmitted = false;
 
   constructor(
     readonly root: string,
@@ -190,6 +211,86 @@ export class Pipeline {
   /** Whether a clarify callback is waiting for the user's answer. */
   get waiting(): boolean {
     return this.#waiting;
+  }
+
+  /** The first change-level budget cap this pipeline saw exceeded, if any. */
+  get budgetExceeded(): BudgetExceeded | undefined {
+    return this.#budgetExceeded;
+  }
+
+  /** Emits `budget.exceeded` once per pipeline instance. */
+  markBudgetExceeded(exceeded: BudgetExceeded): void {
+    this.#budgetExceeded ??= exceeded;
+    if (!this.bound || this.#budgetExceededEmitted) return;
+    this.#budgetExceededEmitted = true;
+    this.#events.emit("budget.exceeded", {
+      scope: exceeded.scope,
+      limit: exceeded.limit,
+      spent: exceeded.spent,
+      cap: exceeded.cap,
+      ...(exceeded.step === undefined ? {} : { step: exceeded.step }),
+      ...(exceeded.task === undefined ? {} : { task: exceeded.task }),
+    });
+  }
+
+  /** Emits one `budget.warning` per scope and limit and prints one matching line. */
+  warnBudget(warning: BudgetWarning): void {
+    const key = `${warning.scope}:${warning.limit}:${warning.task ?? ""}`;
+    if (this.#budgetWarnings.has(key)) return;
+    this.#budgetWarnings.add(key);
+    this.emit("budget.warning", {
+      scope: warning.scope,
+      limit: warning.limit,
+      spent: warning.spent,
+      cap: warning.cap,
+      warnAt: warning.warnAt,
+      ...(warning.step === undefined ? {} : { step: warning.step }),
+      ...(warning.task === undefined ? {} : { task: warning.task }),
+    });
+    this.out(budgetWarningLine(warning));
+  }
+
+  #budgetSnapshot(
+    call: AgentCall,
+  ):
+    | { readonly scope: BudgetScope; readonly caps: EffectiveCaps; readonly accounting: Accounting }
+    | undefined {
+    if (call.changeId === "intake") return undefined;
+    const scope: BudgetScope = call.changeId.startsWith("quick-") ? "quick" : "change";
+    const run = scope === "quick" ? undefined : loadRun(this.root, call.changeId);
+    return {
+      scope,
+      caps: resolveCaps(this.config, run),
+      accounting: accountUsage(
+        this.root,
+        call.changeId,
+        effectivePrices(this.config.tokens.prices),
+      ),
+    };
+  }
+
+  #checkBudgetFor(call: AgentCall, pending?: Spend): BudgetExceeded | undefined {
+    const snapshot = this.#budgetSnapshot(call);
+    if (snapshot === undefined) return undefined;
+    const result = checkBudget({
+      scope: snapshot.scope,
+      accounting: snapshot.accounting,
+      caps: snapshot.caps,
+      ...(pending === undefined ? {} : { pending }),
+    });
+    if (result.warning !== undefined) this.warnBudget(result.warning);
+    if (result.exceeded !== undefined) {
+      this.markBudgetExceeded(result.exceeded);
+      return result.exceeded;
+    }
+    return undefined;
+  }
+
+  async #handleBudgetExceeded(call: AgentCall, exceeded: BudgetExceeded): Promise<void> {
+    if (call.changeId === "intake" || call.changeId.startsWith("quick-")) return;
+    // Task attempts are halted by the scheduler's non-budget-spending path; drive pauses there.
+    if (call.kind === "attempt" || call.kind === "conflict") return;
+    await pauseForBudget(this, call.changeId, exceeded);
   }
 
   /** Binds to a run's stream, continuing its sequence; a different run gets a fresh emitter. */
@@ -300,11 +401,30 @@ export class Pipeline {
     const started = this.progress.now();
     const elapsed = (): number =>
       Math.max(0, this.progress.now() - started - this.progress.waitElapsed(call.step));
+    const preTurn = this.#checkBudgetFor(call);
+    if (preTurn !== undefined) {
+      await this.#handleBudgetExceeded(call, preTurn);
+      throw new BudgetExceededError(preTurn);
+    }
     const first = modelFor(this.config, call.modelRole, {
       ...(call.context.repo === undefined ? {} : { repo: call.context.repo }),
       agent: call.agent,
     });
     let model = first;
+    const prices = effectivePrices(this.config.tokens.prices);
+    let pendingUsage: Usage = ZERO_USAGE;
+    let turnBudget: BudgetExceeded | undefined;
+    const callAbort = new AbortController();
+    const turnSignal = AbortSignal.any([signal, callAbort.signal]);
+    const pendingSpend = (): Spend => spendOfUsage(pendingUsage, model, prices);
+    const checkBeforeTurn = (): boolean => {
+      if (turnBudget !== undefined) return false;
+      const exceeded = this.#checkBudgetFor(call, pendingSpend());
+      if (exceeded === undefined) return true;
+      turnBudget = exceeded;
+      callAbort.abort();
+      return false;
+    };
     let raw: AgentSession | undefined;
     let lastError: unknown;
     const request = requestFields(this.config, call);
@@ -316,7 +436,17 @@ export class Pipeline {
           title: call.title,
           context: { ...call.context, changeId: call.changeId, role: call.role },
           ...request,
-          onActivity: (activity) => this.#activity(call.step, activity),
+          onActivity: (activity) => {
+            if (activity.kind === "step-done" && turnBudget === undefined) {
+              pendingUsage = addUsage(pendingUsage, activity.usage);
+              const exceeded = this.#checkBudgetFor(call, pendingSpend());
+              if (exceeded !== undefined) {
+                turnBudget = exceeded;
+                callAbort.abort();
+              }
+            }
+            this.#activity(call.step, activity);
+          },
         });
         model = candidate;
         break;
@@ -367,11 +497,13 @@ export class Pipeline {
         ...(call.label === undefined ? {} : { label: call.label }),
         ...(call.attempt === undefined ? {} : { attempt: call.attempt }),
       });
+    let finished = false;
     const finish = (
       outcome: "succeeded" | "failed" | "interrupted",
       usage: Usage,
       problem?: string,
     ) => {
+      finished = true;
       const durationMs = elapsed();
       if (this.bound)
         this.#events.emit("agent.finished", {
@@ -394,9 +526,13 @@ export class Pipeline {
     };
     try {
       const session = limited(raw, this.limiter, raw.provider);
-      let turn = await promptForHandoff(session, call.prompt, signal);
+      let turn = await promptForHandoff(session, call.prompt, turnSignal);
       let usage = turn.usage;
-      for (let round = 1; call.clarify && turn.outcome === "succeeded" && turn.handoff; round++) {
+      for (
+        let round = 1;
+        call.clarify && turnBudget === undefined && turn.outcome === "succeeded" && turn.handoff;
+        round++
+      ) {
         this.#waiting = true;
         if (this.deps.signal.aborted) this.#interruptedWait = true;
         let next: string | undefined;
@@ -406,39 +542,27 @@ export class Pipeline {
           this.#waiting = false;
         }
         if (this.deps.signal.aborted) this.#interruptedWait = true;
-        if (next === undefined || signal.aborted) break;
-        turn = await promptForHandoff(session, next, signal);
+        if (next === undefined || signal.aborted || turnBudget !== undefined) break;
+        if (!checkBeforeTurn()) break;
+        turn = await promptForHandoff(session, next, turnSignal);
         usage = addUsage(usage, turn.usage);
       }
       for (
         let attempt = 1;
-        call.retry && turn.outcome === "succeeded" && !signal.aborted;
+        call.retry && turnBudget === undefined && turn.outcome === "succeeded" && !signal.aborted;
         attempt++
       ) {
         const next = await call.retry(turn.handoff, attempt);
-        if (next === undefined || signal.aborted) break;
-        turn = await promptForHandoff(session, next, signal);
+        if (next === undefined || signal.aborted || turnBudget !== undefined) break;
+        if (!checkBeforeTurn()) break;
+        turn = await promptForHandoff(session, next, turnSignal);
         usage = addUsage(usage, turn.usage);
       }
-      appendLog(
-        this.root,
-        call.changeId,
-        {
-          kind: "session",
-          session: raw.id,
-          agent: call.agent,
-          model,
-          title: call.title,
-          outcome: turn.outcome,
-          usage,
-          ...(turn.problem ? { problem: turn.problem } : {}),
-        },
-        { redact: this.config.logs.redact },
-      );
       const entry: UsageEntry = {
         at: new Date().toISOString(),
         sessionId: raw.id,
         agent: call.agent,
+        role: call.role,
         model,
         step: call.step,
         kind: call.kind ?? "step",
@@ -452,11 +576,38 @@ export class Pipeline {
           this.#events.emit("usage.delta", {
             step: call.step,
             agent: call.agent,
+            role: call.role,
             model,
             usage,
           });
+        if (turnBudget === undefined) {
+          const post = this.#checkBudgetFor(call);
+          if (post !== undefined) turnBudget = post;
+        }
       }
-      finish(turn.outcome, usage, turn.problem);
+      const outcome = turnBudget === undefined ? turn.outcome : "interrupted";
+      const problem =
+        turnBudget === undefined ? turn.problem : new BudgetExceededError(turnBudget).message;
+      appendLog(
+        this.root,
+        call.changeId,
+        {
+          kind: "session",
+          session: raw.id,
+          agent: call.agent,
+          model,
+          title: call.title,
+          outcome,
+          usage,
+          ...(problem ? { problem } : {}),
+        },
+        { redact: this.config.logs.redact },
+      );
+      finish(outcome, usage, problem);
+      if (turnBudget !== undefined) {
+        await this.#handleBudgetExceeded(call, turnBudget);
+        throw new BudgetExceededError(turnBudget);
+      }
       return {
         ...(turn.handoff ? { handoff: turn.handoff } : {}),
         ...(turn.problem ? { problem: turn.problem } : {}),
@@ -466,7 +617,7 @@ export class Pipeline {
         model,
       };
     } catch (err) {
-      finish("failed", ZERO_USAGE, err instanceof Error ? err.message : String(err));
+      if (!finished) finish("failed", ZERO_USAGE, err instanceof Error ? err.message : String(err));
       throw err;
     }
   }
