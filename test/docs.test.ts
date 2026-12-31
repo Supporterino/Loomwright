@@ -2614,10 +2614,15 @@ describe("guide change flow", () => {
 
   // scenario: the changeset is minor
   test("the sandbox backend release is minor", () => {
-    const changeset = read(".changeset/add-linux-sandbox-backends.md");
-    expect(changeset).toContain('"@loomwright/cli": minor');
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.10.0");
+    const end = changelog.indexOf("## 1.9.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
     for (const term of ["bubblewrap", "containers", "security.network"])
-      expect(changeset, term).toContain(term);
+      expect(minor, term).toContain(term);
   });
 
   // scenario: the plugin bundle is current and docs tests assert the change
@@ -2633,7 +2638,7 @@ describe("guide change flow", () => {
       '"security.network"',
       '"security.container.image"',
       "docs/decisions/0065-linux-and-container-sandbox-backends.md",
-      ".changeset/add-linux-sandbox-backends.md",
+      "the sandbox backend release is minor",
     ])
       expect(before, term).toContain(term);
   });
@@ -3064,8 +3069,13 @@ describe("guide change flow", () => {
 
   // scenario: A minor changeset is present
   test("scenario: A minor changeset is present", () => {
-    const changeset = read(".changeset/token-cost-budgets.md");
-    expect(changeset).toContain('"@loomwright/cli": minor');
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.10.0");
+    const end = changelog.indexOf("## 1.9.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
     for (const term of [
       "tokens.mode",
       "tokens.budgets",
@@ -3074,7 +3084,7 @@ describe("guide change flow", () => {
       "--raise-budget",
       "exit code 6",
     ])
-      expect(changeset, term).toContain(term);
+      expect(minor, term).toContain(term);
   });
 
   // scenario: ADR-0068 is indexed and names the escape hatch
@@ -3096,8 +3106,13 @@ describe("guide change flow", () => {
     const adr = read("docs/decisions/0019-pipeline.md");
     expect(adr).toContain("findingTouches");
     expect(adr).toContain('["**"]');
-    const changeset = read(".changeset/finding-scoped-fix-touches.md");
-    expect(changeset).toContain('"@loomwright/cli": minor');
-    expect(changeset).toContain("findingTouches");
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.10.0");
+    const end = changelog.indexOf("## 1.9.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
+    expect(minor).toContain("findingTouches");
   });
 });

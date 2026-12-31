@@ -2,6 +2,21 @@
 
 All notable changes per release. `loomwright update` applies them to an installed workspace (see [docs/cli.md](docs/cli.md#update)).
 
+## 1.10.0
+
+### Minor Changes
+
+- f1f6956: Add Linux bubblewrap and opt-in Docker/Podman containers as sandbox backends, `security.network` modes (`"allow"`, `"install-only"`, `"deny"`) and `security.container.image`. Linux agent shells and gates now run under `bwrap`; `doctor` reports the active backend and runs a self-test.
+- facb999: Add a buildable `loomwright/toolchains:latest` toolchains image with `bun run image:build` and `bun run image:check`, and document building it. The container backend still never builds or pulls the image.
+- 7c31c04: Review-round and test-gap fix tasks take their `touches` from the finding's file
+  (`findingTouches`) with a `["**"]` fallback, so different-file fixes run concurrently while
+  same-file fixes still wait; amend ADR-0019 and add ADR-0068.
+- 7790cdc: Enforceable token and cost budgets: `tokens.mode` (`"report"`, `"warn"`, `"enforce"`), `tokens.budgets` (`change`, `task`, `quick` caps and `tokens.budgets.warnAt` default `0.8`), `tokens.prices`, `--max-cost <usd>` on `run`/`quick`, `--raise-budget <tokens|cost>` on `resume`, additive `budget.warning`/`budget.exceeded`/`budget.raised` events, status/usage/TUI visibility and exit code 6 budget pauses.
+
+### Patch Changes
+
+- 7914402: Consolidate the shared sandbox PATH and host environment helpers, make `doctor` sandbox fix guidance Windows-aware and update the configuration guide.
+
 ## 1.9.0
 
 ### Minor Changes

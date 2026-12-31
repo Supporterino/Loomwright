@@ -5,7 +5,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -660,13 +659,12 @@ describe("toolchains image wiring", () => {
       "image:check": "bun scripts/toolchains-image.ts check",
     });
 
-    const changesets = readdirSync(join(repoRoot, ".changeset")).filter((file) =>
-      file.endsWith(".md"),
-    );
-    const matching = changesets
-      .map((file) => readFileSync(join(repoRoot, ".changeset", file), "utf8"))
-      .filter((text) => text.includes("@loomwright/cli") && /toolchains image/i.test(text));
-    expect(matching.length).toBeGreaterThan(0);
+    const changelog = readFileSync(join(repoRoot, "packages/cli/CHANGELOG.md"), "utf8");
+    const start = changelog.indexOf("## 1.10.0");
+    expect(start).toBeGreaterThan(-1);
+    const next = changelog.indexOf("## 1.9.0", start + 1);
+    const section = changelog.slice(start, next === -1 ? undefined : next);
+    expect(section).toMatch(/### Minor Changes[\s\S]*toolchains image/i);
   });
 
   test("scenario: workflow triggers cover the image paths", () => {

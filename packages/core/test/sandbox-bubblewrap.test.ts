@@ -350,6 +350,10 @@ describe("bubblewrap argv", () => {
       "--ro-bind",
       "/dev/null",
       "/bwrap-test/ws/.factory/worktrees/c/app/1.1/.env",
+      "--remount-ro",
+      "/",
+      "--cap-drop",
+      "ALL",
       "--unsetenv",
       "ANTHROPIC_API_KEY",
       "--unsetenv",
@@ -559,6 +563,32 @@ describe("bubblewrap argv", () => {
     expect(argv).not.toContain(WORKSPACE);
     expect(argv).not.toContain(join(WORKSPACE, ".factory", "runs"));
     expect(argv).not.toContain(join(HOME, ".zshrc"));
+  });
+
+  test("scenario: root and private /tmp parents are read-only while mounts stay writable", () => {
+    const workspace = "/tmp/lw-ws";
+    const worktree = join(workspace, "wt");
+    const host = fakeHost([workspace, worktree], [workspace, worktree]);
+    const policy = snapshotPolicy({
+      workspace,
+      writable: [worktree],
+      readOnly: [],
+      writableInside: [],
+      readDenied: [],
+    });
+    const argv = bubblewrapArgv(["/bin/sh", "-c", "true"], policy, {
+      bwrapPath: "/usr/bin/bwrap",
+      env: {},
+      ...host,
+    });
+    expect(hasSequence(argv, ["--chmod", "0555", workspace])).toBe(true);
+    expect(argv).not.toContain(`${worktree}/.git`);
+    expect(argv.some((token, index) => token === "--chmod" && argv[index + 2] === worktree)).toBe(
+      false,
+    );
+    expect(hasSequence(argv, ["--remount-ro", "/"])).toBe(true);
+    expect(hasSequence(argv, ["--cap-drop", "ALL"])).toBe(true);
+    expect(argv.indexOf("--remount-ro")).toBeLessThan(argv.indexOf("--"));
   });
 
   test("scenario: a plain checkout can create .git/index.lock while refs stay read-only", () => {

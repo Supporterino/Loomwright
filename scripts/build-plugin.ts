@@ -18,6 +18,8 @@ const MODULE_LABEL = /^\/\/ (.+\.[cm]?[jt]sx?)$/;
 /**
  * Bun prints module labels relative to the working directory and ignores `root` for a single
  * entry point, so rewrite each one against the repository root to keep the bundle byte-stable.
+ * Bun 1.4 and 1.5 also print pure annotations, large numeric literals and one parenthesised
+ * `in` expression differently; normalise those too so a bundle built on either version matches.
  */
 function normalizeLabels(code: string): string {
   return code
@@ -26,7 +28,13 @@ function normalizeLabels(code: string): string {
       const label = MODULE_LABEL.exec(line)?.[1];
       return label === undefined ? line : `// ${relative(REPO_ROOT, resolve(label))}`;
     })
-    .join("\n");
+    .join("\n")
+    .replace(/^\/\/ @__NO_SIDE_EFFECTS__\n/gm, "")
+    .replace(/\/\* @__PURE__ \*\/ /g, "")
+    .replace(/(?<![\w.$"'`])(-?\d{15,})(?![\w."'`])/g, (literal) =>
+      String(Number(literal)).replace(/e\+/g, "e"),
+    )
+    .replace(/\(("[^"\n]+" in [A-Za-z_$][\w$]*)\)/g, "$1");
 }
 
 export async function bundlePlugin(): Promise<string> {

@@ -62,6 +62,27 @@ const isStrictAncestor = (parent: string, child: string): boolean => {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 };
 
+/**
+ * Directories bwrap creates inside its private `/tmp` tmpfs as mount parents. They must be
+ * made read-only after mounting so commands cannot write siblings of the writable mounts.
+ * Directories inside another mount (for example a worktree) keep their host permissions.
+ */
+function privateTmpParents(mountPoints: readonly string[]): string[] {
+  const mounts = new Set(mountPoints.map(normPath));
+  const parents = new Set<string>();
+  for (const mount of mounts) {
+    if (!isStrictAncestor("/tmp", mount)) continue;
+    const parts = relative("/tmp", mount).split("/");
+    let current = "/tmp";
+    for (let index = 0; index < parts.length - 1; index++) {
+      current = join(current, parts[index] ?? "");
+      if (mounts.has(current)) break;
+      parents.add(current);
+    }
+  }
+  return [...parents].sort();
+}
+
 /** Resolve `bwrap` from PATH, then fall back to `/usr/bin/bwrap`; undefined when absent. */
 export function resolveBwrapPath(
   env: NodeJS.ProcessEnv = process.env,
@@ -188,6 +209,11 @@ export function bubblewrapArgv(
     if (mask.directory) argv.push("--tmpfs", mask.path);
     else argv.push("--ro-bind", "/dev/null", mask.path);
   }
+  const mountPoints = [...mounts.map((mount) => mount.path), ...masked.map((mask) => mask.path)];
+  for (const parent of privateTmpParents(mountPoints)) {
+    argv.push("--chmod", "0555", parent);
+  }
+  argv.push("--remount-ro", "/", "--cap-drop", "ALL");
   if (policy.network === "deny") argv.push("--unshare-net");
   for (const name of UNSET_ENV) argv.push("--unsetenv", name);
   const count = gitConfigCount(env);

@@ -821,7 +821,18 @@ describe("budget enforcement", () => {
         mode: "enforce",
         budgets: { task: { maxTokens: 100 } },
       });
-      const runtime = scriptRuntime();
+      // One task keeps the cap check deterministic: an independent task could run first.
+      const runtime = new UsageRuntime(
+        new ScriptedRuntime(
+          factoryScript({
+            changeId: ID,
+            summary: "Math helpers",
+            repos: ["app"],
+            tasks: TASKS.slice(0, 1),
+          }),
+        ),
+        () => ({ ...USAGE_PER_TURN }),
+      );
       expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
       const approve = await cliWith(runtime, fx.root, "approve", ID, "--no-continue");
       expect(approve.code).toBe(ExitCode.Ok);
