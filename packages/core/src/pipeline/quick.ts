@@ -1,5 +1,13 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { accountUsage } from "../budget/accounting.ts";
+import {
+  type BudgetExceeded,
+  BudgetExceededError,
+  budgetExceededMessage,
+  checkBudget,
+  resolveCaps,
+} from "../budget/enforce.ts";
 import { PreconditionError } from "../errors.ts";
 import { git, gitOk } from "../exec.ts";
 import { changedFiles } from "../gates/affected.ts";
@@ -8,7 +16,8 @@ import { runGates } from "../gates/run.ts";
 import { commitAll, conventionalCommit } from "../git/commit.ts";
 import { currentBranch, ensureClean } from "../git/repo.ts";
 import { auditChanges } from "../policy/scope.ts";
-import type { Pipeline } from "./context.ts";
+import { effectivePrices } from "../usage/pricing.ts";
+import type { AgentCall, AgentResult, Pipeline } from "./context.ts";
 import { quickPrompt, quickReviewPrompt } from "./prompts.ts";
 import { requestSlug } from "./refine.ts";
 
@@ -17,6 +26,7 @@ export interface QuickResult {
   readonly branch: string;
   readonly commit?: string;
   readonly ok: boolean;
+  readonly budgetExceeded?: boolean;
   readonly detail: string;
 }
 
@@ -52,6 +62,7 @@ export async function quickTask(
     readonly repo?: string;
     readonly agent?: string;
     readonly review: boolean;
+    readonly maxCost?: number;
   },
 ): Promise<QuickResult> {
   if (!p.config.workflow.quick.enabled) {
@@ -112,6 +123,43 @@ export async function quickTask(
     explicit === undefined
       ? { agent: `implementer-${repo.name}`, role: "implementer" as const, custom: false }
       : { agent: explicit.id, role: "implementer" as const, custom: true };
+  const caps = resolveCaps(
+    p.config,
+    undefined,
+    input.maxCost === undefined ? undefined : { maxCost: input.maxCost, scope: "quick" },
+  );
+  const budgetFailure = (exceeded: BudgetExceeded): QuickResult => {
+    p.markBudgetExceeded(exceeded);
+    return {
+      repo: repo.name,
+      branch,
+      ok: false,
+      budgetExceeded: true,
+      detail: `quick task over budget: ${budgetExceededMessage(exceeded)}`,
+    };
+  };
+  const checkQuickBudget = (): QuickResult | undefined => {
+    const check = checkBudget({
+      scope: "quick",
+      accounting: accountUsage(p.root, changeId, effectivePrices(p.config.tokens.prices)),
+      caps,
+    });
+    if (check.warning !== undefined) p.warnBudget(check.warning);
+    if (check.exceeded !== undefined) return budgetFailure(check.exceeded);
+    return undefined;
+  };
+  const budgetedCall = async (call: AgentCall): Promise<AgentResult | QuickResult> => {
+    const before = checkQuickBudget();
+    if (before !== undefined) return before;
+    try {
+      const res = await p.call(call);
+      const after = checkQuickBudget();
+      return after ?? res;
+    } catch (err: unknown) {
+      if (err instanceof BudgetExceededError) return budgetFailure(err.exceeded);
+      throw err;
+    }
+  };
   const context = {
     directory: dir,
     workspace: p.root,
@@ -137,7 +185,7 @@ export async function quickTask(
     return report;
   };
   for (let attempt = 1; attempt <= 3 && !passed; attempt++) {
-    const res = await p.call({
+    const res = await budgetedCall({
       changeId: changeId,
       agent: routed.agent,
       role: "implementer",
@@ -153,6 +201,7 @@ export async function quickTask(
           ? quickPrompt({ task: input.task, repo })
           : `${quickPrompt({ task: input.task, repo })}\n\nPrevious attempt failed:\n${feedback}`,
     });
+    if ("ok" in res) return res;
     if (res.handoff === undefined || res.handoff.status !== "done") {
       return {
         repo: repo.name,
@@ -199,7 +248,7 @@ export async function quickTask(
   if (input.review) {
     let findings: string[] = [];
     for (let round = 1; round <= 3; round++) {
-      const review = await p.call({
+      const review = await budgetedCall({
         changeId: changeId,
         agent: "reviewer",
         role: "reviewer",
@@ -210,6 +259,7 @@ export async function quickTask(
         kind: "step",
         prompt: quickReviewPrompt({ task: input.task, repo }),
       });
+      if ("ok" in review) return review;
       if (review.handoff === undefined) {
         return {
           repo: repo.name,
@@ -225,7 +275,7 @@ export async function quickTask(
             `- [${f.severity}] ${f.file ?? ""}${f.line ? `:${f.line}` : ""} ${f.problem}\n  fix: ${f.fix}`,
         );
       if (findings.length === 0) break;
-      const fix = await p.call({
+      const fix = await budgetedCall({
         changeId: changeId,
         agent: routed.agent,
         role: "implementer",
@@ -238,6 +288,7 @@ export async function quickTask(
         attempt: 4 + round,
         prompt: `Fix these review findings for the quick task:\n${findings.join("\n")}\n\n${quickPrompt({ task: input.task, repo })}`,
       });
+      if ("ok" in fix) return fix;
       if (fix.handoff?.status !== "done") {
         return { repo: repo.name, branch, ok: false, detail: "review fix did not finish" };
       }

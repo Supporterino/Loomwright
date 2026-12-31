@@ -19,7 +19,9 @@ import {
   type Fixture,
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
-import { cli } from "../../../test/helpers.ts";
+import { cli, gitOut } from "../../../test/helpers.ts";
+import { BudgetExceededError } from "../src/budget/enforce.ts";
+import { FactoryConfig } from "../src/config/schema.ts";
 import { ConfigError, PreconditionError } from "../src/errors.ts";
 import { eventLogPath } from "../src/events/jsonl.ts";
 import { type EventType, RunEvent } from "../src/events/protocol.ts";
@@ -32,8 +34,12 @@ import {
   openReadOnly,
   type StatusDocument,
 } from "../src/factory.ts";
+import { Pipeline } from "../src/pipeline/context.ts";
+import { quickTask } from "../src/pipeline/quick.ts";
+import type { Usage } from "../src/runtime/types.ts";
 import { claimActive, enqueue } from "../src/state/active.ts";
 import { loadRun, newRun, RunState, runFile, saveRun, TaskState } from "../src/state/run.ts";
+import { recordUsage, type UsageEntry } from "../src/usage/usage.ts";
 
 const RUN = "add-health";
 const ISO = "2026-11-17T10:00:00.000Z";
@@ -744,5 +750,395 @@ describe("clarify wait interrupts", () => {
     expect(err.join("\n")).not.toContain(`loomwright resume ${RUN}`);
     expect(prompt.signal()?.aborted).toBe(true);
     expect(process.listenerCount("SIGINT")).toBe(before);
+  });
+});
+
+describe("token budgets API", () => {
+  const MODEL = "test/model";
+  const usage = (parts: Partial<Usage> = {}): Usage => ({
+    input: 0,
+    output: 0,
+    reasoning: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cost: 0,
+    ...parts,
+  });
+  const ledgerEntry = (overrides: Partial<UsageEntry> & { usage: Usage }): UsageEntry => ({
+    at: ISO,
+    sessionId: "s1",
+    agent: "architect",
+    role: "architect",
+    model: MODEL,
+    step: "design",
+    kind: "step",
+    ...overrides,
+  });
+  const PASS_ALL = {
+    format: "true",
+    lint: "true",
+    types: "true",
+    test: "true",
+    testAffected: "true",
+  } as const;
+  const TASKS: ScriptedTask[] = [
+    {
+      id: "1.1",
+      title: "Add a multiply helper",
+      repo: "app",
+      deps: [],
+      touches: ["src/mul.ts"],
+      file: "src/mul.ts",
+      content: "export const mul = (a: number, b: number): number => a * b;\n",
+    },
+  ];
+
+  const configWithTokens = (tokens: Record<string, unknown>): Record<string, unknown> => ({
+    ...CONFIG,
+    schemaVersion: 5,
+    tokens,
+  });
+
+  async function initWorkspace(): Promise<void> {
+    const result = await cli(fx.root, "init");
+    if (result.code !== ExitCode.Ok) throw new Error(`init failed: ${result.err}`);
+  }
+
+  async function setTokens(tokens: Record<string, unknown>, commit = true): Promise<void> {
+    const file = join(fx.root, "factory.config.jsonc");
+    const text = readFileSync(file, "utf8");
+    const key = text.indexOf('"tokens": {');
+    if (key < 0) throw new Error("fixture config has no tokens block");
+    const open = text.indexOf("{", key);
+    let depth = 0;
+    let end = -1;
+    for (let i = open; i < text.length; i++) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}") {
+        depth--;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    if (end < 0) throw new Error("fixture config has an unbalanced tokens block");
+    writeFileSync(
+      file,
+      `${text.slice(0, key)}"tokens": ${JSON.stringify(tokens, null, 2)}${text.slice(end + 1)}`,
+    );
+    if (commit) await fixtureGit(fx.root, "commit", "-q", "-am", "chore: configure tokens");
+  }
+
+  const script = () =>
+    factoryScript({ changeId: "h1", summary: "Math helpers", repos: ["app"], tasks: TASKS });
+
+  test("scenario: status shows spend against cap; scenario: A warned or paused budget is marked", async () => {
+    writeFileSync(
+      join(fx.root, "factory.config.jsonc"),
+      `${JSON.stringify(
+        configWithTokens({
+          mode: "enforce",
+          budgets: { change: { maxTokens: 1000 }, task: { maxTokens: 500 }, warnAt: 0.8 },
+        }),
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(join(fx.root, "factory.lock.json"), "{}\n");
+    saveRun(fx.root, newRun("h1", "Budgeted", "design"));
+    await recordUsage(fx.root, "h1", ledgerEntry({ step: "1.1", usage: usage({ input: 400 }) }));
+
+    const factory = await open(fx.root);
+    const first = (await factory.status("h1")).runs[0];
+    if (first?.budget === undefined) throw new Error("status has no budget figures");
+    expect(first.budget.change.spent.tokens).toBe(400);
+    expect(first.budget.change.cap.maxTokens).toBe(1000);
+    expect(first.budget.change.percent.tokens).toBe(40);
+    expect(first.budget.change.warning).toBe(false);
+    expect(first.budget.change.pausedReason).toBeNull();
+    expect(first.budget.tasks["1.1"]).toMatchObject({
+      spent: { tokens: 400 },
+      cap: { maxTokens: 500 },
+      percent: { tokens: 80 },
+      warning: true,
+    });
+
+    await recordUsage(fx.root, "h1", ledgerEntry({ step: "1.1", usage: usage({ input: 450 }) }));
+    const paused = loadRun(fx.root, "h1");
+    if (paused === undefined) throw new Error("missing seeded run");
+    paused.pausedReason = "budget";
+    saveRun(fx.root, paused);
+    const second = (await (await open(fx.root)).status("h1")).runs[0];
+    if (second?.budget === undefined) throw new Error("status has no budget figures");
+    expect(second.budget.change.warning).toBe(true);
+    expect(second.budget.change.pausedReason).toBe("budget");
+  });
+
+  test("scenario: Plain resume still over the cap refuses", async () => {
+    writeFileSync(
+      join(fx.root, "factory.config.jsonc"),
+      `${JSON.stringify(
+        configWithTokens({
+          mode: "enforce",
+          budgets: { change: { maxCost: 1 }, warnAt: 0.8 },
+        }),
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(join(fx.root, "factory.lock.json"), "{}\n");
+    const seeded = newRun("h1", "Budgeted", "paused");
+    seeded.pausedReason = "budget";
+    saveRun(fx.root, seeded);
+    await recordUsage(fx.root, "h1", ledgerEntry({ usage: usage({ cost: 1.2 }) }));
+
+    const runtime = new ScriptedRuntime(script());
+    const factory = await open(fx.root, { runtime: () => runtime });
+    let caught: unknown;
+    try {
+      await factory.resume("h1");
+    } catch (err: unknown) {
+      caught = err;
+    }
+    if (!(caught instanceof PreconditionError))
+      throw new Error(`expected PreconditionError, got ${String(caught)}`);
+    expect(caught.message).toContain("tokens.budgets.change.maxCost");
+    expect(caught.message).toContain("--raise-budget");
+    expect(runtime.calls).toHaveLength(0);
+    const run = loadRun(fx.root, "h1");
+    expect(run?.phase).toBe("paused");
+    expect(run?.pausedReason).toBe("budget");
+    expect(run?.budgetOverride).toBeUndefined();
+  });
+
+  test("scenario: Raising the cost cap resumes a cost pause", async () => {
+    await initWorkspace();
+    await setTokens({ mode: "enforce", budgets: { change: { maxCost: 0.005 } } });
+    const pausedFactory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    let pausedByBudget: unknown;
+    try {
+      await pausedFactory.run("Add math helpers");
+    } catch (err: unknown) {
+      pausedByBudget = err;
+    }
+    expect(pausedByBudget).toBeInstanceOf(BudgetExceededError);
+    const paused = loadRun(fx.root, "h1");
+    expect(paused?.pausedReason).toBe("budget");
+
+    const configBefore = readFileSync(join(fx.root, "factory.config.jsonc"), "utf8");
+    const resumeFactory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    const outcome = await resumeFactory.resume("h1", { raiseBudget: "cost" });
+    expect(outcome.phase).toBe("awaiting-approval");
+    const raised = loadRun(fx.root, "h1");
+    expect(raised?.budgetOverride).toMatchObject({ raiseCost: true });
+    const events = readEvents(fx.root, "h1").events;
+    const budgetRaised = events.filter((event) => event.type === "budget.raised");
+    expect(budgetRaised).toHaveLength(1);
+    expect(budgetRaised[0]?.data).toMatchObject({ limit: "cost", previousCap: 0.005 });
+    expect(readFileSync(join(fx.root, "factory.config.jsonc"), "utf8")).toBe(configBefore);
+  });
+
+  test("scenario: Raising the wrong limit still refuses", async () => {
+    writeFileSync(
+      join(fx.root, "factory.config.jsonc"),
+      `${JSON.stringify(
+        configWithTokens({
+          mode: "enforce",
+          budgets: { change: { maxCost: 1 }, warnAt: 0.8 },
+        }),
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(join(fx.root, "factory.lock.json"), "{}\n");
+    const seeded = newRun("h1", "Budgeted", "paused");
+    seeded.pausedReason = "budget";
+    saveRun(fx.root, seeded);
+    await recordUsage(fx.root, "h1", ledgerEntry({ usage: usage({ cost: 1.2 }) }));
+
+    const runtime = new ScriptedRuntime(script());
+    const factory = await open(fx.root, { runtime: () => runtime });
+    let caught: unknown;
+    try {
+      await factory.resume("h1", { raiseBudget: "tokens" });
+    } catch (err: unknown) {
+      caught = err;
+    }
+    if (!(caught instanceof PreconditionError))
+      throw new Error(`expected PreconditionError, got ${String(caught)}`);
+    expect(caught.message).toContain("tokens.budgets.change.maxCost");
+    expect(caught.message).toContain("--raise-budget");
+    expect(runtime.calls).toHaveLength(0);
+    expect(loadRun(fx.root, "h1")?.budgetOverride).toBeUndefined();
+  });
+
+  test("scenario: Resume succeeds after raising the configured cap", async () => {
+    await initWorkspace();
+    await setTokens({ mode: "enforce", budgets: { change: { maxCost: 0.005 } } });
+    const pausedFactory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    let pausedByBudget: unknown;
+    try {
+      await pausedFactory.run("Add math helpers");
+    } catch (err: unknown) {
+      pausedByBudget = err;
+    }
+    expect(pausedByBudget).toBeInstanceOf(BudgetExceededError);
+    expect(loadRun(fx.root, "h1")?.pausedReason).toBe("budget");
+
+    await setTokens({ mode: "enforce", budgets: { change: { maxCost: 1 } } }, false);
+    const resumeFactory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    const outcome = await resumeFactory.resume("h1");
+    expect(outcome.phase).toBe("awaiting-approval");
+    expect(loadRun(fx.root, "h1")?.budgetOverride).toBeUndefined();
+  });
+
+  test("scenario: run --max-cost enforces a cap in a report workspace", async () => {
+    await initWorkspace();
+    await setTokens({ mode: "report" });
+    const factory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    let caught: unknown;
+    try {
+      await factory.run("Add math helpers", { maxCost: 0.005 });
+    } catch (err: unknown) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(BudgetExceededError);
+    const run = loadRun(fx.root, "h1");
+    expect(run?.budgetOverride?.maxCost).toBe(0.005);
+    expect(run?.phase).toBe("paused");
+    expect(run?.pausedReason).toBe("budget");
+  });
+
+  test("scenario: quick --max-cost pauses the quick task", async () => {
+    await initWorkspace();
+    const headBefore = await gitOut(fx.root, "rev-parse", "HEAD");
+    const config = FactoryConfig.parse({
+      schemaVersion: 5,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: {
+        orchestrator: MODEL,
+        architect: MODEL,
+        reviewer: MODEL,
+        implementer: MODEL,
+        tester: MODEL,
+        explorer: MODEL,
+      },
+      gates: { overrides: { app: PASS_ALL } },
+      tokens: { mode: "report" },
+    });
+    const runtime = new ScriptedRuntime((call) =>
+      call.agent === "reviewer"
+        ? { handoff: { task: "quick-review", findings: [] } }
+        : { edits: { "src/quick.ts": "export const quick = 1;\n" }, handoff: { task: "quick" } },
+    );
+    const p = new Pipeline(fx.root, config, {
+      runtime,
+      out: () => {},
+      signal: new AbortController().signal,
+      heartbeatMs: 0,
+    });
+    try {
+      const result = await quickTask(p, {
+        task: "fix typo",
+        repo: "app",
+        review: false,
+        maxCost: 0.005,
+      });
+      expect(result).toMatchObject({ ok: false, budgetExceeded: true });
+      expect(result.detail).toContain("budget");
+      expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
+    } finally {
+      p.progress.stop();
+    }
+  });
+
+  test("scenario: quick --max-cost enforces configured budgets.quick in enforce mode", async () => {
+    await initWorkspace();
+    const headBefore = await gitOut(fx.root, "rev-parse", "HEAD");
+    const config = FactoryConfig.parse({
+      schemaVersion: 5,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: {
+        orchestrator: MODEL,
+        architect: MODEL,
+        reviewer: MODEL,
+        implementer: MODEL,
+        tester: MODEL,
+        explorer: MODEL,
+      },
+      gates: { overrides: { app: PASS_ALL } },
+      tokens: { mode: "enforce", budgets: { quick: { maxCost: 0.005 } } },
+    });
+    const runtime = new ScriptedRuntime((call) =>
+      call.agent === "reviewer"
+        ? { handoff: { task: "quick-review", findings: [] } }
+        : { edits: { "src/quick.ts": "export const quick = 1;\n" }, handoff: { task: "quick" } },
+    );
+    const p = new Pipeline(fx.root, config, {
+      runtime,
+      out: () => {},
+      signal: new AbortController().signal,
+      heartbeatMs: 0,
+    });
+    try {
+      const result = await quickTask(p, { task: "fix typo", repo: "app", review: false });
+      expect(result).toMatchObject({ ok: false, budgetExceeded: true });
+      expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
+    } finally {
+      p.progress.stop();
+    }
+  });
+
+  test("scenario: budgets.quick warns in warn mode and still commits", async () => {
+    await initWorkspace();
+    const headBefore = await gitOut(fx.root, "rev-parse", "HEAD");
+    const config = FactoryConfig.parse({
+      schemaVersion: 5,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: {
+        orchestrator: MODEL,
+        architect: MODEL,
+        reviewer: MODEL,
+        implementer: MODEL,
+        tester: MODEL,
+        explorer: MODEL,
+      },
+      gates: { overrides: { app: PASS_ALL } },
+      tokens: { mode: "warn", budgets: { quick: { maxTokens: 1000 }, warnAt: 0.8 } },
+    });
+    const runtime = new ScriptedRuntime((call) =>
+      call.agent === "reviewer"
+        ? { handoff: { task: "quick-review", findings: [] } }
+        : { edits: { "src/quick.ts": "export const quick = 1;\n" }, handoff: { task: "quick" } },
+    );
+    const lines: string[] = [];
+    const p = new Pipeline(fx.root, config, {
+      runtime,
+      out: (line) => lines.push(line),
+      signal: new AbortController().signal,
+      heartbeatMs: 0,
+    });
+    try {
+      const result = await quickTask(p, { task: "fix typo", repo: "app", review: false });
+      expect(result.ok).toBe(true);
+      expect(lines.some((line) => line.includes("budget warning"))).toBe(true);
+      expect(await gitOut(fx.root, "rev-parse", "HEAD")).not.toBe(headBefore);
+    } finally {
+      p.progress.stop();
+    }
   });
 });

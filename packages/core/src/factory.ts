@@ -1,6 +1,13 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Approval } from "./approval/approval.ts";
+import {
+  accountUsage,
+  type BudgetConfig,
+  type RunBudgetStatus,
+  runBudgetStatus,
+} from "./budget/accounting.ts";
+import { budgetAmount, resolveCaps } from "./budget/enforce.ts";
 import { findWorkspaceRoot, loadConfig } from "./config/load.ts";
 import type { FactoryConfig } from "./config/schema.ts";
 import { PreconditionError, UsageError } from "./errors.ts";
@@ -46,6 +53,7 @@ import {
   scanRuns,
   updateRun,
 } from "./state/run.ts";
+import { effectivePrices } from "./usage/pricing.ts";
 import { summarizeUsage, summarizeWorkspaceUsage } from "./usage/usage.ts";
 
 /**
@@ -75,7 +83,11 @@ export interface StatusDocument {
   readonly driverAlive: boolean;
   readonly queue: string[];
   readonly workspaceUsage?: ReturnType<typeof summarizeWorkspaceUsage>;
-  readonly runs: (RunState & { usage: ReturnType<typeof summarizeUsage> })[];
+  readonly runs: (RunState & {
+    usage: ReturnType<typeof summarizeUsage>;
+    /** Budget figures; always set by `Factory.status`. */
+    budget?: RunBudgetStatus;
+  })[];
   readonly corrupt: { file?: string; id?: string; error: string }[];
 }
 
@@ -102,6 +114,14 @@ export interface RunCommandOptions {
   readonly clarify?: boolean;
   /** Force the run's `rewords` mode on; absent keeps `workflow.rewords`. */
   readonly rewords?: boolean;
+  /** One-off change cost cap, recorded in run state so resume keeps it. */
+  readonly maxCost?: number;
+}
+
+export interface ResumeCommandOptions {
+  readonly rewords?: boolean;
+  /** Lift one change-level cap for this run only. */
+  readonly raiseBudget?: "tokens" | "cost";
 }
 
 /** What a write command reports; the exit code stays a CLI concern. */
@@ -118,7 +138,7 @@ export interface Factory {
   events(runId: string, query?: EventQuery): AsyncIterable<EventLogLine>;
   // writes
   run(request: string, options?: RunCommandOptions): Promise<RunOutcome>;
-  resume(changeId: string, options?: { rewords?: boolean }): Promise<RunOutcome>;
+  resume(changeId: string, options?: ResumeCommandOptions): Promise<RunOutcome>;
   approve(changeId: string, options?: { continue?: boolean }): Promise<Approval>;
   retry(
     changeId: string,
@@ -142,6 +162,29 @@ function requireRun(root: string, id: string): RunState {
   const run = loadRun(root, id);
   if (run === undefined) throw new PreconditionError(`no change ${id} in this workspace`);
   return run;
+}
+
+interface ExceededCap {
+  readonly limit: "tokens" | "cost";
+  readonly spent: number;
+  readonly cap: number;
+}
+
+function exceededChangeCaps(
+  spend: { readonly tokens: number; readonly cost: number },
+  caps: { readonly maxTokens?: number; readonly maxCost?: number } | undefined,
+): ExceededCap[] {
+  const exceeded: ExceededCap[] = [];
+  if (caps?.maxCost !== undefined && spend.cost > caps.maxCost)
+    exceeded.push({ limit: "cost", spent: spend.cost, cap: caps.maxCost });
+  if (caps?.maxTokens !== undefined && spend.tokens > caps.maxTokens)
+    exceeded.push({ limit: "tokens", spent: spend.tokens, cap: caps.maxTokens });
+  return exceeded;
+}
+
+function budgetPauseMessage(id: string, exceeded: ExceededCap): string {
+  const key = exceeded.limit === "cost" ? "maxCost" : "maxTokens";
+  return `change ${id} is over tokens.budgets.change.${key} (${budgetAmount(exceeded.limit, exceeded.spent)} > ${budgetAmount(exceeded.limit, exceeded.cap)}); run \`loomwright resume ${id} --raise-budget ${exceeded.limit}\` to lift it for this run`;
 }
 
 export function report(out: (line: string) => void, outcome: RunOutcome): void {
@@ -287,12 +330,23 @@ function createFactory(
         corrupt.push({ file: queued.corrupt.file, error: queued.corrupt.message });
       for (const entry of scan.corrupt)
         corrupt.push({ id: entry.id, file: entry.error.file, error: entry.error.message });
+      let budgetConfig: BudgetConfig | undefined;
+      try {
+        budgetConfig = config();
+      } catch {
+        // Status stays readable in an uninitialised workspace or with a broken config.
+        budgetConfig = undefined;
+      }
       return {
         active: active ?? null,
         driverAlive: active === undefined ? false : driverAlive(active),
         queue,
         ...(changeId === undefined ? { workspaceUsage: summarizeWorkspaceUsage(root) } : {}),
-        runs: scan.runs.map((run) => ({ ...run, usage: summarizeUsage(root, run.id) })),
+        runs: scan.runs.map((run) => ({
+          ...run,
+          usage: summarizeUsage(root, run.id),
+          budget: runBudgetStatus(root, run.id, budgetConfig, run),
+        })),
         corrupt,
       };
     },
@@ -340,6 +394,9 @@ function createFactory(
     },
 
     async run(request: string, commandOptions?: RunCommandOptions): Promise<RunOutcome> {
+      const maxCost = commandOptions?.maxCost;
+      if (maxCost !== undefined && (!Number.isFinite(maxCost) || maxCost <= 0))
+        throw new UsageError("run: --max-cost must be a positive number");
       return withPipeline(
         root,
         config(),
@@ -350,6 +407,14 @@ function createFactory(
           if (p.deps.signal.aborted) return { id, phase: p.run(id).phase, detail: "interrupted" };
           await p.update(id, (d) => {
             d.rewords = commandOptions?.rewords ?? p.config.workflow.rewords;
+            if (maxCost !== undefined) {
+              const existing = d.budgetOverride;
+              d.budgetOverride = {
+                maxCost,
+                raiseTokens: existing?.raiseTokens ?? false,
+                raiseCost: existing?.raiseCost ?? false,
+              };
+            }
           });
           const result = await design(p, id);
           if (p.deps.signal.aborted) return { id, phase: p.run(id).phase, detail: "interrupted" };
@@ -381,14 +446,43 @@ function createFactory(
       );
     },
 
-    async resume(changeId: string, commandOptions?: { rewords?: boolean }): Promise<RunOutcome> {
+    async resume(changeId: string, commandOptions?: ResumeCommandOptions): Promise<RunOutcome> {
       const { runId } = Command.parse({ command: "resume", runId: changeId });
-      requireRun(root, runId);
+      const run = requireRun(root, runId);
+      const raise = commandOptions?.raiseBudget;
+      const cfg = config();
+      if (run.pausedReason === "budget") {
+        const accounting = accountUsage(root, runId, effectivePrices(cfg.tokens.prices));
+        const exceeded = exceededChangeCaps(accounting.change, resolveCaps(cfg, run).change);
+        const blocking =
+          raise === undefined ? exceeded : exceeded.filter((entry) => entry.limit !== raise);
+        const first = blocking[0];
+        if (first !== undefined) throw new PreconditionError(budgetPauseMessage(runId, first));
+      }
+      const configured = cfg.tokens.budgets.change;
+      const previousCap =
+        raise === undefined
+          ? undefined
+          : raise === "cost"
+            ? (configured?.maxCost ?? 0)
+            : (configured?.maxTokens ?? 0);
       return withPipeline(root, config(), options, runId, async (p) => {
         if (commandOptions?.rewords === true) {
           await p.update(runId, (d) => {
             d.rewords = true;
           });
+        }
+        if (raise !== undefined) {
+          await p.update(runId, (d) => {
+            const existing = d.budgetOverride;
+            d.budgetOverride = {
+              ...(existing?.maxCost === undefined ? {} : { maxCost: existing.maxCost }),
+              raiseTokens: (existing?.raiseTokens ?? false) || raise === "tokens",
+              raiseCost: (existing?.raiseCost ?? false) || raise === "cost",
+            };
+          });
+          p.bindRun(runId);
+          p.emit("budget.raised", { limit: raise, previousCap: previousCap ?? 0 });
         }
         const outcome = await drive(p, runId);
         report(out, outcome);

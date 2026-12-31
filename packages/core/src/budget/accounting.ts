@@ -1,5 +1,7 @@
 import { loadConfig } from "../config/load.ts";
+import type { FactoryConfig } from "../config/schema.ts";
 import { addUsage, type Usage, ZERO_USAGE } from "../runtime/types.ts";
+import { loadRun, type RunState } from "../state/run.ts";
 import { effectivePrices, type Price, priceFor, priceUsage } from "../usage/pricing.ts";
 import { loadUsage, totalTokens, type UsageEntry } from "../usage/usage.ts";
 
@@ -31,6 +33,44 @@ export interface EntryCost {
   /** True when the entry had a positive reported cost or a matching price. */
   readonly priced: boolean;
 }
+
+export interface BudgetSpent {
+  readonly tokens: number;
+  readonly cost: number;
+}
+
+export interface BudgetCap {
+  readonly maxTokens?: number;
+  readonly maxCost?: number;
+}
+
+export interface BudgetPercent {
+  readonly tokens?: number;
+  readonly cost?: number;
+}
+
+export interface BudgetFigures {
+  readonly spent: BudgetSpent;
+  readonly cap: BudgetCap;
+  readonly percent: BudgetPercent;
+  /** True when any effective cap's spend has reached `warnAt` of that cap. */
+  readonly warning: boolean;
+  readonly pausedReason: "budget" | null;
+}
+
+export interface RunBudgetStatus {
+  readonly change: BudgetFigures;
+  readonly tasks: Record<string, BudgetFigures>;
+}
+
+/** The part of the workspace config budget figures and status need. */
+export interface BudgetConfig {
+  readonly tokens: Pick<FactoryConfig["tokens"], "budgets" | "prices">;
+}
+
+const FALLBACK_BUDGET_CONFIG: BudgetConfig = {
+  tokens: { budgets: { warnAt: 0.8 }, prices: {} },
+};
 
 /** One entry's effective USD cost: reported cost first, else a price for its model. */
 export function entryCost(entry: UsageEntry, prices: Readonly<Record<string, Price>>): EntryCost {
@@ -103,5 +143,89 @@ export function accountUsage(
     byRole: toSpendMap(byRole),
     byModel: toSpendMap(byModel),
     unpriced: [...unpriced].sort(),
+  };
+}
+
+interface MutableCaps {
+  maxTokens?: number;
+  maxCost?: number;
+}
+
+interface CapsInput {
+  readonly maxTokens?: number | undefined;
+  readonly maxCost?: number | undefined;
+}
+
+function copyCaps(source?: CapsInput): MutableCaps {
+  const caps: MutableCaps = {};
+  if (source?.maxTokens !== undefined) caps.maxTokens = source.maxTokens;
+  if (source?.maxCost !== undefined) caps.maxCost = source.maxCost;
+  return caps;
+}
+
+/** Effective change caps: config plus the run's one-off max-cost and raised limits. */
+function changeCaps(config: BudgetConfig, run?: RunState): MutableCaps {
+  const caps = copyCaps(config.tokens.budgets.change);
+  const override = run?.budgetOverride;
+  if (override?.maxCost !== undefined && !override.raiseCost) caps.maxCost = override.maxCost;
+  if (override?.raiseTokens) delete caps.maxTokens;
+  if (override?.raiseCost) delete caps.maxCost;
+  return caps;
+}
+
+function budgetFigures(
+  spend: Spend,
+  caps: CapsInput | undefined,
+  warnAt: number,
+  pausedReason: "budget" | null,
+): BudgetFigures {
+  const cap: MutableCaps = {};
+  if (caps?.maxTokens !== undefined) cap.maxTokens = caps.maxTokens;
+  if (caps?.maxCost !== undefined) cap.maxCost = caps.maxCost;
+  const percent: { tokens?: number; cost?: number } = {};
+  if (caps?.maxTokens !== undefined)
+    percent.tokens = Math.round((spend.tokens / caps.maxTokens) * 100);
+  if (caps?.maxCost !== undefined) percent.cost = Math.round((spend.cost / caps.maxCost) * 100);
+  const warning =
+    (caps?.maxTokens !== undefined && spend.tokens >= warnAt * caps.maxTokens) ||
+    (caps?.maxCost !== undefined && spend.cost >= warnAt * caps.maxCost);
+  return {
+    spent: { tokens: spend.tokens, cost: spend.cost },
+    cap: {
+      ...(cap.maxTokens === undefined ? {} : { maxTokens: cap.maxTokens }),
+      ...(cap.maxCost === undefined ? {} : { maxCost: cap.maxCost }),
+    },
+    percent,
+    warning,
+    pausedReason,
+  };
+}
+
+/**
+ * Effective spend, caps, percentages and warning/pause markers for one change and its tasks.
+ * Overrides in run state count; the configured caps are never modified.
+ */
+export function runBudgetStatus(
+  root: string,
+  id: string,
+  config?: BudgetConfig,
+  run?: RunState,
+): RunBudgetStatus {
+  const effective = config ?? FALLBACK_BUDGET_CONFIG;
+  const state = run ?? loadRun(root, id);
+  const warnAt = effective.tokens.budgets.warnAt;
+  const accounting = accountUsage(root, id, effectivePrices(effective.tokens.prices));
+  const tasks: Record<string, BudgetFigures> = {};
+  for (const [task, spend] of Object.entries(accounting.byTask)) {
+    tasks[task] = budgetFigures(spend, effective.tokens.budgets.task, warnAt, null);
+  }
+  return {
+    change: budgetFigures(
+      accounting.change,
+      changeCaps(effective, state),
+      warnAt,
+      state?.pausedReason === "budget" ? "budget" : null,
+    ),
+    tasks,
   };
 }
