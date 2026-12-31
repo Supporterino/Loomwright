@@ -105,6 +105,7 @@ describe("test task implementation gaps", () => {
     const fix = run?.tasks.find((t) => t.id === "fix-app-gap-1");
     expect(fix?.kind).toBe("review-fix");
     expect(fix?.finding?.file).toBe("src/http/openapi.ts");
+    expect(fix?.touches).toEqual(["src/http/openapi.ts"]);
     expect(fix?.status).toBe("merged");
     expect(existsSync(join(fx.root, ".factory/context", ID, "fix-app-gap-1.md"))).toBe(true);
 
@@ -168,7 +169,10 @@ describe("test task implementation gaps", () => {
     const run = loadRun(fx.root, ID);
     const fixes = run?.tasks.filter((t) => /^fix-app-gap-\d+$/.test(t.id)) ?? [];
     expect(fixes).toHaveLength(3);
-    for (const fix of fixes) expect(fix.touches).toEqual(["**"]);
+    for (const fix of fixes) {
+      expect(fix.touches).toEqual(["**"]);
+      expect(fix.status).toBe("merged");
+    }
   });
 
   test("Third gap round blocks the test task", async () => {

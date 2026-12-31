@@ -78,7 +78,7 @@ async function configure(
 /** Counts reviewer/tester calls per repo and lets each round choose the findings. */
 function looped(
   findingsFor: (repo: string, round: number) => Finding[],
-  opts: { tasks?: ScriptedTask[]; repos?: string[] } = {},
+  opts: { tasks?: ScriptedTask[]; repos?: string[]; fixDelayMs?: number } = {},
 ) {
   const team = factoryScript({
     changeId: ID,
@@ -101,8 +101,10 @@ function looped(
     }
     if (call.agent.startsWith("implementer-") && call.prompt.startsWith("Task fix-")) {
       const tid = call.prompt.match(/^Task (\S+):/)?.[1] ?? "fix";
+      const location = call.prompt.match(/^- Location: (.+?)(?::\d+)?$/m)?.[1] ?? "src/mul.ts";
       return {
-        edits: { "src/mul.ts": `export const fixed = "${tid}";\n` },
+        ...(opts.fixDelayMs === undefined ? {} : { delayMs: opts.fixDelayMs }),
+        edits: { [location]: `export const fixed = "${tid}";\n` },
         handoff: { task: tid },
       };
     }
@@ -110,6 +112,9 @@ function looped(
   });
   return { runtime, reviews, tests };
 }
+
+const pack = (root: string, task: string): string =>
+  readFileSync(join(root, ".factory", "context", ID, `${task}.md`), "utf8");
 
 describe("review loop: single repo", () => {
   let fx: Fixture;
@@ -134,6 +139,8 @@ describe("review loop: single repo", () => {
     expect(reviews.get("app")).toBe(2);
     expect(tests.get("app")).toBe(1);
     expect(run?.tasks.find((t) => t.id === "fix-app-1-1")?.status).toBe("merged");
+    expect(run?.tasks.find((t) => t.id === "fix-app-1-1")?.touches).toEqual(["src/mul.ts"]);
+    expect(pack(fx.root, "fix-app-1-1")).toContain(finding.problem);
     expect(run?.tasks.find((t) => t.id === "test-app")?.status).toBe("merged");
 
     // scenario: The full finding is in the commit body
@@ -183,6 +190,47 @@ describe("review loop: single repo", () => {
     expect(reviews.get("app")).toBe(1);
     expect(tests.get("app")).toBe(1);
     expect(run?.tasks.some((t) => t.kind === "review-fix")).toBe(true);
+  });
+
+  test("A finding without a file falls back to all files", async () => {
+    const noFileFinding: Finding = {
+      severity: "must",
+      line: 1,
+      what: "The helper multiplies numbers.",
+      problem: "The helper has no zero case.",
+      fix: "Add a zero case.",
+      impact: "A regression would go unnoticed.",
+    };
+    const { runtime } = looped((_repo, round) => (round === 1 ? [noFileFinding] : []));
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Ok);
+
+    const run = loadRun(fx.root, ID);
+    const fix = run?.tasks.find((t) => t.id === "fix-app-1-1");
+    expect(fix?.touches).toEqual(["**"]);
+    expect(fix?.status).toBe("merged");
+    expect(pack(fx.root, "fix-app-1-1")).toContain(noFileFinding.problem);
+  });
+
+  test("The scripted pipeline dispatches different-file fixes concurrently", async () => {
+    const findings: Finding[] = [
+      { ...finding, file: "src/a.ts", problem: "Problem in a." },
+      { ...finding, file: "src/b.ts", problem: "Problem in b." },
+    ];
+    const { runtime } = looped((_repo, round) => (round === 1 ? findings : []), {
+      fixDelayMs: 100,
+    });
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Ok);
+
+    const run = loadRun(fx.root, ID);
+    const a = run?.tasks.find((t) => t.id === "fix-app-1-1");
+    const b = run?.tasks.find((t) => t.id === "fix-app-1-2");
+    expect(a?.status).toBe("merged");
+    expect(b?.status).toBe("merged");
+    expect(a?.touches).toEqual(["src/a.ts"]);
+    expect(b?.touches).toEqual(["src/b.ts"]);
+    expect(runtime.maxByAgent.get("implementer")).toBeGreaterThanOrEqual(2);
   });
 
   test("a blocked implementation task still fails even when it names openspec", async () => {
