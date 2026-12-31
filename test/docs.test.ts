@@ -2958,4 +2958,101 @@ describe("guide change flow", () => {
       changed.filter((file) => file === "package.json" || file.endsWith("/package.json")),
     ).toEqual([]);
   });
+
+  // scenario: Docs describe the budget behaviour
+  test("scenario: Docs describe the budget behaviour", () => {
+    for (const file of [
+      "docs/cli.md",
+      "docs/guide/configuration.md",
+      "README.md",
+      "docs/events.md",
+    ]) {
+      const text = read(file);
+      for (const term of [
+        "budget.warning",
+        "budget.exceeded",
+        "budget.raised",
+        "--max-cost",
+        "--raise-budget",
+        "budgets.warnAt",
+        "exit code 6",
+        "budget pause",
+      ])
+        expect(text, `${file}: ${term}`).toContain(term);
+    }
+
+    const cli = read("docs/cli.md");
+    const exitRow = cli.split("\n").find((line) => line.startsWith("| 6 "));
+    expect(exitRow).toBeDefined();
+    expect(exitRow).toContain("budget");
+    expect(cli).toContain("--max-cost <usd>");
+    expect(cli).toContain("--raise-budget <tokens|cost>");
+    expect(cli).toContain("loomwright resume <id> --raise-budget <tokens|cost>");
+    expect(cli).toContain(".factory/reports/<id>-paused.md");
+    expect(cli).toContain('"stoppedReason": "cost-cap"');
+
+    const config = read("docs/guide/configuration.md");
+    for (const term of [
+      "schemaVersion` `5`",
+      "tokens.mode",
+      "tokens.prices",
+      "tokens.budgets.warnAt",
+      "contextPackMaxTokens",
+      "gateOutputMaxLines",
+      "8000",
+      "80",
+    ])
+      expect(config, term).toContain(term);
+
+    const events = read("docs/events.md");
+    expect(events).toContain("display-only");
+    expect(events).toContain("RunSnapshot");
+    expect(events).toContain("role?");
+    expect(events).toContain("previousCap");
+
+    const tui = read("docs/tui.md");
+    expect(tui).toContain("Factory.status()");
+    expect(tui).toContain("never reads budget or usage files directly");
+    expect(tui).toContain("budget warning");
+  });
+
+  // scenario: ADR-0067 is valid and indexed
+  test("scenario: ADR-0067 is valid and indexed", () => {
+    const adr = read("docs/decisions/0067-token-cost-budgets.md");
+    expect(adr.startsWith("# 0067 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of [
+      "tokens.mode",
+      "tokens.budgets",
+      "tokens.prices",
+      "budget.warning",
+      "budget.exceeded",
+      "budget.raised",
+      "--raise-budget",
+      ".factory/reports/<id>-paused.md",
+      "display-only",
+      "exit code 6",
+    ])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    const index = read("docs/decisions/README.md");
+    expect(index).toContain("| [0067](0067-token-cost-budgets.md)");
+    expect(index).toContain("Token and cost budgets");
+  });
+
+  // scenario: A minor changeset is present
+  test("scenario: A minor changeset is present", () => {
+    const changeset = read(".changeset/token-cost-budgets.md");
+    expect(changeset).toContain('"@loomwright/cli": minor');
+    for (const term of [
+      "tokens.mode",
+      "tokens.budgets",
+      "tokens.prices",
+      "--max-cost",
+      "--raise-budget",
+      "exit code 6",
+    ])
+      expect(changeset, term).toContain(term);
+  });
 });

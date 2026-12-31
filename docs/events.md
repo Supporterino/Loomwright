@@ -179,9 +179,23 @@ The design step emits `approval.pending` when it sets the phase to `awaiting-app
 
 ### usage.delta
 
-| Event         | Payload                           |
-| ------------- | --------------------------------- |
-| `usage.delta` | `{ step, agent?, model?, usage }` |
+| Event         | Payload                                  |
+| ------------- | ---------------------------------------- |
+| `usage.delta` | `{ step, agent?, role?, model?, usage }` |
+
+`role` is the agent role (`architect`, `implementer`, …) recorded from the agent call. Entries from older streams without `role` bucket by their agent id. Budget accounting counts both the ledger and `usage.delta` roles.
+
+### budget
+
+| Event             | Payload                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `budget.warning`  | `{ scope: "change" \| "task" \| "quick", limit: "tokens" \| "cost", spent, cap, warnAt?, step?, task? }` |
+| `budget.exceeded` | `{ scope: "change" \| "task" \| "quick", limit: "tokens" \| "cost", spent, cap, step?, task? }`          |
+| `budget.raised`   | `{ limit: "tokens" \| "cost", previousCap, cap? }`                                                       |
+
+Budget events are emitted in `warn` and `enforce` modes. `budget.warning` fires once per scope and limit when spend reaches `tokens.budgets.warnAt` of a cap; repeated usage updates do not duplicate it. `budget.exceeded` is emitted when a change or task cap is exceeded; a change pause also emits `run.paused` with reason `budget` and the command exits with exit code 6 (a budget pause). `budget.raised` records `resume --raise-budget <tokens|cost>` lifting a change cap for the run only, with the previous cap; `--max-cost` sets a one-off cap. The common fields are bounded, so `truncated?` and `ref?` may appear as on other payloads.
+
+Budget events are display-only for `reduce`: they add activity lines in the TUI and fields in `status`/`usage`, but they do not project into `RunSnapshot`. The protocol stays at `v: 1`; these event types are additive, and older readers skip an unknown type and continue.
 
 ### progress.line
 

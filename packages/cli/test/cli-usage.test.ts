@@ -63,6 +63,29 @@ describe("CLI usage", () => {
     expect(run.out).toContain("Accept rewords while this change is running");
   });
 
+  // scenario: Command help lists the budget flags and exit-code meanings
+  test("command help lists the budget flags and exit-code meanings", async () => {
+    const run = await cli(fx.root, "run", "--help");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(run.out).toContain("--max-cost <usd>");
+    expect(run.out).toContain("exit 6");
+
+    const quick = await cli(fx.root, "quick", "--help");
+    expect(quick.code).toBe(ExitCode.Ok);
+    expect(quick.out).toContain("--max-cost <usd>");
+    expect(quick.out).toContain("exit 6");
+
+    const resume = await cli(fx.root, "resume", "--help");
+    expect(resume.code).toBe(ExitCode.Ok);
+    expect(resume.out).toContain("--raise-budget <tokens|cost>");
+    expect(resume.out).toContain("exits 4");
+    expect(resume.out).toContain("exit 6");
+
+    const bench = await cli(fx.root, "bench", "--help");
+    expect(bench.code).toBe(ExitCode.Ok);
+    expect(bench.out).toContain("--max-cost");
+  });
+
   test("a misspelled flag is still a usage error", async () => {
     const run = await cli(fx.root, "run", "add health", "--rewrods");
     expect(run.code).toBe(ExitCode.Usage);
