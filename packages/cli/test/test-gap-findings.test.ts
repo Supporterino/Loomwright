@@ -144,6 +144,33 @@ describe("test task implementation gaps", () => {
     );
   });
 
+  test("A gap finding scopes its fix task", async () => {
+    const { runtime, root } = scripted((round) =>
+      round === 1 ? [gap("src/http/openapi.ts")] : [],
+    );
+    root.dir = fx.root;
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    await cliWith(runtime, fx.root, "approve", ID);
+
+    const run = loadRun(fx.root, ID);
+    const fix = run?.tasks.find((t) => t.id === "fix-app-gap-1");
+    expect(fix?.touches).toEqual(["src/http/openapi.ts"]);
+  });
+
+  test("A gap finding with an unusable file falls back to all files", async () => {
+    const { runtime, root } = scripted((round) =>
+      round === 1 ? [gap("/etc/passwd"), gap("src\\openapi.ts"), gap("src/../openapi.ts")] : [],
+    );
+    root.dir = fx.root;
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    await cliWith(runtime, fx.root, "approve", ID);
+
+    const run = loadRun(fx.root, ID);
+    const fixes = run?.tasks.filter((t) => /^fix-app-gap-\d+$/.test(t.id)) ?? [];
+    expect(fixes).toHaveLength(3);
+    for (const fix of fixes) expect(fix.touches).toEqual(["**"]);
+  });
+
   test("Third gap round blocks the test task", async () => {
     const { runtime, root } = scripted((round) => [gap("src/http/openapi.ts", round)]);
     root.dir = fx.root;
