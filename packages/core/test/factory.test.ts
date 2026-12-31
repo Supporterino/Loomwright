@@ -846,7 +846,18 @@ describe("token budgets API", () => {
       )}\n`,
     );
     writeFileSync(join(fx.root, "factory.lock.json"), "{}\n");
-    saveRun(fx.root, newRun("h1", "Budgeted", "design"));
+    const budgetRun = newRun("h1", "Budgeted", "design");
+    budgetRun.tasks = [
+      TaskState.parse({
+        id: "1.1",
+        title: "Add a multiply helper",
+        repo: "app",
+        deps: [],
+        touches: ["src/mul.ts"],
+        status: "pending",
+      }),
+    ];
+    saveRun(fx.root, budgetRun);
     await recordUsage(fx.root, "h1", ledgerEntry({ step: "1.1", usage: usage({ input: 400 }) }));
 
     const factory = await open(fx.root);

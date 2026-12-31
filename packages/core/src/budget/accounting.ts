@@ -217,8 +217,10 @@ export function runBudgetStatus(
   const warnAt = effective.tokens.budgets.warnAt;
   const accounting = accountUsage(root, id, effectivePrices(effective.tokens.prices));
   const tasks: Record<string, BudgetFigures> = {};
-  for (const [task, spend] of Object.entries(accounting.byTask)) {
-    tasks[task] = budgetFigures(spend, effective.tokens.budgets.task, warnAt, null);
+  for (const task of state?.tasks ?? []) {
+    const spend = accounting.byTask[task.id];
+    if (spend === undefined) continue;
+    tasks[task.id] = budgetFigures(spend, effective.tokens.budgets.task, warnAt, null);
   }
   return {
     change: budgetFigures(

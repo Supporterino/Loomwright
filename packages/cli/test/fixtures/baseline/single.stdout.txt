@@ -163,56 +163,6 @@ next: `loomwright land add-health` merges the finished change into its base bran
             },
             "warning": false
           },
-          "context-packs": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "design": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "explore:app": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "intake": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "review:app": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
           "test-app": {
             "cap": {},
             "pausedReason": null,
@@ -723,56 +673,6 @@ next: `loomwright land add-health` merges the finished change into its base bran
             "warning": false
           },
           "1.2": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "context-packs": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "design": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "explore:app": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "intake": {
-            "cap": {},
-            "pausedReason": null,
-            "percent": {},
-            "spent": {
-              "cost": "<cost>",
-              "tokens": 1900
-            },
-            "warning": false
-          },
-          "review:app": {
             "cap": {},
             "pausedReason": null,
             "percent": {},

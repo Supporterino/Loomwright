@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Accounting, accountUsage, runBudgetStatus } from "../src/budget/accounting.ts";
 import type { Usage } from "../src/runtime/types.ts";
+import { newRun, saveRun, TaskState } from "../src/state/run.ts";
 import { recordUsage, type UsageEntry } from "../src/usage/usage.ts";
 
 const usage = (parts: Partial<Usage> = {}): Usage => ({
@@ -219,6 +220,40 @@ describe("token budget accounting", () => {
     });
     expect(status.change.spent.tokens).toBe(850);
     expect(status.change.warning).toBe(true);
+  });
+
+  test("scenario: A task cap affects only that task's spend figure", async () => {
+    const run = newRun("c", "Budgeted", "implementing");
+    run.tasks = [
+      TaskState.parse({
+        id: "1.1",
+        title: "Task one",
+        repo: "app",
+        deps: [],
+        touches: ["**"],
+        status: "running",
+      }),
+    ];
+    saveRun(dir, run);
+    const steps = ["1.1", "intake", "design", "explore:app", "review:app", "context-packs"];
+    for (const step of steps) {
+      await recordUsage(dir, "c", entry({ step, usage: usage({ input: 500 }) }));
+    }
+
+    const status = runBudgetStatus(dir, "c", {
+      tokens: {
+        budgets: { change: { maxTokens: 4000 }, task: { maxTokens: 600 }, warnAt: 0.8 },
+        prices: {},
+      },
+    });
+    expect(Object.keys(status.tasks)).toEqual(["1.1"]);
+    expect(status.tasks["1.1"]).toMatchObject({
+      spent: { tokens: 500 },
+      cap: { maxTokens: 600 },
+      percent: { tokens: 83 },
+      warning: true,
+    });
+    expect(status.change.spent.tokens).toBe(3000);
   });
 
   test("configured token prices apply when prices are omitted", async () => {
