@@ -927,6 +927,28 @@ describe("toolchains image script", () => {
     expect(() => parseArgs(["build", "--tag", "--runtime"])).toThrow();
   });
 
+  test("scenario: check argv uses the hardened flags", () => {
+    for (const runtime of ["docker", "podman"] as const) {
+      const argv = checkArgv(runtime, "loomwright/toolchains:test");
+      expect(argv[0]).toBe(runtime);
+      expect(argv.slice(0, 2)).toEqual([runtime, "run"]);
+      expect(argv).toContain("--pull=never");
+      expect(argv).toContain("--read-only");
+      expect(argv).toContain("--user");
+      expect(argv).toContain("1000:1000");
+      expect(argv).toContain("--tmpfs");
+      expect(argv).toContain("/tmp:rw,exec");
+      expect(argv).toContain("--network");
+      expect(argv).toContain("none");
+      expect(argv).not.toContain("build");
+      expect(argv).not.toContain("pull");
+      expect(argv).not.toContain("$HOME");
+      expect(argv.join(" ")).not.toContain("$HOME");
+      const mount = argv[argv.indexOf("-v") + 1] ?? "";
+      expect(mount).toMatch(/\/docker\/toolchains\/smoke\.sh:\/smoke\.sh:ro$/);
+    }
+  });
+
   test("scenario: image check runs hardened and never pulls", () => {
     const argv = checkArgv(
       "docker",

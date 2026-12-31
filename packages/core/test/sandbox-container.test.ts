@@ -148,6 +148,35 @@ describe("container sandbox backend", () => {
     }
   });
 
+  test("scenario: existing container backend behaviour is preserved", () => {
+    expect(DEFAULT_CONTAINER_IMAGE).toBe("loomwright/toolchains:latest");
+    const command = ["/bin/sh", "-c", "printf ok"];
+    for (const kind of ["docker", "podman"] as const) {
+      const backend = containerBackend(kind, {
+        image: "registry.example/tools:1",
+        uid: 1000,
+        gid: 1000,
+        exists: () => true,
+        which: () => `/usr/bin/${kind}`,
+      });
+      const argv = backend.wrap(command, taskPolicy());
+      expect(argv).toEqual(expectedArgv(kind));
+      expect(argv).toContain("--pull=never");
+      expect(argv).not.toContain("pull");
+      expect(argv).not.toContain("build");
+      expect(argv).not.toContain("image");
+      // The backend's /tmp mount stays plain (noexec) in this change; making it
+      // executable is a follow-up recorded in the toolchains image design.
+      expect(hasSequence(argv, ["--tmpfs", "/tmp"])).toBe(true);
+      expect(argv.join(" ")).not.toContain("/tmp:rw,exec");
+      const described = backend.describe(taskPolicy());
+      expect(described).toContain("does not build images");
+      expect(described).toContain("never pulls");
+      expect(described).toContain("must contain the repository toolchains");
+      expect(described).toContain("--pull=never");
+    }
+  });
+
   test("scenario: container settings validate", () => {
     const baseConfig = {
       schemaVersion: 4,
