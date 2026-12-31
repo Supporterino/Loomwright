@@ -7,7 +7,12 @@ import {
   type RunBudgetStatus,
   runBudgetStatus,
 } from "./budget/accounting.ts";
-import { budgetAmount, type OneOffBudget, resolveCaps } from "./budget/enforce.ts";
+import {
+  BudgetExceededError,
+  budgetAmount,
+  type OneOffBudget,
+  resolveCaps,
+} from "./budget/enforce.ts";
 import { findWorkspaceRoot, loadConfig } from "./config/load.ts";
 import type { FactoryConfig } from "./config/schema.ts";
 import { PreconditionError, UsageError } from "./errors.ts";
@@ -29,6 +34,7 @@ import type { Ask } from "./pipeline/clarify.ts";
 import { interruptMessage, Pipeline } from "./pipeline/context.ts";
 import { design, intake } from "./pipeline/design.ts";
 import { drive } from "./pipeline/drive.ts";
+import { pauseForBudget } from "./pipeline/finish.ts";
 import type { Verbosity } from "./pipeline/progress.ts";
 import { assertRuntimeCapabilities } from "./runtime/capabilities.ts";
 import { createRuntime } from "./runtime/registry.ts";
@@ -421,7 +427,16 @@ function createFactory(
               };
             }
           });
-          const result = await design(p, id);
+          let result: { ok: boolean; issues: string[] };
+          try {
+            result = await design(p, id);
+          } catch (err: unknown) {
+            if (!(err instanceof BudgetExceededError)) throw err;
+            const { detail } = await pauseForBudget(p, id, err.exceeded);
+            const outcome: RunOutcome = { id, phase: "paused", detail };
+            report(out, outcome);
+            return outcome;
+          }
           if (p.deps.signal.aborted) return { id, phase: p.run(id).phase, detail: "interrupted" };
           const run = p.run(id);
           if (run.clarifications.length > 0) {

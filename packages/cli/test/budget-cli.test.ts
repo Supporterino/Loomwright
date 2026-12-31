@@ -120,6 +120,8 @@ describe("budget CLI flags and exit codes", () => {
     await setTokens({ mode: "report" });
     const res = await cliWith(team(), fx.root, "run", "Add math helpers", "--max-cost", "0.01");
     expect(res.code).toBe(ExitCode.Paused);
+    expect(res.out).toContain(`.factory/reports/${ID}-paused.md`);
+    expect(res.out).toContain(`loomwright resume ${ID} --raise-budget cost`);
     const run = loadRun(fx.root, ID);
     expect(run?.budgetOverride?.maxCost).toBe(0.01);
     expect(run?.phase).toBe("paused");

@@ -20,7 +20,6 @@ import {
   fixtureGit,
 } from "../../../test/fixtures/workspaces.ts";
 import { cli, gitOut } from "../../../test/helpers.ts";
-import { BudgetExceededError } from "../src/budget/enforce.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
 import { ConfigError, PreconditionError } from "../src/errors.ts";
 import { eventLogPath } from "../src/events/jsonl.ts";
@@ -919,13 +918,10 @@ describe("token budgets API", () => {
     const pausedFactory = await open(fx.root, {
       runtime: () => new ScriptedRuntime(script()),
     });
-    let pausedByBudget: unknown;
-    try {
-      await pausedFactory.run("Add math helpers");
-    } catch (err: unknown) {
-      pausedByBudget = err;
-    }
-    expect(pausedByBudget).toBeInstanceOf(BudgetExceededError);
+    const pausedOutcome = await pausedFactory.run("Add math helpers");
+    expect(pausedOutcome.phase).toBe("paused");
+    expect(pausedOutcome.detail).toContain(".factory/reports/h1-paused.md");
+    expect(pausedOutcome.detail).toContain("loomwright resume h1 --raise-budget cost");
     const paused = loadRun(fx.root, "h1");
     expect(paused?.pausedReason).toBe("budget");
 
@@ -950,13 +946,10 @@ describe("token budgets API", () => {
     const pausedFactory = await open(fx.root, {
       runtime: () => new ScriptedRuntime(script()),
     });
-    let pausedByBudget: unknown;
-    try {
-      await pausedFactory.run("Add math helpers", { maxCost: 0.005 });
-    } catch (err: unknown) {
-      pausedByBudget = err;
-    }
-    expect(pausedByBudget).toBeInstanceOf(BudgetExceededError);
+    const pausedOutcome = await pausedFactory.run("Add math helpers", { maxCost: 0.005 });
+    expect(pausedOutcome.phase).toBe("paused");
+    expect(pausedOutcome.detail).toContain(".factory/reports/h1-paused.md");
+    expect(pausedOutcome.detail).toContain("loomwright resume h1 --raise-budget cost");
     expect(loadRun(fx.root, "h1")?.pausedReason).toBe("budget");
 
     const resumeFactory = await open(fx.root, {
@@ -977,13 +970,10 @@ describe("token budgets API", () => {
     const pausedFactory = await open(fx.root, {
       runtime: () => new ScriptedRuntime(script()),
     });
-    let pausedByBudget: unknown;
-    try {
-      await pausedFactory.run("Add math helpers", { maxCost: 0.005 });
-    } catch (err: unknown) {
-      pausedByBudget = err;
-    }
-    expect(pausedByBudget).toBeInstanceOf(BudgetExceededError);
+    const pausedOutcome = await pausedFactory.run("Add math helpers", { maxCost: 0.005 });
+    expect(pausedOutcome.phase).toBe("paused");
+    expect(pausedOutcome.detail).toContain(".factory/reports/h1-paused.md");
+    expect(pausedOutcome.detail).toContain("loomwright resume h1 --raise-budget cost");
     expect(loadRun(fx.root, "h1")?.pausedReason).toBe("budget");
 
     const report = readFileSync(join(fx.root, ".factory/reports/h1-paused.md"), "utf8");
@@ -1055,13 +1045,10 @@ describe("token budgets API", () => {
     const pausedFactory = await open(fx.root, {
       runtime: () => new ScriptedRuntime(script()),
     });
-    let pausedByBudget: unknown;
-    try {
-      await pausedFactory.run("Add math helpers");
-    } catch (err: unknown) {
-      pausedByBudget = err;
-    }
-    expect(pausedByBudget).toBeInstanceOf(BudgetExceededError);
+    const pausedOutcome = await pausedFactory.run("Add math helpers");
+    expect(pausedOutcome.phase).toBe("paused");
+    expect(pausedOutcome.detail).toContain(".factory/reports/h1-paused.md");
+    expect(pausedOutcome.detail).toContain("loomwright resume h1 --raise-budget cost");
     expect(loadRun(fx.root, "h1")?.pausedReason).toBe("budget");
 
     await setTokens({ mode: "enforce", budgets: { change: { maxCost: 1 } } }, false);
@@ -1079,13 +1066,10 @@ describe("token budgets API", () => {
     const factory = await open(fx.root, {
       runtime: () => new ScriptedRuntime(script()),
     });
-    let caught: unknown;
-    try {
-      await factory.run("Add math helpers", { maxCost: 0.005 });
-    } catch (err: unknown) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(BudgetExceededError);
+    const outcome = await factory.run("Add math helpers", { maxCost: 0.005 });
+    expect(outcome.phase).toBe("paused");
+    expect(outcome.detail).toContain(".factory/reports/h1-paused.md");
+    expect(outcome.detail).toContain("loomwright resume h1 --raise-budget cost");
     const run = loadRun(fx.root, "h1");
     expect(run?.budgetOverride?.maxCost).toBe(0.005);
     expect(run?.phase).toBe("paused");
@@ -1107,13 +1091,10 @@ describe("token budgets API", () => {
           }),
         ),
     });
-    let caught: unknown;
-    try {
-      await factory.run("quick add health check", { maxCost: 0.005 });
-    } catch (err: unknown) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(BudgetExceededError);
+    const outcome = await factory.run("quick add health check", { maxCost: 0.005 });
+    expect(outcome.phase).toBe("paused");
+    expect(outcome.detail).toContain(`.factory/reports/${id}-paused.md`);
+    expect(outcome.detail).toContain(`loomwright resume ${id} --raise-budget cost`);
     const run = loadRun(fx.root, id);
     expect(run?.budgetOverride?.maxCost).toBe(0.005);
     expect(run?.phase).toBe("paused");
