@@ -1,0 +1,27 @@
+{
+  "changeId": "add-toolchains-image",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "590a3a3f9e02268a5d647c29f58a8f3d1cfbacba",
+  "hash": "8c010cdbae00438dbb44aff89cf01a58a3bda299f94113bbc3faf8e45b579da9",
+  "approvedAt": "2026-12-31T10:17:01.556Z",
+  "history": [
+    {
+      "hash": "403ae6c180f37ed4b112bda5b832448e0f7f51eb78a55e89dad57e6657c00fe3",
+      "specCommit": "707b868d5bbf99f0db7e5d1b717a8d5557343915",
+      "at": "2026-12-30T19:06:22.637Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "ecc350da361bd3c846fc44b82e31b19fa02ddc0832360e170cea6384f6a1769f",
+      "specCommit": "6e14dee9b3516167c832dc759c0b3e07597a725b",
+      "at": "2026-12-31T08:54:43.356Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "4a31a41c381a1d1fa47553b991bbfb46b85f695d99fc5ad404b705d46e770075",
+      "specCommit": "3d4c04f55c30b417e771cb90b03716a811f123c2",
+      "at": "2026-12-31T09:39:19.003Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
