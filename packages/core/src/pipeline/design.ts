@@ -230,6 +230,7 @@ export async function intake(p: Pipeline, request: string): Promise<string> {
     at: new Date().toISOString(),
     sessionId: result.sessionId,
     agent: "orchestrator",
+    role: "orchestrator",
     model: result.model,
     step: "intake",
     kind: "step",

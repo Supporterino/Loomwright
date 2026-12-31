@@ -36,6 +36,7 @@ import { Progress } from "../src/pipeline/progress.ts";
 import type { AgentRuntime, Usage } from "../src/runtime/types.ts";
 import { claimActive, releaseActive } from "../src/state/active.ts";
 import { loadRun, newRun, saveRun, updateRun } from "../src/state/run.ts";
+import { loadUsage } from "../src/usage/usage.ts";
 
 const ID = "add-health";
 
@@ -130,6 +131,13 @@ describe("pipeline event wiring", () => {
   });
 
   afterAll(() => fx.cleanup());
+
+  test("intake usage entry records the orchestrator role", () => {
+    const entries = loadUsage(fx.root, ID).entries;
+    const intakeEntry = entries.find((entry) => entry.step === "intake");
+    expect(intakeEntry?.role).toBe("orchestrator");
+    expect(entries.every((entry) => entry.role !== undefined)).toBe(true);
+  });
 
   test("intake lines before the run exist are terminal-only", () => {
     const first = sink.events[0];
