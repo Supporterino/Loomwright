@@ -24,6 +24,7 @@ import { BudgetExceededError } from "../src/budget/enforce.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
 import { ConfigError, PreconditionError } from "../src/errors.ts";
 import { eventLogPath } from "../src/events/jsonl.ts";
+import { MemorySink } from "../src/events/memory.ts";
 import { type EventType, RunEvent } from "../src/events/protocol.ts";
 import { readEvents } from "../src/events/reader.ts";
 import { ExitCode } from "../src/exit-codes.ts";
@@ -1106,6 +1107,54 @@ describe("token budgets API", () => {
       });
       expect(result).toMatchObject({ ok: false, budgetExceeded: true });
       expect(result.detail).toContain("budget");
+      expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
+    } finally {
+      p.progress.stop();
+    }
+  });
+
+  test("scenario: quick --max-cost pauses the quick task mid-turn in report mode", async () => {
+    await initWorkspace();
+    const headBefore = await gitOut(fx.root, "rev-parse", "HEAD");
+    const config = FactoryConfig.parse({
+      schemaVersion: 5,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+      models: {
+        orchestrator: MODEL,
+        architect: MODEL,
+        reviewer: MODEL,
+        implementer: MODEL,
+        tester: MODEL,
+        explorer: MODEL,
+      },
+      gates: { overrides: { app: PASS_ALL } },
+      tokens: { mode: "report" },
+    });
+    const runtime = new ScriptedRuntime(() => ({
+      edits: { "src/quick.ts": "export const quick = 1;\n" },
+      handoff: { task: "quick" },
+      activity: { kind: "step-done", usage: usage({ cost: 0.02 }) },
+    }));
+    const sink = new MemorySink();
+    const p = new Pipeline(fx.root, config, {
+      runtime,
+      out: () => {},
+      signal: new AbortController().signal,
+      heartbeatMs: 0,
+      events: { sink },
+    });
+    try {
+      const result = await quickTask(p, {
+        task: "fix typo",
+        repo: "app",
+        review: false,
+        maxCost: 0.005,
+      });
+      expect(result).toMatchObject({ ok: false, budgetExceeded: true });
+      const finished = sink.ofType("agent.finished").find((event) => event.data.step === "quick");
+      expect(finished?.data.outcome).toBe("interrupted");
+      expect(runtime.calls).toHaveLength(1);
       expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
     } finally {
       p.progress.stop();

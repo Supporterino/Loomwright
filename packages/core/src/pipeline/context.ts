@@ -81,6 +81,8 @@ export interface AgentCall {
   readonly changeId: string;
   /** Budget scope for this call; defaults to "change", quick tasks set "quick". */
   readonly budgetScope?: "change" | "quick";
+  /** Effective caps resolved by the caller (a quick task's one-off --max-cost). */
+  readonly budgetCaps?: EffectiveCaps;
   readonly agent: string;
   readonly role: AgentRole;
   readonly modelRole: Role;
@@ -281,7 +283,7 @@ export class Pipeline {
         : loadRun(this.root, call.changeId);
     return {
       scope,
-      caps: resolveCaps(this.config, run, this.deps.oneOffBudget),
+      caps: call.budgetCaps ?? resolveCaps(this.config, run, this.deps.oneOffBudget),
       accounting: accountUsage(
         this.root,
         call.changeId,

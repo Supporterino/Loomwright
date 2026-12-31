@@ -153,7 +153,7 @@ export async function quickTask(
     const before = checkQuickBudget();
     if (before !== undefined) return before;
     try {
-      const res = await p.call(call);
+      const res = await p.call({ ...call, budgetCaps: caps });
       const after = checkQuickBudget();
       return after ?? res;
     } catch (err: unknown) {
