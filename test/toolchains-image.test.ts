@@ -12,7 +12,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gateExecutables } from "@loomwright/core/doctor/doctor";
 import { DEFAULT_CONTAINER_IMAGE } from "@loomwright/core/policy/sandbox-container";
+import { parseScript, type Script } from "@loomwright/core/policy/shell-parse";
 import { PROFILES } from "@loomwright/core/profiles/index";
 import { parse } from "yaml";
 import { parseTimings, TIMINGS_FILE, UNIT_BUDGET_MS } from "../scripts/test-unit.ts";
@@ -618,143 +620,29 @@ describe("toolchains image wiring", () => {
 
 const LINUX_PROFILES = ["typescript", "react", "python", "go", "rust", "helm", "tauri"] as const;
 
-const SHELL_PLUMBING = new Set([
-  "if",
-  "then",
-  "elif",
-  "else",
-  "fi",
-  "for",
-  "in",
-  "do",
-  "done",
-  "while",
-  "until",
-  "case",
-  "esac",
-  "[",
-  "]",
-  "!",
-  "true",
-  "false",
-  "exit",
-  "echo",
-  "printf",
-  "read",
-  "set",
-  "export",
-  "cd",
-  "command",
-  "test",
-  "basename",
-  "ls",
-  "head",
-  "rm",
-  "mkdir",
-  "cp",
-  "mv",
-  "cat",
-  "sed",
-  "awk",
-  "grep",
-  "xargs",
-  "dirname",
-  "pwd",
-  "unset",
-  "local",
-  "return",
-  "shift",
-]);
-
-/** Index of the `)` matching the `(` at `openIndex`, skipping single-quoted spans. */
-function matchingParen(source: string, openIndex: number): number {
-  let depth = 0;
-  let index = openIndex;
-  while (index < source.length) {
-    const char = source.charAt(index);
-    if (char === "\\") {
-      index += 2;
-      continue;
-    }
-    if (char === "'") {
-      index += 1;
-      while (index < source.length && source.charAt(index) !== "'") index += 1;
-      index += 1;
-      continue;
-    }
-    if (char === "(") depth += 1;
-    else if (char === ")") {
-      depth -= 1;
-      if (depth === 0) return index;
-    }
-    index += 1;
-  }
-  return source.length - 1;
-}
-
-/** Removes quoted text and `$(...)` substitutions, returning the substitution bodies. */
-function stripSubstitutions(source: string, substitutions: string[]): string {
-  let rest = "";
-  let index = 0;
-  while (index < source.length) {
-    const char = source.charAt(index);
-    if (char === "\\") {
-      rest += " ";
-      index += 2;
-      continue;
-    }
-    if (char === "'") {
-      index += 1;
-      while (index < source.length && source.charAt(index) !== "'") index += 1;
-      index += 1;
-      rest += " ";
-      continue;
-    }
-    if (char === '"') {
-      index += 1;
-      while (index < source.length && source.charAt(index) !== '"') {
-        if (source.charAt(index) === "\\") {
-          index += 2;
-        } else if (source.charAt(index) === "$" && source.charAt(index + 1) === "(") {
-          const end = matchingParen(source, index + 1);
-          substitutions.push(source.slice(index + 2, end));
-          index = end + 1;
-        } else {
-          index += 1;
+/** Command words of every simple command in a shell string, via the policy shell parser. */
+function shellCommands(source: string): string[][] {
+  const out: string[][] = [];
+  const names = new Set(gateExecutables(source));
+  const walk = (script: Script): void => {
+    for (const pipeline of script.pipelines) {
+      for (const command of pipeline.commands) {
+        if (command.kind === "subshell") {
+          walk(command.script);
+          continue;
         }
+        for (const sub of command.substitutions) walk(sub);
+        const [name] = command.words;
+        if (name !== undefined && names.has(name)) out.push(command.words);
       }
-      index += 1;
-      rest += " ";
-      continue;
     }
-    if (char === "$" && source.charAt(index + 1) === "(") {
-      const end = matchingParen(source, index + 1);
-      substitutions.push(source.slice(index + 2, end));
-      index = end + 1;
-      rest += " ";
-      continue;
-    }
-    rest += char;
-    index += 1;
+  };
+  try {
+    walk(parseScript(source));
+  } catch {
+    // An unparsable command contributes no commands.
   }
-  return rest;
-}
-
-/** Collects the command tokens of every simple command in a POSIX sh command string. */
-function collectShellCommands(source: string, out: string[][]): void {
-  const substitutions: string[] = [];
-  const rest = stripSubstitutions(source, substitutions).replace(/\{[A-Za-z]+\}/g, " ");
-  for (const segment of rest.split(/[;|&()<>\n{}]+/)) {
-    const tokens = segment.split(/\s+/).filter((token) => token.length > 0);
-    const start = tokens.findIndex((token) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(token));
-    if (start === -1) continue;
-    const command = tokens[start];
-    if (command === undefined) continue;
-    if (!SHELL_PLUMBING.has(command) && /^[A-Za-z0-9._-]+$/.test(command)) {
-      out.push(tokens.slice(start));
-    }
-  }
-  for (const inner of substitutions) collectShellCommands(inner, out);
+  return out;
 }
 
 function profileCommands(
@@ -767,13 +655,13 @@ function profileCommands(
     if (options.gates) {
       for (const candidates of Object.values(profile.gates)) {
         for (const candidate of candidates) {
-          collectShellCommands(candidate.command, out);
-          if (candidate.scoped !== undefined) collectShellCommands(candidate.scoped, out);
+          out.push(...shellCommands(candidate.command));
+          if (candidate.scoped !== undefined) out.push(...shellCommands(candidate.scoped));
         }
       }
     }
     if (options.install) {
-      for (const step of profile.install) collectShellCommands(step.command, out);
+      for (const step of profile.install) out.push(...shellCommands(step.command));
     }
   }
   return out;
