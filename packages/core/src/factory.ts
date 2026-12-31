@@ -544,6 +544,8 @@ function createFactory(
             };
           });
           p.bindRun(runId);
+          // A logless run still opens with the phase it resumes at before `budget.raised`.
+          if (p.events.lastSeq === 0) p.emit("run.started", { phase: p.run(runId).phase });
           p.emit("budget.raised", { limit: raise, previousCap: previousCap ?? 0 });
         }
         const outcome = await drive(p, runId);

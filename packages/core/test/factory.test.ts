@@ -1022,6 +1022,39 @@ describe("token budgets API", () => {
     expect(readFileSync(join(fx.root, "factory.config.jsonc"), "utf8")).toBe(configBefore);
   });
 
+  test("a raised logless run emits run.started before budget.raised", async () => {
+    writeFileSync(
+      join(fx.root, "factory.config.jsonc"),
+      `${JSON.stringify(
+        configWithTokens({
+          mode: "enforce",
+          budgets: { change: { maxCost: 1 }, warnAt: 0.8 },
+        }),
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(join(fx.root, "factory.lock.json"), "{}\n");
+    const seeded = newRun("h1", "Budgeted", "awaiting-approval");
+    seeded.pausedReason = "budget";
+    saveRun(fx.root, seeded);
+    await recordUsage(fx.root, "h1", ledgerEntry({ usage: usage({ cost: 1.2 }) }));
+
+    const runtime = new ScriptedRuntime(script());
+    const factory = await open(fx.root, { runtime: () => runtime });
+    const outcome = await factory.resume("h1", { raiseBudget: "cost" });
+    expect(outcome.phase).toBe("awaiting-approval");
+    const events = readEvents(fx.root, "h1").events;
+    expect(events[0]).toMatchObject({
+      seq: 1,
+      type: "run.started",
+      data: { phase: "awaiting-approval" },
+    });
+    expect(events[1]).toMatchObject({ seq: 2, type: "budget.raised", data: { limit: "cost" } });
+    expect(events.filter((event) => event.type === "run.started")).toHaveLength(1);
+    expect(events.filter((event) => event.type === "budget.raised")).toHaveLength(1);
+  });
+
   test("a budget.raised from a one-off --max-cost reports the effective cap", async () => {
     await initWorkspace();
     await setTokens({ mode: "report" });
