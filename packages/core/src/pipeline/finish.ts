@@ -432,10 +432,16 @@ function budgetHit(
   return undefined;
 }
 
+function taskCapStep(hit: BudgetExceeded): string {
+  const capKey = hit.limit === "cost" ? "maxCost" : "maxTokens";
+  const spent = hit.limit === "cost" ? formatCost(hit.spent) : `${formatTokens(hit.spent)} tokens`;
+  return `\`tokens.budgets.task.${capKey}\` above the recorded task spend (${spent}) in factory.config.jsonc`;
+}
+
 function budgetResumeCommand(id: string, hit: BudgetExceeded | undefined): string {
   if (hit?.scope === "change") return `loomwright resume ${id} --raise-budget ${hit.limit}`;
   if (hit?.scope === "task")
-    return `loomwright retry ${id} --task ${hit.task ?? "<task>"}, then loomwright resume ${id}`;
+    return `raise ${taskCapStep(hit)}, then loomwright retry ${id} --task ${hit.task ?? "<task>"}, then loomwright resume ${id}`;
   return `loomwright resume ${id}`;
 }
 
@@ -485,7 +491,9 @@ function budgetReportLines(
   lines.push(
     ...spendTable("Spend by role", "Role", accounting.byRole),
     ...spendTable("Spend by task", "Task or step", accounting.byTask),
-    `Resume: \`${budgetResumeCommand(id, hit)}\`.`,
+    hit?.scope === "task"
+      ? `Resume: ${budgetResumeCommand(id, hit)}.`
+      : `Resume: \`${budgetResumeCommand(id, hit)}\`.`,
     "",
   );
   return lines;
@@ -550,10 +558,16 @@ export function writePauseReport(p: Pipeline, id: string, summary?: RunSummary):
             `1. Raise the change ${hit.limit} cap for this run: \`${budgetResumeCommand(id, hit)}\`.`,
             `2. Or raise \`tokens.budgets.change.${hit.limit === "cost" ? "maxCost" : "maxTokens"}\` in factory.config.jsonc, then \`loomwright resume ${id}\`.`,
           ]
-      : [
-          `1. \`${budgetResumeCommand(id, hit)}\`.`,
-          `2. Change the task cap in factory.config.jsonc if the work should be allowed to spend more.`,
-        ]
+      : hit?.scope === "task"
+        ? [
+            `1. Raise ${taskCapStep(hit)}.`,
+            `2. \`loomwright retry ${id} --task ${hit.task ?? "<task>"}\`.`,
+            `3. \`loomwright resume ${id}\`.`,
+          ]
+        : [
+            `1. \`${budgetResumeCommand(id, hit)}\`.`,
+            `2. Change the task cap in factory.config.jsonc if the work should be allowed to spend more.`,
+          ]
     : failed.length > 0
       ? [
           "1. Inspect the failed task's worktree and fix the cause (or change the spec and approve again).",

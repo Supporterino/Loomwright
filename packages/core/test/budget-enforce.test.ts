@@ -869,6 +869,51 @@ describe("budget enforcement", () => {
     expect(report).not.toContain(`--task design`);
   });
 
+  test("scenario: Task-cap report prints the cap raise before retry and resume", async () => {
+    const root = tempRoot();
+    const config = makeConfig({ mode: "enforce", taskMaxTokens: 100 });
+    await recordUsage(
+      root,
+      ID,
+      ledgerEntry({
+        role: "implementer",
+        agent: "implementer-app",
+        step: "1.1",
+        kind: "attempt",
+        attempt: 0,
+        usage: usage({ input: 120 }),
+      }),
+    );
+    const run = loadRun(root, ID);
+    if (run === undefined) throw new Error("missing seeded run");
+    run.phase = "paused";
+    run.pausedReason = "budget";
+    run.tasks.push(
+      TaskState.parse({
+        id: "1.1",
+        title: "Add a multiply helper",
+        repo: "app",
+        deps: [],
+        touches: ["src/mul.ts"],
+        status: "failed",
+      }),
+    );
+    saveRun(root, run);
+    const p = pipeline(root, config, new HoldingRuntime());
+    const file = writePauseReport(p, ID);
+    p.progress.stop();
+    const report = readFileSync(file, "utf8");
+
+    const next = report.slice(report.indexOf("## Next steps"));
+    const raise = next.indexOf("tokens.budgets.task.maxTokens");
+    const retry = next.indexOf(`loomwright retry ${ID} --task 1.1`);
+    const resume = next.indexOf(`loomwright resume ${ID}`);
+    expect(next).toContain("above the recorded task spend (120 tokens)");
+    expect(raise).toBeGreaterThanOrEqual(0);
+    expect(retry).toBeGreaterThan(raise);
+    expect(resume).toBeGreaterThan(retry);
+  });
+
   test("scenario: Warning dedup repeated usage updates do not emit duplicate events", async () => {
     const root = tempRoot();
     const lines: string[] = [];
