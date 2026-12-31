@@ -664,9 +664,10 @@ export class Pipeline {
       };
       // Intake runs before the change id exists; `intake` records its entry under the id.
       if (call.changeId !== "intake") {
-        // The entry is about to land in the ledger; stop counting it as pending.
-        this.#pendingSpends.delete(pendingKey);
         await recordUsage(this.root, call.changeId, entry);
+        // Stop counting it as pending only once the entry is in the ledger, so a parallel
+        // budget check still sees the spend while recordUsage waits on the usage lock.
+        this.#pendingSpends.delete(pendingKey);
         if (this.bound)
           this.#events.emit("usage.delta", {
             step: call.step,

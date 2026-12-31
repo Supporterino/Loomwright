@@ -31,6 +31,7 @@ import { writePauseReport } from "../src/pipeline/finish.ts";
 import { PipelineTaskRunner } from "../src/pipeline/implement.ts";
 import { Progress } from "../src/pipeline/progress.ts";
 import type { AgentRuntime, AgentSession, SessionSpec, Turn, Usage } from "../src/runtime/types.ts";
+import { withFileLock } from "../src/state/files.ts";
 import { loadRun, newRun, saveRun, TaskState } from "../src/state/run.ts";
 import { recordUsage, type UsageEntry } from "../src/usage/usage.ts";
 
@@ -1370,6 +1371,110 @@ describe("budget enforcement", () => {
       scope: "change",
       limit: "tokens",
       spent: 1100,
+      cap: 1000,
+    });
+  });
+
+  test("a finishing call keeps its pending spend counted while recordUsage waits on the ledger lock", async () => {
+    const root = tempRoot();
+    const sink = new MemorySink();
+    const turnUsage = usage({ input: 600 });
+    let releaseLock: (() => void) | undefined;
+    const lockGate = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const holdingLock = withFileLock(
+      join(root, ".factory", "usage", `${ID}.json.lock`),
+      () => lockGate,
+    );
+    let resolvedBDone: (() => void) | undefined;
+    const bDone = new Promise<void>((resolve) => {
+      resolvedBDone = resolve;
+    });
+    let checkedA: (() => void) | undefined;
+    const aChecked = new Promise<void>((resolve) => {
+      checkedA = resolve;
+    });
+    let aAborted = false;
+    let sessions = 0;
+    class ParallelRuntime implements AgentRuntime {
+      readonly kind = "parallel";
+      readonly capabilities = {
+        mcp: true,
+        skills: true,
+        webSearch: true,
+        variants: true,
+        structuredHandoff: false,
+      };
+      async start(): Promise<void> {}
+      async stop(): Promise<void> {}
+      async close(): Promise<void> {}
+      async checkAvailability() {
+        return { ok: true } as const;
+      }
+      async listModels() {
+        return { ok: true, models: [] } as const;
+      }
+      async listCredentials() {
+        return { ok: true, credentials: [] } as const;
+      }
+      async ask() {
+        return undefined;
+      }
+      async open(spec: SessionSpec): Promise<AgentSession> {
+        const id = `ses_${++sessions}`;
+        return {
+          id,
+          provider: "test",
+          cancel: () => {},
+          prompt: async (text: string, signal?: AbortSignal): Promise<Turn> => {
+            if (!text.includes("Do design")) {
+              resolvedBDone?.();
+              return {
+                text: 'Done.\n```json\n{"status":"done","task":"x","filesChanged":[],"decisions":[],"risks":[],"openQuestions":[]}\n```',
+                outcome: "succeeded",
+                usage: turnUsage,
+              };
+            }
+            spec.onActivity?.({ kind: "step-done", usage: turnUsage });
+            aAborted = signal?.aborted ?? false;
+            checkedA?.();
+            return {
+              text: 'Done.\n```json\n{"status":"done","task":"x","filesChanged":[],"decisions":[],"risks":[],"openQuestions":[]}\n```',
+              outcome: aAborted ? "interrupted" : "succeeded",
+              usage: turnUsage,
+            };
+          },
+        };
+      }
+    }
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "enforce", maxTokens: 1000 }),
+      new ParallelRuntime(),
+      [],
+      sink,
+    );
+    const b = call(p, "context-packs");
+    await bDone;
+    // Let B reach recordUsage and block on the held ledger lock.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const a = call(p, "design");
+    await aChecked;
+    releaseLock?.();
+    await holdingLock;
+    const results = await Promise.allSettled([a, b]);
+    p.progress.stop();
+
+    expect(aAborted).toBe(true);
+    for (const result of results) {
+      expect(result.status).toBe("rejected");
+      if (result.status === "rejected") expect(result.reason).toBeInstanceOf(BudgetExceededError);
+    }
+    expect(sink.ofType("budget.exceeded")[0]?.data).toMatchObject({
+      scope: "change",
+      limit: "tokens",
+      spent: 1200,
       cap: 1000,
     });
   });
