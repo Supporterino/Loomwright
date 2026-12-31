@@ -23,6 +23,12 @@ ARG BUN_SHA256_ARM64=baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c
 ARG PNPM_VERSION=12.31.0
 ARG YARN_VERSION=4.19.0
 ARG PYRIGHT_VERSION=1.1.414
+ARG BIOME_VERSION=2.6.12
+ARG PRETTIER_VERSION=3.10.3
+ARG ESLINT_VERSION=10.17.0
+ARG TYPESCRIPT_VERSION=7.1.2
+ARG VITEST_VERSION=5.1.2
+ARG JEST_VERSION=30.5.2
 ARG UV_VERSION=0.14.0
 ARG UV_SHA256_AMD64=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
 ARG UV_SHA256_ARM64=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
@@ -140,7 +146,13 @@ RUN set -eux; \
     npm install --global --prefix /opt/npm-tools --no-audit --no-fund \
       "pnpm@${PNPM_VERSION}" \
       "@yarnpkg/cli-dist@${YARN_VERSION}" \
-      "pyright@${PYRIGHT_VERSION}"; \
+      "pyright@${PYRIGHT_VERSION}" \
+      "@biomejs/biome@${BIOME_VERSION}" \
+      "prettier@${PRETTIER_VERSION}" \
+      "eslint@${ESLINT_VERSION}" \
+      "typescript@${TYPESCRIPT_VERSION}" \
+      "vitest@${VITEST_VERSION}" \
+      "jest@${JEST_VERSION}"; \
     ln -s /opt/npm-tools/bin/pnpm /usr/local/bin/pnpm; \
     ln -s /opt/npm-tools/bin/yarn /usr/local/bin/yarn; \
     ln -s /opt/npm-tools/bin/pyright /usr/local/bin/pyright; \
@@ -270,6 +282,12 @@ RUN set -eux; \
     uv --version; \
     ruff --version; \
     pyright --version; \
+    biome --version; \
+    prettier --version; \
+    eslint --version; \
+    tsc --version; \
+    vitest --version; \
+    jest --version; \
     mypy --version; \
     pytest --version; \
     go version; \

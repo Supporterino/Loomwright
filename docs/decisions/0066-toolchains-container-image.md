@@ -21,8 +21,10 @@ nothing verified that an image carried them.
   `docker/toolchains/smoke.sh` inside the image with `--pull=never --read-only --tmpfs
   /tmp:rw,exec --user 1000:1000 --network none` and no host home mount.
 - **Image contents.** The Linux image installs Node 24.24.0 with npm, Bun 1.4.4, pnpm
-  12.31.0, Yarn 4.19.0, python3 with uv 0.14.0, ruff 0.17.8, pyright 1.1.414, mypy 2.5.0,
-  pytest 9.2.0 and yamllint 1.38.0, Go 1.27.5 with gofmt, golangci-lint 2.16.0, rustup
+  12.31.0, Yarn 4.19.0, TypeScript/React gate tools (Biome 2.6.12, Prettier 3.10.3,
+  ESLint 10.17.0, TypeScript 7.1.2 with `tsc`, Vitest 5.1.2 and Jest 30.5.2), python3 with
+  uv 0.14.0, ruff 0.17.8, pyright 1.1.414, mypy 2.5.0, pytest 9.2.0 and yamllint 1.38.0,
+  Go 1.27.5 with gofmt, golangci-lint 2.16.0, rustup
   1.29.4 with cargo, rustc, Rust 1.101.0, rustfmt and clippy, helm 4.3.3 with the
   helm-unittest 1.3.0 plugin, and kubeconform 0.8.0. It also installs git, CA certificates,
   native build prerequisites (`build-essential`, `pkg-config` and the required development

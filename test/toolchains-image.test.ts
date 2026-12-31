@@ -61,6 +61,12 @@ describe("toolchains Dockerfile", () => {
       "uv",
       "ruff",
       "pyright",
+      "biome",
+      "prettier",
+      "eslint",
+      "tsc",
+      "vitest",
+      "jest",
       "mypy",
       "pytest",
       "go",
@@ -102,6 +108,12 @@ describe("toolchains Dockerfile", () => {
       uv: /uv --version/,
       ruff: /ruff --version/,
       pyright: /pyright --version/,
+      biome: /biome --version/,
+      prettier: /prettier --version/,
+      eslint: /eslint --version/,
+      tsc: /tsc --version/,
+      vitest: /vitest --version/,
+      jest: /jest --version/,
       mypy: /mypy --version/,
       pytest: /pytest --version/,
       go: /go version/,
@@ -276,6 +288,12 @@ describe("toolchains smoke script", () => {
     "uv",
     "ruff",
     "pyright",
+    "biome",
+    "prettier",
+    "eslint",
+    "tsc",
+    "vitest",
+    "jest",
     "mypy",
     "pytest",
     "go",
@@ -327,6 +345,12 @@ describe("toolchains smoke script", () => {
       uv: /uv --version/,
       ruff: /ruff --version/,
       pyright: /pyright --version/,
+      biome: /biome --version/,
+      prettier: /prettier --version/,
+      eslint: /eslint --version/,
+      tsc: /tsc --version/,
+      vitest: /vitest --version/,
+      jest: /jest --version/,
       mypy: /mypy --version/,
       pytest: /pytest --version/,
       go: /go version/,
@@ -819,28 +843,9 @@ describe("toolchains image profile parity", () => {
     ];
     expect([...programs].sort()).toEqual([...expected].sort());
 
-    const installPrograms = programsFromCommands(
-      profileCommands(LINUX_PROFILES, { install: true, gates: false }),
-    );
-    const projectLocal = new Set<string>();
-    for (const id of LINUX_PROFILES) {
-      const profile = PROFILES[id];
-      if (!profile.binDirs.includes("node_modules/.bin")) continue;
-      for (const program of programsFromCommands(
-        profileCommands([id], { install: false, gates: true }),
-      )) {
-        projectLocal.add(program);
-      }
-    }
-    // TypeScript/React gate tools resolve from the worktree's node_modules/.bin; the image
-    // supplies the package managers that install them, not the project's devDependencies.
-    const imageTools = [...programs].filter(
-      (program) => !projectLocal.has(program) || installPrograms.has(program),
-    );
-    expect(imageTools).toContain("bun");
-    expect(imageTools).not.toContain("biome");
+    expect(programs).toContain("bun");
 
-    for (const tool of imageTools) {
+    for (const tool of programs) {
       expect(hasToken(code, tool), `${tool} is missing from the Dockerfile`).toBe(true);
       expect(hasToken(smokeCode, tool), `${tool} is missing from the smoke script`).toBe(true);
     }

@@ -36,6 +36,12 @@ run_check python3 python3 --version
 run_check uv uv --version
 run_check ruff ruff --version
 run_check pyright pyright --version
+run_check biome biome --version
+run_check prettier prettier --version
+run_check eslint eslint --version
+run_check tsc tsc --version
+run_check vitest vitest --version
+run_check jest jest --version
 run_check mypy mypy --version
 run_check pytest pytest --version
 run_check go go version
