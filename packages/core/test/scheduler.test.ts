@@ -174,6 +174,43 @@ describe("Scheduler", () => {
     expect(runner.log.indexOf("merge 1.1")).toBeLessThan(runner.log.indexOf("start 1.2"));
   });
 
+  test("scenario: Two fix tasks for different files start together", async () => {
+    seed([
+      { id: "1.1", touches: ["src/a.ts"] },
+      { id: "1.2", touches: ["src/b.ts"] },
+    ]);
+    const runner = new FakeRunner();
+    const summary = await schedule(runner, { maxAgents: 2 });
+    expect(concurrent(runner.log, "1.1", "1.2")).toBe(true);
+    expect(summary.status).toBe("complete");
+    expect(summary.merged).toEqual(["1.1", "1.2"]);
+  });
+
+  test("scenario: Fix tasks on the same file still wait", async () => {
+    seed([
+      { id: "1.1", touches: ["src/mul.ts"] },
+      { id: "1.2", touches: ["src/mul.ts"] },
+    ]);
+    const runner = new FakeRunner();
+    const summary = await schedule(runner, { maxAgents: 2 });
+    expect(concurrent(runner.log, "1.1", "1.2")).toBe(false);
+    expect(runner.log.indexOf("start 1.2")).toBeGreaterThan(runner.log.indexOf("merge 1.1"));
+    expect(summary.status).toBe("complete");
+    expect(summary.merged).toEqual(["1.1", "1.2"]);
+  });
+
+  test("scenario: A fallback touch still serialises", async () => {
+    seed([
+      { id: "1.1", touches: ["**"] },
+      { id: "1.2", touches: ["src/a.ts"] },
+    ]);
+    const runner = new FakeRunner();
+    const summary = await schedule(runner, { maxAgents: 2 });
+    expect(concurrent(runner.log, "1.1", "1.2")).toBe(false);
+    expect(runner.log.indexOf("start 1.2")).toBeGreaterThan(runner.log.indexOf("merge 1.1"));
+    expect(summary.merged).toEqual(["1.1", "1.2"]);
+  });
+
   test("dependencies wait for the merge; serial repos run one task at a time", async () => {
     seed([
       { id: "1.1" },
