@@ -41,7 +41,7 @@ import {
   progressLine,
 } from "./implement.ts";
 import { installFor } from "./install.ts";
-import { findingPack, findingTaskTitle, reviewPrompt } from "./prompts.ts";
+import { findingPack, findingTaskTitle, findingTouches, reviewPrompt } from "./prompts.ts";
 
 const MAX_SUITE_ROUNDS = 2;
 
@@ -165,7 +165,7 @@ export async function review(
                   : findingTaskTitle(first),
                 repo: name,
                 deps: [],
-                touches: ["**"],
+                touches: findingTouches(group),
                 kind: "review-fix",
                 answers: [],
                 gapRounds: 0,

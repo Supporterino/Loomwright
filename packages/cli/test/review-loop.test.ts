@@ -102,7 +102,7 @@ function looped(
     if (call.agent.startsWith("implementer-") && call.prompt.startsWith("Task fix-")) {
       const tid = call.prompt.match(/^Task (\S+):/)?.[1] ?? "fix";
       return {
-        edits: { [`src/${tid}.ts`]: `export const fixed = "${tid}";\n` },
+        edits: { "src/mul.ts": `export const fixed = "${tid}";\n` },
         handoff: { task: tid },
       };
     }
