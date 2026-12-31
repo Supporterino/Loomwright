@@ -521,10 +521,22 @@ describe("documentation", () => {
       "| Rule                                                                                                                          | Plugin                                                                                      | opencode permissions                   | OS sandbox (macOS, Linux, containers)                                                          | CLI                                                                                                        | git                                  |";
     const pushRow =
       "| No `git push`                                                                                                                 | parsed blocklist (incl. `-c`/env/option evasions)                                           | `git push*` deny                       | no credential helpers or port 22 (macOS); helpers and SSH disabled (Linux, containers)         | gates and installs get the push block too                                                                  | push URLs rewritten, `pre-push` hook |";
+    // The token-spend row changed under ADR-0067; padding varies with the CLI column width.
+    const normalizeRow = (row: string | undefined) => (row ?? "").replace(/\s+/g, " ").trim();
+    const tokenRow =
+      '| Token spend (ADR-0067) | — | — | — | ledger records usage; `"report"` (default) is non-blocking, `"warn"` warns and `"enforce"` pauses on an exceeded cap | — |';
     for (const [index, row] of beforeRows.entries()) {
-      if (row.startsWith("| Rule")) expect(afterRows[index]).toBe(headerRow);
-      else if (row.startsWith("| No `git push`")) expect(afterRows[index]).toBe(pushRow);
-      else expect(afterRows[index]).toBe(row);
+      if (row.startsWith("| Rule")) {
+        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(headerRow));
+      } else if (row.startsWith("| No `git push`")) {
+        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(pushRow));
+      } else if (row.startsWith("| Usage never blocks")) {
+        expect(normalizeRow(afterRows[index])).toBe(tokenRow);
+      } else if (/^\|[-| ]+\|$/.test(row)) {
+        expect(afterRows[index]).toMatch(/^\|[-| ]+\|$/);
+      } else {
+        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(row));
+      }
     }
 
     const fences = (text: string) => text.match(/```[^\n]*\n[\s\S]*?```/g) ?? [];
