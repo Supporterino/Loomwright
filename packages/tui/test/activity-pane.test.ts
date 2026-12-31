@@ -52,6 +52,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     elapsedMs: 0,
     tokens: 0,
     cost: 0,
+    budget: null,
     lock: { kind: "idle" },
     tasks: [],
     selectedTaskId: null,

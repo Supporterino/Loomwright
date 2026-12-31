@@ -1,0 +1,21 @@
+{
+  "changeId": "add-linux-sandbox-backends",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "5a03b4a99963a02a8e87bbe76a8077c3e236ec38",
+  "hash": "cb01ef02ba74ef59a4861d151f0d6d33b8183bcabe05c877cab4644af0a22def",
+  "approvedAt": "2026-12-30T10:24:19.319Z",
+  "history": [
+    {
+      "hash": "e36b14b341fe3b36f96e35bf91c8c497bdac24d3b691640efda48f4fab12f6a4",
+      "specCommit": "8d37c90913e605276487e69ba9837da046e80f55",
+      "at": "2026-12-23T13:30:31.580Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "5d45a0cec74e46e945e42aeda3b24689930c68b001ed4c7508526db1e25f7849",
+      "specCommit": "02e106a02c2dfee4a0e9f71256a8c805d969f043",
+      "at": "2026-12-25T21:39:00.705Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}

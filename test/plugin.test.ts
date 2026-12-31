@@ -400,7 +400,9 @@ describe("plugin guards", () => {
       const wrappedEnv: Record<string, string | undefined> = { PATH: "/bin" };
       const wrapped = { command: "echo marked", shell: "/bin/sh", env: wrappedEnv };
       create(wrapped);
-      expect(wrapped.command).toContain("sandbox-exec");
+      expect(wrapped.command).toStartWith(
+        "export AI_FACTORY_SANDBOX=wrapped; exec '/usr/bin/sandbox-exec' -p",
+      );
       expect(wrapped.command).toContain("AI_FACTORY_SANDBOX=wrapped");
       expect(wrappedEnv).toEqual({ PATH: "/bin", AI_FACTORY_SANDBOX: "wrapped" });
 
@@ -413,6 +415,253 @@ describe("plugin guards", () => {
       create(plain);
       expect(plain.command).toBe("echo plain");
       expect(plainEnv).toEqual({ PATH: "/bin" });
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  // scenario: the plugin wraps shells per backend and marks the child
+  test("scenario: the plugin wraps shells per backend and marks the child", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = {
+      sandbox: process.env.AI_FACTORY_SANDBOX,
+      network: process.env.AI_FACTORY_SANDBOX_NETWORK,
+      image: process.env.AI_FACTORY_SANDBOX_IMAGE,
+    };
+    try {
+      const cache = join(ws, ".factory", "cache");
+      mkdirSync(cache, { recursive: true });
+      const cacheEnvValues = {
+        npm_config_cache: join(cache, "npm"),
+        npm_config_store_dir: join(cache, "pnpm-store"),
+        BUN_INSTALL_CACHE_DIR: join(cache, "bun"),
+        YARN_CACHE_FOLDER: join(cache, "yarn"),
+        UV_CACHE_DIR: join(cache, "uv"),
+        GOMODCACHE: join(cache, "go", "mod"),
+        GOCACHE: join(cache, "go", "build"),
+        GOLANGCI_LINT_CACHE: join(cache, "golangci-lint"),
+        CARGO_TARGET_DIR: join(cache, "cargo-target", "app"),
+      };
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      delete process.env.AI_FACTORY_SANDBOX_NETWORK;
+      delete process.env.AI_FACTORY_SANDBOX_IMAGE;
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo marked" }),
+      ).toBeUndefined();
+      const bwrapEnv: Record<string, string | undefined> = { PATH: "/bin" };
+      const bwrap = { command: "echo marked", shell: "/bin/sh", env: bwrapEnv };
+      create(bwrap);
+      expect(bwrap.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; ");
+      expect(bwrap.command).toContain(`export GOCACHE='${cacheEnvValues.GOCACHE}'; `);
+      expect(bwrap.command).toContain("; exec ");
+      expect(bwrap.command).toContain("bwrap");
+      expect(bwrap.command).toContain("--die-with-parent");
+      expect(bwrap.command).not.toContain("--unshare-net");
+      expect(bwrap.command).toContain(`'--bind' '${cache}' '${cache}'`);
+      expect(bwrap.command).toContain("AI_FACTORY_SANDBOX=wrapped");
+      expect(bwrapEnv).toEqual({
+        PATH: "/bin",
+        ...cacheEnvValues,
+        AI_FACTORY_SANDBOX: "wrapped",
+      });
+
+      process.env.AI_FACTORY_SANDBOX_NETWORK = "deny";
+      process.env.AI_FACTORY_SANDBOX_IMAGE = "registry.example/tools:1";
+      for (const kind of ["docker", "podman"] as const) {
+        process.env.AI_FACTORY_SANDBOX = kind;
+        const command = `echo container-${kind}`;
+        expect(await call("impl", "implementer-app", "shell", { command })).toBeUndefined();
+        const containerEnv: Record<string, string | undefined> = { PATH: "/bin" };
+        const container = { command, shell: "/bin/sh", env: containerEnv };
+        create(container);
+        expect(container.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; ");
+        expect(container.command).toContain(
+          `export CARGO_TARGET_DIR='${cacheEnvValues.CARGO_TARGET_DIR}'; `,
+        );
+        expect(container.command).toContain(`'${kind}'`);
+        expect(container.command).toContain("'run'");
+        expect(container.command).toContain("'--read-only'");
+        expect(container.command).toContain("'--pull=never'");
+        expect(container.command).toContain("registry.example/tools:1");
+        expect(container.command).toContain("'--network' 'none'");
+        expect(container.command).toContain(`'-v' '${cache}:${cache}:rw'`);
+        expect(containerEnv).toEqual({
+          PATH: "/bin",
+          ...cacheEnvValues,
+          AI_FACTORY_SANDBOX: "wrapped",
+        });
+      }
+
+      for (const marker of ["wrapped", "off"]) {
+        process.env.AI_FACTORY_SANDBOX = marker;
+        const command = `echo ${marker}`;
+        expect(await call("impl", "implementer-app", "shell", { command })).toBeUndefined();
+        const plainEnv: Record<string, string | undefined> = { PATH: "/bin" };
+        const plain = { command, shell: "/bin/sh", env: plainEnv };
+        create(plain);
+        expect(plain.command).toBe(command);
+        expect(plainEnv).toEqual({ PATH: "/bin" });
+      }
+    } finally {
+      if (saved.sandbox === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved.sandbox;
+      if (saved.network === undefined) delete process.env.AI_FACTORY_SANDBOX_NETWORK;
+      else process.env.AI_FACTORY_SANDBOX_NETWORK = saved.network;
+      if (saved.image === undefined) delete process.env.AI_FACTORY_SANDBOX_IMAGE;
+      else process.env.AI_FACTORY_SANDBOX_IMAGE = saved.image;
+    }
+  });
+
+  // scenario: agent shells get the cache environment before wrapping
+  test("scenario: agent shells get the cache environment before wrapping", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    try {
+      const cache = join(ws, ".factory", "cache");
+      const gocache = join(cache, "go", "build");
+      const cargo = join(cache, "cargo-target", "app");
+
+      rmSync(cache, { recursive: true, force: true });
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "go test ./..." }),
+      ).toBeUndefined();
+      const noEnv = { command: "go test ./...", shell: "/bin/sh" };
+      create(noEnv);
+      expect(existsSync(cache)).toBe(true);
+      expect(noEnv.command).toContain(`'--bind' '${cache}' '${cache}'`);
+      expect(noEnv.command).toContain(`export GOCACHE='${gocache}'; `);
+      expect(noEnv.command).toContain(`export CARGO_TARGET_DIR='${cargo}'; `);
+      expect(noEnv.command).toContain("exec ");
+      expect(noEnv.command).toContain("bwrap");
+
+      process.env.AI_FACTORY_SANDBOX = "docker";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "go test ./..." }),
+      ).toBeUndefined();
+      const dockerEnv: Record<string, string | undefined> = { PATH: "/bin" };
+      const dockerEvent = { command: "go test ./...", shell: "/bin/sh", env: dockerEnv };
+      create(dockerEvent);
+      expect(dockerEnv.GOCACHE).toBe(gocache);
+      expect(dockerEnv.CARGO_TARGET_DIR).toBe(cargo);
+      expect(dockerEvent.command).toContain(`export GOCACHE='${gocache}'; `);
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  // scenario: the workspace secret scan cache refreshes when the worktree changes
+  test("scenario: the workspace secret scan cache refreshes when the worktree changes", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    const secret = join(wt, "src", ".env.probe");
+    try {
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo before" }),
+      ).toBeUndefined();
+      const before = { command: "echo before", shell: "/bin/sh", env: { PATH: "/bin" } };
+      create(before);
+      expect(before.command).not.toContain(secret);
+
+      writeFileSync(secret, "TOKEN=probe\n");
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo after" }),
+      ).toBeUndefined();
+      const after = { command: "echo after", shell: "/bin/sh", env: { PATH: "/bin" } };
+      create(after);
+      expect(after.command).toContain(`'--ro-bind' '/dev/null' '${secret}'`);
+    } finally {
+      rmSync(secret, { force: true });
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  // scenario: read-only roles read the workspace read-only
+  test("scenario: read-only roles read the workspace read-only", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    try {
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(await call("rev", "reviewer", "shell", { command: "echo review" })).toBeUndefined();
+      const reviewEvent = { command: "echo review", shell: "/bin/sh", env: { PATH: "/bin" } };
+      create(reviewEvent);
+      expect(reviewEvent.command).toContain(`'--ro-bind' '${ws}' '${ws}'`);
+      expect(reviewEvent.command).not.toContain(`'--bind' '${ws}' '${ws}'`);
+
+      expect(await call("arch", "architect", "shell", { command: "echo arch" })).toBeUndefined();
+      const archEvent = { command: "echo arch", shell: "/bin/sh", env: { PATH: "/bin" } };
+      create(archEvent);
+      const workspaceAt = archEvent.command.indexOf(`'--ro-bind' '${ws}' '${ws}'`);
+      const changesAt = archEvent.command.indexOf(
+        `'--bind' '${join(ws, "openspec", "changes", ID)}'`,
+      );
+      expect(workspaceAt).toBeGreaterThan(-1);
+      expect(changesAt).toBeGreaterThan(workspaceAt);
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  // scenario: read-only roles and the architect get the cache mounted writable
+  test("scenario: read-only roles and the architect get the cache mounted writable", async () => {
+    const create = hooks.get("shell.create.before") as unknown as (e: {
+      command: string;
+      shell?: string;
+      env?: Record<string, string | undefined>;
+    }) => unknown;
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    const cache = join(ws, ".factory", "cache");
+    const gocache = join(cache, "go", "build");
+    try {
+      session("orch", { role: "orchestrator", directory: ws });
+      const roles = [
+        ["rev", "reviewer", "echo review-cache"],
+        ["arch", "architect", "echo arch-cache"],
+        ["orch", "orchestrator", "echo orch-cache"],
+      ] as const;
+      for (const backend of ["bubblewrap", "docker", "podman"] as const) {
+        process.env.AI_FACTORY_SANDBOX = backend;
+        for (const [sessionId, agent, command] of roles) {
+          rmSync(cache, { recursive: true, force: true });
+          expect(await call(sessionId, agent, "shell", { command })).toBeUndefined();
+          const event: {
+            command: string;
+            shell: string;
+            env?: Record<string, string | undefined>;
+          } = { command, shell: "/bin/sh", env: { PATH: "/bin" } };
+          create(event);
+          expect(existsSync(cache)).toBe(true);
+          expect(event.command).toContain(
+            backend === "bubblewrap"
+              ? `'--bind' '${cache}' '${cache}'`
+              : `'-v' '${cache}:${cache}:rw'`,
+          );
+          expect(event.command).toContain(`export GOCACHE='${gocache}'; `);
+          expect(event.env?.GOCACHE).toBe(gocache);
+          expect(event.env?.BUN_INSTALL_CACHE_DIR).toBe(join(cache, "bun"));
+        }
+      }
     } finally {
       if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
       else process.env.AI_FACTORY_SANDBOX = saved;

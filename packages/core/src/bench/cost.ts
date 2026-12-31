@@ -1,7 +1,10 @@
 import { ROLES, type Role } from "../config/schema.ts";
 import type { Usage } from "../runtime/types.ts";
+import { effectivePrices, priceFor, priceUsage } from "../usage/pricing.ts";
 import { formatTokens } from "../usage/usage.ts";
 import { type BenchConfig, modelForRole } from "./config.ts";
+
+export { priceUsage };
 
 export interface RoleEstimate {
   readonly role: Role;
@@ -33,6 +36,7 @@ export function estimateCost(
   repeat: number,
 ): CostEstimate {
   const { baseTokens, tokensPerTask, roleShare, outputRatio } = config.estimate;
+  const prices = effectivePrices(config.prices);
   let perRepeat = 0;
   for (const task of tasks) perRepeat += baseTokens + task.expectedTasks * tokensPerTask;
   const tokens = perRepeat * repeat;
@@ -45,7 +49,7 @@ export function estimateCost(
     if (share <= 0) continue;
     const model = modelForRole(config, role);
     const roleTokens = tokens * share;
-    const price = config.prices[model];
+    const price = priceFor(model, prices);
     let roleUsd: number | null = null;
     if (price === undefined) {
       unpriced.add(model);
@@ -67,7 +71,7 @@ export function estimateCost(
     byRole,
     usd,
     unpriced: [...unpriced].sort(),
-    unpricedPinned: [...pinned].filter((model) => config.prices[model] === undefined).sort(),
+    unpricedPinned: [...pinned].filter((model) => priceFor(model, prices) === undefined).sort(),
   };
 }
 
@@ -90,16 +94,6 @@ export interface ActualCost {
   readonly costSource: "reported" | "priced" | "unpriced";
 }
 
-/**
- * USD for one model's usage. Decision: no cache discount (cache reads/writes bill as input) and
- * reasoning tokens bill as output.
- */
-export function priceUsage(usage: Usage, price: { input: number; output: number }): number {
-  const input = usage.input + usage.cacheRead + usage.cacheWrite;
-  const output = usage.output + usage.reasoning;
-  return (input * price.input + output * price.output) / 1e6;
-}
-
 /** The ledger's reported cost when positive, else priced from the bench prices. */
 export function actualCost(
   byModel: Readonly<Record<string, Usage>>,
@@ -109,10 +103,11 @@ export function actualCost(
   const reported = usages.reduce((sum, [, usage]) => sum + usage.cost, 0);
   if (reported > 0) return { costUsd: reported, costSource: "reported" };
 
+  const effective = effectivePrices(prices);
   let costUsd = 0;
   let costSource: ActualCost["costSource"] = "priced";
   for (const [model, usage] of usages) {
-    const price = prices[model];
+    const price = priceFor(model, effective);
     if (price !== undefined) {
       costUsd += priceUsage(usage, price);
     } else if (

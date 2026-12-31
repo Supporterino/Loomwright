@@ -1,0 +1,23 @@
+/** Credential paths under `$HOME` no sandboxed program may read or mount. */
+export const SANDBOX_HOME_READ_DENY = [
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".gnupg",
+  ".config/gcloud",
+  ".config/gh",
+  ".config/op",
+  ".local/share/opencode",
+  ".docker",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+  ".vault-token",
+  ".pgpass",
+  ".cargo/credentials",
+  ".cargo/credentials.toml",
+  ".terraform.d/credentials.tfrc.json",
+  "Library/Keychains",
+] as const;

@@ -219,6 +219,7 @@ export async function intake(p: Pipeline, request: string): Promise<string> {
   // banner, its questions and the orchestrator session) stays terminal-only.
   p.bindRun(id);
   if (p.events.lastSeq === 0) p.events.emit("run.started", { phase: "design" });
+  p.flushBudgetWarnings();
   // Intake asked before the run file (and its stream) existed: replay its questions the way
   // `backfillIntakeUsage` replays the intake usage entry, so `reduce` sees them.
   for (const record of run.clarifications) emitQuestion(p, record);
@@ -229,13 +230,14 @@ export async function intake(p: Pipeline, request: string): Promise<string> {
     at: new Date().toISOString(),
     sessionId: result.sessionId,
     agent: "orchestrator",
+    role: "orchestrator",
     model: result.model,
     step: "intake",
     kind: "step",
     usage: result.usage,
   });
 
-  const draft = await ensureDesignBranch(p, id);
+  const draft = p.budgetExceeded === undefined ? await ensureDesignBranch(p, id) : undefined;
   p.out(`  change ${id}${draft ? ` (drafted in ${draft}; another change is active)` : ""}`);
   return id;
 }

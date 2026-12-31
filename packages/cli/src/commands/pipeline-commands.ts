@@ -126,6 +126,21 @@ export const PROGRESS_OPTIONS = {
   },
 } as const satisfies CommandOptions;
 
+/** Validates a `--max-cost <usd>` value: absent stays undefined, otherwise a positive number. */
+export function parseMaxCost(command: string, text: string | undefined): number | undefined {
+  if (text === undefined) return undefined;
+  const cost = Number(text);
+  if (text.trim() === "" || !Number.isFinite(cost) || cost <= 0)
+    throw new UsageError(`${command}: --max-cost must be a positive number of USD`);
+  return cost;
+}
+
+function parseRaiseBudget(text: string | undefined): "tokens" | "cost" | undefined {
+  if (text === undefined) return undefined;
+  if (text === "tokens" || text === "cost") return text;
+  throw new UsageError('resume: --raise-budget must be "tokens" or "cost"');
+}
+
 /** `resume` can also turn the rewords mode on for the run it drives. */
 const RESUME_OPTIONS = {
   rewords: {
@@ -133,6 +148,10 @@ const RESUME_OPTIONS = {
     default: false,
     description:
       "Accept rewords while the change is running; the driver applies them at a safe point",
+  },
+  "raise-budget": {
+    type: "string",
+    description: "Lift one change cap for this run: tokens or cost",
   },
   ...PROGRESS_OPTIONS,
 } satisfies CommandOptions;
@@ -202,6 +221,7 @@ const RUN_OPTIONS = {
     description:
       "Accept rewords while the change is running; the driver applies them at a safe point",
   },
+  "max-cost": { type: "string", description: "One-off change cost cap in USD" },
   ...PROGRESS_OPTIONS,
 } satisfies CommandOptions;
 
@@ -210,7 +230,7 @@ export const runCommand: Command = {
   summary: "Start a change from a request and run it up to spec approval",
   options: RUN_OPTIONS,
   positionals: [{ name: "request", variadic: true }],
-  help: `Usage: loomwright run "<request>" [--request <file>] [--request-file <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
+  help: `Usage: loomwright run "<request>" [--request <file>] [--request-file <file>] [--no-interactive] [--rewords] [--max-cost <usd>] [--verbose|--quiet]
 
 Intake (change id and summary), a change branch in the AI repo, explorers per likely repo,
 then the architect writes the OpenSpec change. Stops at spec approval: review
@@ -227,6 +247,7 @@ in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
                      requests with backticks or quotes (not with a positional request)
   --no-interactive   Do not ask; record the questions and continue
   --rewords          Accept rewords while this change is running (default: off)
+  --max-cost <usd>   One-off change cost cap in USD (exceeding it pauses, exit 6)
   --verbose          Also print one line per agent tool call and per gate
   --quiet            Only phase banners, merges, failures and the summary`,
   async run(args, io) {
@@ -238,6 +259,7 @@ in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
       ]);
     }
     const { values, positionals } = parseCommandArgs("run", args, RUN_OPTIONS, true);
+    const maxCost = parseMaxCost("run", values["max-cost"]);
     let request = positionals.join(" ").trim();
     const requestFile = values["request-file"];
     if (requestFile !== undefined) {
@@ -260,6 +282,7 @@ in openspec/changes/<id>/questions.md and .factory/clarifications/<id>.md.
     const outcome = await factory.run(request, {
       clarify: values["no-interactive"] !== true,
       ...(values.rewords === true ? { rewords: true } : {}),
+      ...(maxCost === undefined ? {} : { maxCost }),
     });
     return exitCodeFor(outcome);
   },
@@ -309,17 +332,22 @@ export const resumeCommand: Command = {
   summary: "Continue a paused, aborted, interrupted or queued change",
   options: RESUME_OPTIONS,
   positionals: [{ name: "change-id", complete: "change" }],
-  help: `Usage: loomwright resume <change-id> [--rewords] [--verbose|--quiet]
+  help: `Usage: loomwright resume <change-id> [--rewords] [--raise-budget <tokens|cost>] [--verbose|--quiet]
 
 Continues the change from its last consistent state: interrupted tasks restart in their
 kept worktrees, finished ones stay; a queued change starts when the workspace is free.
 
-  --rewords          Accept rewords while this change is running (default: off)
-  --verbose          Also print one line per agent tool call and per gate
-  --quiet            Only phase banners, merges, failures and the summary`,
+  --rewords                    Accept rewords while this change is running (default: off)
+  --raise-budget <tokens|cost>
+                               Lift one change cap for this run only; a refused pause
+                               (cap still exceeded without --raise-budget) exits 4, and
+                               exceeding a cap while driving pauses the change (exit 6)
+  --verbose                    Also print one line per agent tool call and per gate
+  --quiet                      Only phase banners, merges, failures and the summary`,
   async run(args, io) {
     const { positionals, values } = parseCommandArgs("resume", args, RESUME_OPTIONS, true);
     const id = changeIdArg("resume", positionals);
+    const raiseBudget = parseRaiseBudget(values["raise-budget"]);
     const verbosity = verbosityOf(values);
     // Setup first, so an uninstalled workspace fails the same way it did through `withPipeline`.
     const { root, config } = await setup(io);
@@ -338,7 +366,10 @@ kept worktrees, finished ones stay; a queued change starts when the workspace is
       );
     const factory = await openFactory(io, verbosity);
     return exitCodeFor(
-      await factory.resume(id, values.rewords === true ? { rewords: true } : undefined),
+      await factory.resume(id, {
+        ...(values.rewords === true ? { rewords: true } : {}),
+        ...(raiseBudget === undefined ? {} : { raiseBudget }),
+      }),
     );
   },
 };

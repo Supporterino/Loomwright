@@ -1,7 +1,16 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type RepoConfig, repoLanguages } from "../config/schema.ts";
+import { type FactoryConfig, type RepoConfig, repoLanguages } from "../config/schema.ts";
 import { exec } from "../exec.ts";
+import {
+  cacheEnvFor,
+  checkoutPolicy,
+  effectiveNetwork,
+  type SandboxBackend,
+  sandboxEnabled,
+  selectSandboxBackend,
+} from "../policy/sandbox.ts";
+import { containerBackend } from "../policy/sandbox-container.ts";
 import { profilesFor } from "../profiles/index.ts";
 import { agentProcessEnv } from "../runtime/credentials.ts";
 import { installDirs, worktreeFiles } from "./targets.ts";
@@ -13,20 +22,7 @@ import { installDirs, worktreeFiles } from "./targets.ts";
  */
 
 export function cacheEnv(root: string, repoName: string): Record<string, string> {
-  const cache = join(root, ".factory", "cache");
-  const env = {
-    npm_config_cache: join(cache, "npm"),
-    npm_config_store_dir: join(cache, "pnpm-store"),
-    BUN_INSTALL_CACHE_DIR: join(cache, "bun"),
-    YARN_CACHE_FOLDER: join(cache, "yarn"),
-    UV_CACHE_DIR: join(cache, "uv"),
-    GOMODCACHE: join(cache, "go", "mod"),
-    GOCACHE: join(cache, "go", "build"),
-    GOLANGCI_LINT_CACHE: join(cache, "golangci-lint"),
-    CARGO_TARGET_DIR: join(cache, "cargo-target", repoName),
-  };
-  for (const dir of Object.values(env)) mkdirSync(dir, { recursive: true });
-  return env;
+  return cacheEnvFor(root, repoName);
 }
 
 /** Non-interactive, colourless env for installs and gates. */
@@ -45,16 +41,54 @@ export interface InstallStep {
   readonly durationMs: number;
 }
 
+function installSandbox(
+  security: FactoryConfig["security"] | undefined,
+): SandboxBackend | undefined {
+  if (
+    security === undefined ||
+    effectiveNetwork(security.network, "install") !== "deny" ||
+    !sandboxEnabled(security.sandbox)
+  ) {
+    return undefined;
+  }
+  const selected = selectSandboxBackend(security.sandbox, process.platform).backend;
+  if (selected === undefined) return undefined;
+  return selected.id === "docker" || selected.id === "podman"
+    ? containerBackend(selected.id, { image: security.container.image })
+    : selected;
+}
+
 export async function installDeps(
   root: string,
   worktree: string,
   repo: RepoConfig,
   timeoutMs = 15 * 60_000,
+  security?: FactoryConfig["security"],
 ): Promise<InstallStep[]> {
   const files = worktreeFiles(worktree);
   // Installs run lockfile scripts: no model keys or forge tokens, pushes blocked. Registry
-  // credentials (~/.npmrc) stay usable, so installs are not sandboxed.
-  const env = { ...agentProcessEnv(), ...cacheEnv(root, repo.name), ...QUIET_ENV };
+  // credentials (~/.npmrc) stay usable, so `allow`/`install-only` installs run unsandboxed;
+  // `deny` wraps them in the active backend with the network off and the configured image.
+  const backend = installSandbox(security);
+  const wrap =
+    backend === undefined
+      ? undefined
+      : {
+          backend,
+          policy: checkoutPolicy(
+            root,
+            worktree,
+            [join(root, ".factory", "cache")],
+            process.env.HOME,
+            { network: "deny" },
+          ),
+        };
+  const env = {
+    ...agentProcessEnv(),
+    ...cacheEnv(root, repo.name),
+    ...QUIET_ENV,
+    AI_FACTORY_SANDBOX: wrap === undefined ? "off" : "wrapped",
+  };
   const steps: InstallStep[] = [];
   const done = new Set<string>();
   for (const profile of profilesFor(repoLanguages(repo))) {
@@ -72,12 +106,17 @@ export async function installDeps(
         });
         continue;
       }
-      const res = await exec(["sh", "-c", step.command], {
-        cwd: join(worktree, dir),
-        env,
-        replaceEnv: true,
-        timeoutMs,
-      });
+      const argv = ["sh", "-c", step.command];
+      const cwd = join(worktree, dir);
+      const res = await exec(
+        wrap === undefined ? argv : wrap.backend.wrap(argv, { ...wrap.policy, cwd }, env),
+        {
+          cwd,
+          env,
+          replaceEnv: true,
+          timeoutMs,
+        },
+      );
       steps.push({
         dir,
         command: step.command,

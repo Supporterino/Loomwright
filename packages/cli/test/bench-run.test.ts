@@ -7,7 +7,11 @@ import { ExitCode } from "@loomwright/core/exit-codes";
 import { readFactoryEnv } from "@loomwright/core/legacy-names";
 import type { AgentRuntime } from "@loomwright/core/runtime/types";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
-import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import {
+  type Script,
+  ScriptedRuntime,
+  USAGE_PER_TURN,
+} from "../../../test/fixtures/scripted-runtime.ts";
 import {
   createInitialisedSingleRepoFixture,
   createSingleRepoFixture,
@@ -219,6 +223,7 @@ describe("bench run: selection and options", () => {
     for (const cost of ["0", "-3", "abc", ""]) {
       const res = await benchRun(idle(), ["--dir", dir, "--max-cost", cost, "--yes"]);
       expect(res.code).toBe(ExitCode.Usage);
+      expect(res.err.join("\n")).toContain("--max-cost");
     }
   });
 
@@ -477,6 +482,70 @@ describe("bench run: throwaway workspaces", () => {
     expect(doc.finishedAt).not.toBeNull();
     expect(doc.tasks[0]?.runs.map((r) => r.repeat)).toEqual([1, 2]);
     expect(doc.tasks[0]?.runs.map((r) => r.costUsd)).toEqual([6, 6]);
+    expect(
+      readFileSync(
+        join(fx.root, "docs", "bench", resultFiles().find((f) => f.endsWith(".md")) ?? ""),
+        "utf8",
+      ),
+    ).toContain("cost cap");
+    expect(tempWorkspaces()).toEqual([]);
+  });
+
+  test("scenario: Between-run stopping still works", async () => {
+    // The first run finishes at the cap without a budget pause, so the next run never starts.
+    const res = await benchRun(costing(new ScriptedRuntime(failFast), 6), [
+      "--dir",
+      makeBench(),
+      "--repeat",
+      "3",
+      "--max-cost",
+      "6",
+      "--json",
+      "--yes",
+    ]);
+    expect(res.code).toBe(ExitCode.Failure);
+    const doc = readDoc();
+    expect(doc.complete).toBe(false);
+    expect(doc.stoppedReason).toBe("cost-cap");
+    expect(doc.tasks[0]?.runs.map((r) => r.repeat)).toEqual([1]);
+    expect(doc.tasks[0]?.runs.map((r) => r.costUsd)).toEqual([6]);
+    expect(tempWorkspaces()).toEqual([]);
+  });
+
+  test("scenario: Mid-run spend reaches the bench cap", async () => {
+    const base = team();
+    const midTurn: Script = (call) =>
+      call.agent === "explorer"
+        ? {
+            activity: {
+              kind: "step-done",
+              usage: { ...USAGE_PER_TURN, cost: 0.02 },
+            },
+            handoff: { task: "explore", decisions: ["entry point: src/x.ts"] },
+          }
+        : base(call);
+    const runtime = new ScriptedRuntime(midTurn);
+    const res = await benchRun(runtime, [
+      "--dir",
+      makeBench(),
+      "--repeat",
+      "2",
+      "--max-cost",
+      "0.01",
+      "--json",
+      "--yes",
+    ]);
+    expect(res.code).toBe(ExitCode.Failure);
+    const doc = readDoc();
+    expect(ResultDocument.parse(JSON.parse(res.out.at(-1) ?? ""))).toEqual(doc);
+    expect(doc.complete).toBe(false);
+    expect(doc.stoppedReason).toBe("cost-cap");
+    expect(doc.finishedAt).not.toBeNull();
+    expect(doc.tasks[0]?.runs.map((r) => r.repeat)).toEqual([1]);
+    expect(doc.tasks[0]?.runs[0]?.phase).toBe("paused");
+    expect(doc.tasks[0]?.runs[0]?.error).toBeNull();
+    expect(doc.tasks[0]?.runs[0]?.costUsd).toBeCloseTo(0.02, 10);
+    expect(runtime.calls.some((c) => c.agent === "architect")).toBe(false);
     expect(
       readFileSync(
         join(fx.root, "docs", "bench", resultFiles().find((f) => f.endsWith(".md")) ?? ""),

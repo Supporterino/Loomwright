@@ -6,6 +6,9 @@ import { parseJsonc } from "../config/jsonc.ts";
 import { formatZodIssues } from "../config/load.ts";
 import { FactoryConfig, ROLES, type Role } from "../config/schema.ts";
 import { ConfigError, PreconditionError } from "../errors.ts";
+import { Price } from "../usage/pricing.ts";
+
+export { Price };
 
 export const BENCH_CONFIG_FILE = "bench.config.jsonc";
 export const BENCH_CONFIG_SCHEMA_VERSION = 1;
@@ -20,9 +23,6 @@ export const DEFAULT_THRESHOLDS = {
   costUsd: 0.25,
   wallTimeSeconds: 0.5,
 } as const;
-
-/** USD per 1M tokens. */
-export const Price = z.strictObject({ input: z.number().min(0), output: z.number().min(0) });
 
 const Threshold = (key: keyof typeof DEFAULT_THRESHOLDS) =>
   z.number().min(0).default(DEFAULT_THRESHOLDS[key]);

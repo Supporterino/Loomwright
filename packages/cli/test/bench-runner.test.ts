@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -7,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,12 +24,18 @@ import {
   specHash,
 } from "@loomwright/core/bench/runner";
 import { type GoldenTask, loadTask } from "@loomwright/core/bench/tasks";
+import { loadConfig } from "@loomwright/core/config/load";
+import { ExitCode } from "@loomwright/core/exit-codes";
 import type { Io } from "@loomwright/core/io";
 import { readFactoryEnv } from "@loomwright/core/legacy-names";
-import { sandboxEnabled } from "@loomwright/core/policy/sandbox";
-import { newRun } from "@loomwright/core/state/run";
+import { sandboxEnabled, selectSandboxBackend } from "@loomwright/core/policy/sandbox";
+import { newRun, saveRun } from "@loomwright/core/state/run";
 import { factoryScript, type ScriptedTask } from "../../../test/fixtures/factory-script.ts";
-import { type Script, ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
+import {
+  type Script,
+  ScriptedRuntime,
+  USAGE_PER_TURN,
+} from "../../../test/fixtures/scripted-runtime.ts";
 import { fixtureGit, writeFiles } from "../../../test/fixtures/workspaces.ts";
 import { runCli } from "../src/main.ts";
 
@@ -54,6 +62,7 @@ const config = BenchConfig.parse({
     tester: "x/bench-model",
     explorer: "x/bench-model",
   },
+  prices: { "x/bench-model": { input: 1, output: 1 } },
   estimate: { baseTokens: 1, tokensPerTask: 1, roleShare: { implementer: 1 }, outputRatio: 0.5 },
   suites: { smoke: ["tiny"] },
 });
@@ -107,7 +116,12 @@ interface Harness {
   readonly bases: string[];
   readonly run: (
     task: GoldenTask,
-    extra?: { graceMs?: number },
+    extra?: {
+      graceMs?: number;
+      maxCost?: number;
+      onBudgetPaused?: () => void;
+      onWorkspace?: (base: string) => void;
+    },
   ) => ReturnType<typeof runGoldenTask>;
 }
 
@@ -138,8 +152,13 @@ function harness(runtime: ScriptedRuntime): Harness {
         io,
         install: false,
         tmpRoot: join(tmp, "tmp"),
-        onWorkspace: (base) => bases.push(base),
-        ...extra,
+        onWorkspace: (base) => {
+          bases.push(base);
+          extra.onWorkspace?.(base);
+        },
+        ...(extra.graceMs === undefined ? {} : { graceMs: extra.graceMs }),
+        ...(extra.maxCost === undefined ? {} : { maxCost: extra.maxCost }),
+        ...(extra.onBudgetPaused === undefined ? {} : { onBudgetPaused: extra.onBudgetPaused }),
       }),
   };
 }
@@ -193,20 +212,71 @@ describe("bench runner: pure helpers", () => {
     expect(readdirSync(outside)).toEqual([]);
   });
 
-  test("accept script cannot write outside its workspace root (macOS sandbox)", async () => {
+  // scenario: gates and bench accept scripts are wrapped by the selected backend
+  test("scenario: gates and bench accept scripts are wrapped by the selected backend (accept cannot write outside root)", async () => {
     // test/setup.ts turns the sandbox off for the suite; this test needs it on.
     const saved = process.env.AI_FACTORY_SANDBOX;
     delete process.env.AI_FACTORY_SANDBOX;
     try {
-      if (!sandboxEnabled("auto")) return; // no sandbox-exec on this machine
+      if (!sandboxEnabled("auto")) return; // no backend on this machine
       const root = join(tmp, "ws");
       mkdirSync(root, { recursive: true });
-      const task = makeTask({}, `echo x > "${join(tmp, "escaped.txt")}"\n`);
+      const task = makeTask(
+        {},
+        `test "$AI_FACTORY_SANDBOX" = wrapped\necho x > "${join(tmp, "escaped.txt")}"\n`,
+      );
       const res = await runAccept(root, task, "done", null);
       expect(res.passed).toBe(false);
       expect(existsSync(join(tmp, "escaped.txt"))).toBe(false);
     } finally {
       if (saved !== undefined) process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  test.skipIf(
+    process.platform !== "linux" || selectSandboxBackend("bubblewrap").backend === undefined,
+  )("scenario: bench accept scripts are wrapped by the selected bubblewrap backend", async () => {
+    const saved = process.env.AI_FACTORY_SANDBOX;
+    delete process.env.AI_FACTORY_SANDBOX;
+    try {
+      const root = join(tmp, "ws");
+      mkdirSync(root, { recursive: true });
+      const task = makeTask({}, 'test "$AI_FACTORY_SANDBOX" = wrapped\n');
+      const res = await runAccept(root, task, "done", null, "bubblewrap");
+      expect(res.passed).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved;
+    }
+  });
+
+  test("scenario: bench accept already inside a profile is not wrapped again", async () => {
+    const saved = {
+      sandbox: process.env.AI_FACTORY_SANDBOX,
+      network: process.env.AI_FACTORY_SANDBOX_NETWORK,
+      image: process.env.AI_FACTORY_SANDBOX_IMAGE,
+    };
+    delete process.env.AI_FACTORY_SANDBOX_NETWORK;
+    delete process.env.AI_FACTORY_SANDBOX_IMAGE;
+    process.env.AI_FACTORY_SANDBOX = "wrapped";
+    try {
+      const root = join(tmp, "ws");
+      mkdirSync(root, { recursive: true });
+      for (const sandbox of ["auto", "bubblewrap", "docker", "podman"] as const) {
+        const task = makeTask(
+          {},
+          'test "$AI_FACTORY_SANDBOX" = off && test "$AI_FACTORY_SANDBOX_NETWORK" = allow && test "$AI_FACTORY_SANDBOX_IMAGE" = loomwright/toolchains:latest\n',
+        );
+        const res = await runAccept(root, task, "done", null, sandbox);
+        expect(res.passed, sandbox).toBe(true);
+      }
+    } finally {
+      if (saved.sandbox === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = saved.sandbox;
+      if (saved.network === undefined) delete process.env.AI_FACTORY_SANDBOX_NETWORK;
+      else process.env.AI_FACTORY_SANDBOX_NETWORK = saved.network;
+      if (saved.image === undefined) delete process.env.AI_FACTORY_SANDBOX_IMAGE;
+      else process.env.AI_FACTORY_SANDBOX_IMAGE = saved.image;
     }
   });
 
@@ -219,6 +289,39 @@ describe("bench runner: pure helpers", () => {
     expect(res.passed).toBe(true);
     expect(res.output).toContain(`done add-x ${task.dir}`);
     expect(res.output).toContain("err");
+  });
+
+  test("container accept scripts forward BENCH_* through envPassthrough", async () => {
+    const savedPath = process.env.PATH;
+    const savedMarker = process.env.AI_FACTORY_SANDBOX;
+    delete process.env.AI_FACTORY_SANDBOX;
+    try {
+      const bin = join(tmp, "bin");
+      const record = join(tmp, "docker-args.txt");
+      mkdirSync(bin, { recursive: true });
+      const docker = join(bin, "docker");
+      writeFileSync(
+        docker,
+        `#!/bin/sh\nfor arg in "$@"; do echo "$arg"; done > ${JSON.stringify(record)}\n`,
+      );
+      chmodSync(docker, 0o755);
+      process.env.PATH = `${bin}:${savedPath ?? ""}`;
+      const root = join(tmp, "ws");
+      mkdirSync(root, { recursive: true });
+      const res = await runAccept(root, makeTask(), "done", CHANGE, "docker");
+      expect(res.passed).toBe(true);
+      const args = readFileSync(record, "utf8")
+        .split("\n")
+        .filter((line) => line.length > 0);
+      for (const name of ["BENCH_PHASE", "BENCH_CHANGE_ID", "BENCH_TASK_DIR"]) {
+        expect(args[args.indexOf(name) - 1], name).toBe("-e");
+      }
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+      if (savedMarker === undefined) delete process.env.AI_FACTORY_SANDBOX;
+      else process.env.AI_FACTORY_SANDBOX = savedMarker;
+    }
   });
 
   test("accept script does not see provider keys", async () => {
@@ -339,6 +442,24 @@ describe("bench runner: timeouts", () => {
       expect(controller.signal.aborted).toBe(true);
       expect(outcome.wallTimeSeconds).toBeLessThan(1);
       expect(outcome.stillActive).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a budget pause is a normal run outcome with no error", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bench-budget-pause-"));
+    try {
+      const run = newRun(CHANGE, "x", "paused");
+      run.pausedReason = "budget";
+      saveRun(root, run);
+      const io: Io = { out: () => {}, err: () => {}, cwd: root };
+      const ws = { root, io } as unknown as PreparedWorkspace;
+      const cli: Cli = async (argv) => (argv[0] === "run" ? ExitCode.Paused : ExitCode.Ok);
+      const outcome = await driveChange(ws, { request: "x", cli });
+      expect(outcome.error).toBeNull();
+      expect(outcome.phase).toBe("paused");
+      expect(outcome.budgetPaused).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -547,6 +668,60 @@ describe("bench runner: throwaway workspaces", () => {
     expect(record.acceptPassed).toBe(false);
     expect(record.acceptOutput).toContain("package.json");
     expect(record.acceptOutput).not.toContain("ran-accept");
+  });
+
+  test("maxCost enables shared budget enforcement in the throwaway workspace and stops on a budget pause", async () => {
+    beforeRun();
+    const base = team();
+    const script: Script = (call) =>
+      call.agent === "explorer"
+        ? {
+            activity: {
+              kind: "step-done",
+              usage: { ...USAGE_PER_TURN, cost: 0.02 },
+            },
+            handoff: { task: "explore", decisions: ["entry point: src/x.ts"] },
+          }
+        : base(call);
+    let tokens: ReturnType<typeof loadConfig>["config"]["tokens"] | undefined;
+    let budgetPaused = 0;
+    const h = harness(new ScriptedRuntime(script));
+    const record = await h.run(makeTask({ expect: "paused" }, 'test "$BENCH_PHASE" = paused\n'), {
+      maxCost: 0.01,
+      onWorkspace: (dir) => {
+        tokens = loadConfig(join(dir, "app")).config.tokens;
+      },
+      onBudgetPaused: () => {
+        budgetPaused++;
+      },
+    });
+    expect(tokens?.mode).toBe("enforce");
+    expect(tokens?.budgets.change?.maxCost).toBe(0.01);
+    expect(tokens?.prices["x/bench-model"]).toEqual({ input: 1, output: 1 });
+    expect(budgetPaused).toBe(1);
+    expect(record.phase).toBe("paused");
+    expect(record.error).toBeNull();
+    expect(record.costUsd).toBeCloseTo(0.02, 10);
+    expect(record.costSource).toBe("reported");
+    expect(tmpEmpty()).toBe(true);
+  });
+
+  test("the throwaway workspace carries the bench prices for shared accounting", async () => {
+    beforeRun();
+    let tokens: ReturnType<typeof loadConfig>["config"]["tokens"] | undefined;
+    const h = harness(
+      new ScriptedRuntime(() => {
+        throw new Error("boom");
+      }),
+    );
+    await h.run(makeTask(), {
+      onWorkspace: (dir) => {
+        tokens = loadConfig(join(dir, "app")).config.tokens;
+      },
+    });
+    expect(tokens?.mode).toBe("report");
+    expect(tokens?.prices["x/bench-model"]).toEqual({ input: 1, output: 1 });
+    expect(tmpEmpty()).toBe(true);
   });
 
   test("scenario: a run paused before approval (paused during design is not approved and has no spec hash)", async () => {

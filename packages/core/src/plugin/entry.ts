@@ -17,11 +17,22 @@ import { appendLog } from "../logs/log.ts";
 import { isSecretPath } from "../policy/paths.ts";
 import { realPathOf } from "../policy/realpath.ts";
 import {
+  cacheEnvFor,
   checkoutPolicy,
+  effectiveNetwork,
+  envPassthroughNames,
+  macosBackend,
+  type NetworkSetting,
+  type SandboxBackend,
   type SandboxPolicy,
   sandboxCommand,
+  sandboxReadDenied,
   seatbeltProfile,
+  shellEnvExports,
+  wrapShell,
 } from "../policy/sandbox.ts";
+import { bubblewrapBackend } from "../policy/sandbox-bubblewrap.ts";
+import { containerBackend } from "../policy/sandbox-container.ts";
 import {
   checkEdit,
   parseSessionContext,
@@ -292,11 +303,33 @@ function approveShell(command: string, ctx: SessionContext): void {
   approvedShells.set(command, [...(approvedShells.get(command) ?? []), ctx]);
 }
 
-/** What a session's programs may write: its worktree, or for the architect its two folders. */
-function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
-  if (ctx.role === "implementer" || ctx.role === "tester")
-    return { ...checkoutPolicy(workspace, ctx.directory), denySecretReads: true };
+function sandboxNetworkSetting(): NetworkSetting {
+  const value = process.env.AI_FACTORY_SANDBOX_NETWORK;
+  return value === "allow" || value === "install-only" || value === "deny" ? value : "allow";
+}
+
+/**
+ * What a session's programs may write: its worktree, or for the architect its two folders.
+ * Other roles read the workspace read-only, so mount backends bind it as `readOnly`.
+ */
+function sandboxPolicy(
+  workspace: string,
+  ctx: SessionContext,
+  scanWorkspaceSecrets: boolean,
+  cacheWritable: boolean,
+): SandboxPolicy {
   const home = process.env.HOME;
+  const network = effectiveNetwork(sandboxNetworkSetting(), "shell");
+  const cacheDir = join(workspace, ".factory", "cache");
+  if (ctx.role === "implementer" || ctx.role === "tester")
+    return {
+      ...checkoutPolicy(workspace, ctx.directory, [cacheDir], home, {
+        denySecretReads: true,
+        scanWorkspaceSecrets,
+        network,
+      }),
+      cwd: ctx.directory,
+    };
   const writable =
     ctx.role === "architect"
       ? [
@@ -304,7 +337,40 @@ function sandboxPolicy(workspace: string, ctx: SessionContext): SandboxPolicy {
           join(workspace, ".factory", "context", ctx.changeId),
         ]
       : [];
-  return { workspace, writable, denySecretReads: true, ...(home === undefined ? {} : { home }) };
+  return {
+    workspace,
+    cwd: ctx.directory,
+    writable,
+    readOnly: [workspace],
+    ...(cacheWritable ? { writableInside: [cacheDir] } : {}),
+    denySecretReads: true,
+    readDenied: sandboxReadDenied(
+      workspace,
+      home,
+      scanWorkspaceSecrets,
+      scanWorkspaceSecrets ? writable : [],
+    ),
+    ...(scanWorkspaceSecrets ? { readDeniedScanned: true } : {}),
+    network,
+    envPassthrough: envPassthroughNames(),
+    ...(home === undefined ? {} : { home }),
+  };
+}
+
+function backendForToken(token: string): SandboxBackend | undefined {
+  switch (token) {
+    case "seatbelt":
+      return macosBackend;
+    case "bubblewrap":
+      return bubblewrapBackend;
+    case "docker":
+    case "podman": {
+      const image = process.env.AI_FACTORY_SANDBOX_IMAGE;
+      return containerBackend(token, image === undefined || image === "" ? {} : { image });
+    }
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -322,16 +388,33 @@ function onShellCreate(workspace: string, event: ShellCreateEvent): void {
     for (const name of ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD", ...scrub])
       delete event.env[name];
   }
-  if (process.env.AI_FACTORY_SANDBOX === "seatbelt") {
+  const marker = process.env.AI_FACTORY_SANDBOX;
+  const backend = marker === undefined ? undefined : backendForToken(marker);
+  if (backend !== undefined) {
     const shell =
       typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
+    const cwd = event.cwd === undefined ? ctx.directory : resolve(ctx.directory, event.cwd);
+    // Cache env names are in envPassthrough; create the `.factory/cache` dirs before wrap
+    // builds the mounts, and give them their values so bubblewrap and containers never fall
+    // back to an unmounted `$HOME` cache.
+    const cache =
+      backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
+    // Seatbelt matches workspace secrets by regex and never reads `readDenied`.
+    const policy = {
+      ...sandboxPolicy(workspace, ctx, backend.id !== "macos", cache !== undefined),
+      cwd,
+    };
+    const wrapped =
+      backend.id === "macos"
+        ? sandboxCommand(seatbeltProfile(policy), shell, event.command)
+        : wrapShell(backend.wrap([shell, "-c", event.command], policy));
+    const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
     // Mark the wrapped command in the line itself: opencode may omit the shell event's `env`.
-    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${sandboxCommand(
-      seatbeltProfile(sandboxPolicy(workspace, ctx)),
-      shell,
-      event.command,
-    )}`;
-    if (event.env !== undefined) event.env.AI_FACTORY_SANDBOX = "wrapped";
+    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;
+    if (event.env !== undefined) {
+      event.env.AI_FACTORY_SANDBOX = "wrapped";
+      if (cache !== undefined) Object.assign(event.env, cache);
+    }
   }
 }
 

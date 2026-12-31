@@ -22,7 +22,17 @@ import { dirtyPaths } from "../git/repo.ts";
 import { graphRebuildReason, graphStatus } from "../graph/graph.ts";
 import { buildLock, type Lock, readLock } from "../lock/lock.ts";
 import { unadoptedChanges } from "../openspec/changes.ts";
-import { sandboxEnabled } from "../policy/sandbox.ts";
+import {
+  detectSandboxAvailability,
+  effectiveNetwork,
+  type SandboxAvailability,
+  type SandboxBackend,
+  type SandboxPolicy,
+  type SandboxSelection,
+  type SandboxSetting,
+  selectSandboxBackend,
+} from "../policy/sandbox.ts";
+import { containerBackend } from "../policy/sandbox-container.ts";
 import { parseScript, type Script } from "../policy/shell-parse.ts";
 import { PROFILES } from "../profiles/index.ts";
 import { credentialProviders } from "../runtime/credentials.ts";
@@ -31,10 +41,12 @@ import { driverAlive, readActive, readQueue } from "../state/active.ts";
 import { readOrCorrupt } from "../state/files.ts";
 import { scanRuns } from "../state/run.ts";
 import { checkTool, checkTools, compareVersions, type ToolName, toolEnv } from "../tools.ts";
+import { effectivePrices, priceFor } from "../usage/pricing.ts";
 import { FACTORY_VERSION, runVersion } from "../version.ts";
 import { GRAPHIFY, OPENCODE } from "../versions.ts";
 import { INSTALL_PATHS, planWorkspace } from "../workspace/sync.ts";
 import { prismaTypedSqlWarnings } from "./prisma.ts";
+import { runSandboxSelfTest, type SandboxSelfTestResult } from "./sandbox-selftest.ts";
 import { checkCommitSigning } from "./signing.ts";
 
 /**
@@ -725,6 +737,32 @@ function checkCaches(c: Checks, root: string): void {
   }
 }
 
+/** Warns for each configured model (roles, overrides, agents, fallback) without a price. */
+export function checkBudgetPrices(c: CheckSink, config: FactoryConfig): void {
+  c.in("budget");
+  const uses = new Map<string, string[]>();
+  const add = (model: string, where: string) => {
+    const list = uses.get(model);
+    if (list === undefined) uses.set(model, [where]);
+    else list.push(where);
+  };
+  for (const [where, model] of modelEntries(config)) add(model, where);
+  for (const model of config.models.fallback) add(model, "fallback");
+  for (const agent of config.agents) {
+    if (agent.model !== undefined) add(agent.model, `agent ${agent.id}`);
+  }
+  const prices = effectivePrices(config.tokens.prices);
+  for (const [model, where] of [...uses.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    if (priceFor(model, prices) !== undefined) continue;
+    c.add(
+      "warn",
+      "unpriced model",
+      `${model} has no built-in or configured price (used by ${where.join(", ")})`,
+      `add tokens.prices["${model}"] with input/output rates or choose a priced model`,
+    );
+  }
+}
+
 async function checkModels(c: Checks, root: string, config: FactoryConfig): Promise<void> {
   c.in("credentials");
   const configured = modelEntries(config);
@@ -906,25 +944,141 @@ function checkEnvironment(c: Checks, env: NodeJS.ProcessEnv): void {
     c.add("fail", "graphify env", "graphify runs without its safety variables", "report this bug");
 }
 
-function checkSandbox(c: Checks, config: FactoryConfig): void {
+/** The sink `checkSandbox` reports into; `Checks` implements it. */
+export interface CheckSink {
+  in(section: string): unknown;
+  add(status: CheckStatus, name: string, detail: string, fix?: string): void;
+}
+
+export interface SandboxCheckOptions {
+  /** Workspace root used when describing the active policy. */
+  readonly root?: string;
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly availability?: SandboxAvailability;
+  /** Injectable selection for tests; defaults to `selectSandboxBackend`. */
+  readonly selectBackend?: (
+    setting: SandboxSetting,
+    platform: NodeJS.Platform,
+    availability: SandboxAvailability,
+  ) => SandboxSelection;
+  /** Injectable self-test for tests; defaults to `runSandboxSelfTest`. */
+  readonly selfTest?: (
+    backend: SandboxBackend,
+    config: FactoryConfig,
+  ) => Promise<SandboxSelfTestResult>;
+}
+
+function sandboxUnavailableFix(setting: SandboxSetting, platform: NodeJS.Platform): string {
+  if (platform === "win32") {
+    switch (setting) {
+      case "docker":
+      case "podman":
+        return "run on macOS or Linux; the container backends need POSIX host paths";
+      case "off":
+      case "auto":
+      case "macos":
+      case "bubblewrap":
+        return "Windows has no sandbox backend; agent shells fall back to the parser and edit-scope check";
+      default: {
+        const unhandled: never = setting;
+        throw new Error(`unhandled sandbox setting: ${String(unhandled)}`);
+      }
+    }
+  }
+  switch (setting) {
+    case "off":
+      return 'set security.sandbox to "auto" (or "macos", "bubblewrap", "docker", "podman")';
+    case "auto":
+      if (platform === "darwin")
+        return "restore /usr/bin/sandbox-exec, or set security.sandbox to an available backend";
+      if (platform === "linux")
+        return "install bubblewrap (bwrap), or set security.sandbox to an available backend";
+      return 'set security.sandbox to "docker" or "podman" (or run on macOS/Linux where auto works)';
+    case "macos":
+      return platform === "darwin"
+        ? "restore /usr/bin/sandbox-exec, or set security.sandbox to an available backend"
+        : 'run on macOS, or set security.sandbox to "auto" or an available backend';
+    case "bubblewrap":
+      return platform === "linux"
+        ? "install bubblewrap (bwrap), or set security.sandbox to an available backend"
+        : 'run on Linux, or set security.sandbox to "auto" or an available backend';
+    case "docker":
+      return "install docker and put it on PATH";
+    case "podman":
+      return "install podman and put it on PATH";
+    default: {
+      const unhandled: never = setting;
+      throw new Error(`unhandled sandbox setting: ${String(unhandled)}`);
+    }
+  }
+}
+
+export async function checkSandbox(
+  c: CheckSink,
+  config: FactoryConfig,
+  options: SandboxCheckOptions = {},
+): Promise<void> {
   c.in("security");
-  if (config.security.sandbox === "off")
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const root = options.root ?? process.cwd();
+  const availability = options.availability ?? detectSandboxAvailability(platform, env, existsSync);
+  // Selection reads only the workspace setting: ignore the process nesting marker.
+  const selection = (options.selectBackend ?? selectSandboxBackend)(
+    config.security.sandbox,
+    platform,
+    availability,
+  );
+  const selected = selection.backend;
+  if (selected === undefined) {
+    const reason =
+      selection.reason ?? `security.sandbox is "${config.security.sandbox}": no backend selected`;
+    const detail =
+      config.security.sandbox === "off"
+        ? `${reason}; agent shells and gates run unsandboxed`
+        : reason;
+    c.add("warn", "sandbox", detail, sandboxUnavailableFix(config.security.sandbox, platform));
+    c.in("install");
+    return;
+  }
+  // The selected container runs the configured image, not the schema default.
+  const backend =
+    selected.id === "docker" || selected.id === "podman"
+      ? containerBackend(selected.id, { image: config.security.container.image })
+      : selected;
+  const policy: SandboxPolicy = {
+    workspace: root,
+    writable: [root],
+    network: effectiveNetwork(config.security.network, "shell"),
+    denySecretReads: true,
+  };
+  const network = policy.network ?? "allow";
+  const enforcement =
+    backend.id === "macos"
+      ? "writes, credential paths and git helpers are enforced; security.network is not enforced on macOS"
+      : `writes and credential paths are enforced; network ${network === "deny" ? "denied" : "allowed"}`;
+  let described: string;
+  try {
+    described = backend.describe(policy);
+  } catch (err: unknown) {
     c.add(
       "warn",
       "sandbox",
-      "off: agent shells and gates run unsandboxed",
-      'set security.sandbox to "auto"',
+      `container backend configuration is invalid: ${messageOf(err)}`,
+      "fix security.container.image",
     );
-  // Doctor reports the workspace setting; a doctor run inside a wrapped gate still says ok.
-  else if (sandboxEnabled(config.security.sandbox, process.platform, existsSync, {}))
-    c.add("ok", "sandbox", "agent shells and gates run under macOS sandbox-exec");
-  else
-    c.add(
-      "warn",
-      "sandbox",
-      `no OS sandbox on ${process.platform} yet: the shell parser, plugin, audit and git layers still apply`,
-      "run the factory on macOS for the sandbox (ADR-0026)",
-    );
+    c.in("install");
+    return;
+  }
+  c.add("ok", "sandbox", `agent shells and gates run under ${described}; ${enforcement}`);
+
+  const selfTest =
+    options.selfTest ??
+    ((chosen: SandboxBackend, cfg: FactoryConfig) =>
+      runSandboxSelfTest(chosen, { env, image: cfg.security.container.image }));
+  const result = await selfTest(backend, config);
+  c.add(result.status, "sandbox self-test", result.detail, result.fix);
   c.in("install");
 }
 
@@ -958,7 +1112,7 @@ export async function runDoctor(root: string): Promise<DoctorReport> {
     return { checks: c.list, gates: [], uninitialised };
   }
   c.add("ok", "config", `schemaVersion ${config.schemaVersion}, layout ${config.layout}`);
-  checkSandbox(c, config);
+  await checkSandbox(c, config, { root });
   checkEnvironment(c, process.env);
   const signing = await checkCommitSigning(root, config);
   c.in("tools").add(signing.status, "commit signing", signing.detail, signing.fix);
@@ -974,6 +1128,7 @@ export async function runDoctor(root: string): Promise<DoctorReport> {
   checkRelease(c, root, config);
   await checkArtifacts(c, root, config);
   checkCaches(c, root);
+  checkBudgetPrices(c, config);
   await checkModels(c, root, config);
   await checkGraph(c, root, config, lock);
   checkChanges(c, root);

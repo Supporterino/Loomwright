@@ -1,6 +1,12 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
+import {
+  type BudgetConfig,
+  type BudgetFigures,
+  type RunBudgetStatus,
+  runBudgetStatus,
+} from "@loomwright/core/budget/accounting";
 import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { eventLogPath, lastCompleteSeq } from "@loomwright/core/events/jsonl";
@@ -18,6 +24,7 @@ import {
 } from "@loomwright/core/usage/usage";
 import { type Command, type CommandOptions, type Io, parseCommandArgs } from "../command.ts";
 import { openReadOnlyFactory } from "./pipeline-commands.ts";
+import { budgetText } from "./usage.ts";
 
 async function workspace(io: Io): Promise<string> {
   const root = await findWorkspaceRoot(io.cwd);
@@ -78,6 +85,19 @@ function worktreesOf(root: string, id: string): string[] {
     );
 }
 
+function loadBudgetConfig(root: string): BudgetConfig | undefined {
+  try {
+    return loadConfig(root).config;
+  } catch {
+    // Status stays readable with a broken config; budget caps simply stay unresolved (P15).
+    return undefined;
+  }
+}
+
+function hasCap(figures: BudgetFigures): boolean {
+  return figures.cap.maxTokens !== undefined || figures.cap.maxCost !== undefined;
+}
+
 /** One frame of `status`; `--watch` calls this with a collecting `Io`. */
 function renderStatus(io: Io, root: string, positionals: readonly string[]): void {
   // Corrupt state files are shown, not fatal: status is how they are found (audit P15).
@@ -85,6 +105,7 @@ function renderStatus(io: Io, root: string, positionals: readonly string[]): voi
   const active = lock.value;
   const queued = readOrCorrupt(() => readQueue(root));
   const queue = queued.value?.entries.map((e) => e.changeId) ?? [];
+  const budgetConfig = loadBudgetConfig(root);
   const { runs, corrupt } =
     positionals.length > 0
       ? { runs: [requireRun(root, changeId("status", positionals))], corrupt: [] }
@@ -111,7 +132,7 @@ function renderStatus(io: Io, root: string, positionals: readonly string[]): voi
     if (runs.length === 0 && corrupt.length === 0)
       io.out('no changes yet (start one with `loomwright run "<request>"`)');
   }
-  for (const run of runs) printRun(io, root, run, active, queue.indexOf(run.id));
+  for (const run of runs) printRun(io, root, run, active, queue.indexOf(run.id), budgetConfig);
   for (const c of corrupt)
     io.out(`change ${c.id} — unreadable: ${c.error.message}\n  ${c.error.fix}`);
 }
@@ -122,6 +143,7 @@ function printRun(
   run: RunState,
   active: ActiveLock | undefined,
   queuePos: number,
+  budgetConfig: BudgetConfig | undefined,
 ): void {
   const role =
     active?.changeId === run.id
@@ -131,6 +153,17 @@ function printRun(
         : "not active";
   io.out(`change ${run.id} — ${run.phase} (${role}; factory ${run.factoryVersion})`);
   if (run.pausedReason) io.out(`  paused: ${run.pausedReason}`);
+  let budget: RunBudgetStatus | undefined;
+  try {
+    budget = runBudgetStatus(root, run.id, budgetConfig, run);
+  } catch {
+    // A corrupt usage/run ledger only hides the budget line; the rest of status stays readable.
+  }
+  if (budget !== undefined) {
+    const figures = budget.change;
+    if (hasCap(figures) || figures.pausedReason !== null)
+      io.out(`  budget: ${budgetText(figures)}`);
+  }
   const pending = run.clarifications.filter((c) => c.status === "pending");
   if (pending.length > 0) {
     const steps = [...new Set(pending.map((c) => c.step))];
@@ -171,8 +204,11 @@ function printRun(
     const repoWidth = Math.max(...run.tasks.map((t) => t.repo.length));
     for (const t of run.tasks) {
       const tokens = taskTokens.get(t.id);
+      const taskBudget = budget?.tasks[t.id];
+      const budgetPart =
+        taskBudget !== undefined && hasCap(taskBudget) ? ` · budget ${budgetText(taskBudget)}` : "";
       io.out(
-        `    ${ICON[t.status]} ${t.id.padEnd(idWidth)} ${t.repo.padEnd(repoWidth)} ${t.title} — ${taskDetail(run, t)}${tokens ? ` · ${formatTokens(tokens)} tok` : ""}`,
+        `    ${ICON[t.status]} ${t.id.padEnd(idWidth)} ${t.repo.padEnd(repoWidth)} ${t.title} — ${taskDetail(run, t)}${tokens ? ` · ${formatTokens(tokens)} tok` : ""}${budgetPart}`,
       );
       if (t.status !== "merged" && t.lastGateOutput) {
         for (const line of t.lastGateOutput.split("\n").slice(0, 5)) io.out(`        ${line}`);

@@ -2,6 +2,7 @@ import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 import { formatElapsed } from "../model/format.ts";
 import type { GateRow, TaskDetail as TaskDetailView } from "../model/view-model.ts";
+import { budgetText } from "../strings.ts";
 import type { GlyphSet } from "../theme/glyphs.ts";
 import type { ColorDepth } from "../theme/tokens.ts";
 import { ActivityTail } from "./activity.tsx";
@@ -29,6 +30,7 @@ const FACT_LABELS = [
   "agent",
   "model",
   "duration",
+  "budget",
 ] as const;
 
 interface GateWindow {
@@ -54,7 +56,7 @@ interface Fact {
 }
 
 function factsOf(detail: TaskDetailView, glyphs: GlyphSet): readonly Fact[] {
-  const { task, agent, retries } = detail;
+  const { task, agent, retries, budget } = detail;
   return [
     {
       label: "task",
@@ -76,6 +78,9 @@ function factsOf(detail: TaskDetailView, glyphs: GlyphSet): readonly Fact[] {
       value: agent === null || agent.durationMs === null ? "-" : formatElapsed(agent.durationMs),
       bold: false,
     },
+    ...(budget === null
+      ? []
+      : [{ label: "budget", value: budgetText(budget, glyphs), bold: false }]),
   ];
 }
 

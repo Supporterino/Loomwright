@@ -81,6 +81,27 @@ describe("installFor", () => {
     expect(finished.data.durationMs).toBeGreaterThanOrEqual(0);
   });
 
+  test("installFor passes the security config to the injected installer", async () => {
+    const root = makeRoot();
+    const config = configFor();
+    const seen: (FactoryConfig["security"] | undefined)[] = [];
+    const p = new Pipeline(root, config, {
+      runtime: new ScriptedRuntime(() => ({})),
+      out: () => {},
+      signal: new AbortController().signal,
+      heartbeatMs: 0,
+      install: async (_root, _dir, _repo, security) => {
+        seen.push(security);
+        return [okStep()];
+      },
+    });
+
+    const outcome = await installFor(p, "1.1", p.repo("app"), root);
+
+    expect(outcome.failure).toBeUndefined();
+    expect(seen).toEqual([config.security]);
+  });
+
   test("a failed install emits install.failed with the step's detail and no install.finished", async () => {
     const root = makeRoot();
     const sink = new MemorySink();

@@ -70,27 +70,59 @@ describe("review test-finding batching", () => {
   });
   afterEach(() => fx.cleanup());
 
-  test("Three rename findings make one task", async () => {
+  test("A review finding makes its file the touches", async () => {
+    const mulFinding: Finding = {
+      severity: "must",
+      file: "src/mul.ts",
+      line: 1,
+      what: "The helper multiplies two numbers.",
+      problem: "Multiplying by zero is not covered.",
+      fix: "Add a zero case.",
+      impact: "A regression would go unnoticed.",
+    };
+    const run = await approveWith(fx.root, [mulFinding]);
+    const task = run?.tasks.find((t) => t.id === "fix-app-1-1");
+    expect(task?.touches).toEqual(["src/mul.ts"]);
+    expect(pack(fx.root, "fix-app-1-1")).toContain(mulFinding.problem);
+  });
+
+  test("A finding without a file falls back to all files", async () => {
+    const noFileFinding: Finding = {
+      severity: "must",
+      what: "The helper returns a number.",
+      problem: "The helper has no documentation.",
+      fix: "Document it.",
+      impact: "Callers guess its contract.",
+    };
+    const run = await approveWith(fx.root, [noFileFinding]);
+    const task = run?.tasks.find((t) => t.id === "fix-app-1-1");
+    expect(task?.touches).toEqual(["**"]);
+  });
+
+  test("A batched test-finding task lists the group's files", async () => {
     const run = await approveWith(fx.root, [
       finding("src/a.test.ts", "rename alpha"),
       finding("src/b.test.ts", "rename beta"),
       finding("src/c.test.ts", "rename gamma"),
     ]);
-    const fixes = run?.tasks.filter((t) => t.kind === "review-fix").map((t) => t.id);
-    expect(fixes).toEqual(["fix-app-1-1"]);
+    const fixes = run?.tasks.filter((t) => t.kind === "review-fix") ?? [];
+    expect(fixes.map((t) => t.id)).toEqual(["fix-app-1-1"]);
+    expect(fixes[0]?.touches).toEqual(["src/a.test.ts", "src/b.test.ts", "src/c.test.ts"]);
     const text = pack(fx.root, "fix-app-1-1");
     for (const problem of ["rename alpha", "rename beta", "rename gamma"])
       expect(text).toContain(problem);
   });
 
-  test("Mixed findings stay separate", async () => {
+  test("Mixed findings keep separate touches", async () => {
     const run = await approveWith(fx.root, [
       finding("src/a.ts", "source problem"),
       finding("src/b.test.ts", "test problem one"),
       finding("src/c.test.ts", "test problem two"),
     ]);
-    const fixes = run?.tasks.filter((t) => t.kind === "review-fix").map((t) => t.id);
-    expect(fixes).toEqual(["fix-app-1-1", "fix-app-1-2"]);
+    const fixes = run?.tasks.filter((t) => t.kind === "review-fix") ?? [];
+    expect(fixes.map((t) => t.id)).toEqual(["fix-app-1-1", "fix-app-1-2"]);
+    expect(fixes[0]?.touches).toEqual(["src/a.ts"]);
+    expect(fixes[1]?.touches).toEqual(["src/b.test.ts", "src/c.test.ts"]);
     const source = pack(fx.root, "fix-app-1-1");
     expect(source).toContain("source problem");
     expect(source).not.toContain("test problem");

@@ -3,15 +3,16 @@ import { UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { quickChangeId, quickTask } from "@loomwright/core/pipeline/quick";
 import { type Command, type CommandOptions, parseCommandArgs } from "../command.ts";
-import { PROGRESS_OPTIONS, verbosityOf, withPipeline } from "./pipeline-commands.ts";
+import { PROGRESS_OPTIONS, parseMaxCost, verbosityOf, withPipeline } from "./pipeline-commands.ts";
 
-const HELP = `Usage: loomwright quick "<task>" [--repo <name>] [--agent <id>] [--no-review] [--verbose|--quiet]
+const HELP = `Usage: loomwright quick "<task>" [--repo <name>] [--agent <id>] [--no-review] [--max-cost <usd>] [--verbose|--quiet]
 
 The no-OpenSpec path: create a task/<slug> branch, implement, run the repository gates, run
 one review pass, then make one local commit. No spec, no approval hash, and no push.
 --agent selects a configured custom implementer. The branch stays checked out so you can
 inspect or amend it.
 
+  --max-cost <usd>  One-off quick cost cap in USD (exceeding it pauses the task, exit 6)
   --verbose         Also print one line per agent tool call and per gate
   --quiet           Only banners, commits, failures and the summary`;
 
@@ -23,6 +24,7 @@ const OPTIONS = {
   },
   agent: { type: "string", complete: "agent", description: "Configured custom implementer" },
   "no-review": { type: "boolean", default: false, description: "Skip the review pass" },
+  "max-cost": { type: "string", description: "One-off cost cap in USD" },
   ...PROGRESS_OPTIONS,
 } satisfies CommandOptions;
 
@@ -34,6 +36,7 @@ export const quickCommand: Command = {
   positionals: [{ name: "task", variadic: true }],
   async run(args, io) {
     const { values, positionals } = parseCommandArgs("quick", args, OPTIONS, true);
+    const maxCost = parseMaxCost("quick", values["max-cost"]);
     const task = positionals.join(" ").trim();
     if (task === "") throw new UsageError('quick: expected a task, e.g. "fix the login typo"');
     const verbosity = verbosityOf(values);
@@ -43,6 +46,7 @@ export const quickCommand: Command = {
         ...(values.repo === undefined ? {} : { repo: values.repo }),
         ...(values.agent === undefined ? {} : { agent: values.agent }),
         review: !values["no-review"],
+        ...(maxCost === undefined ? {} : { maxCost }),
       });
       io.out(`${result.ok ? "✓" : "✗"} ${result.repo} ${result.branch}: ${result.detail}`);
       // The ledger exists even when the task failed: the tokens were still spent.
@@ -55,6 +59,7 @@ export const quickCommand: Command = {
           `warning: could not record artifacts (${err instanceof Error ? err.message : String(err)}); run \`loomwright artifacts sync ${quickChangeId(task)}\``,
         );
       }
+      if (result.budgetExceeded === true) return ExitCode.Paused;
       return result.ok ? ExitCode.Ok : ExitCode.GateFailed;
     });
   },

@@ -30,7 +30,8 @@ Real model calls: it checks the tools the tasks need, prints an estimate and ask
   --suite NAME     Suite from bench.config.jsonc (default golden)
   --task ID,…      Only these tasks of the suite (comma list)
   --repeat N       Runs per task, 1-20 (default 1)
-  --max-cost USD   Refuse to start above this estimate; stop starting runs once spend reaches it
+  --max-cost USD   Refuse to start above this estimate; interrupt a run and stop starting
+                   further runs once spend reaches it
   --dir PATH       Bench directory (default packages/core/test/bench in a Loomwright checkout)
 
 Exit codes: 0 done (failed tasks included), 1 stopped at the cost cap, 2 usage, 3 invalid
@@ -192,12 +193,18 @@ export async function runBenchRun(
         }
         io.out(`▶ ${task.id} run ${n}/${repeat}`);
         let stillActive = false;
+        let budgetPaused = false;
+        const remaining = maxCost === undefined ? undefined : maxCost - spent;
         const record = await runGoldenTask({
           task,
           repeat: n,
           config,
           cli,
           io,
+          ...(remaining === undefined ? {} : { maxCost: remaining }),
+          onBudgetPaused: () => {
+            budgetPaused = true;
+          },
           onStillActive: () => {
             stillActive = true;
           },
@@ -207,8 +214,10 @@ export async function runBenchRun(
         // Saved after every run: an interrupted bench keeps what it paid for.
         // A run that outlived its abort keeps spending unseen, so no further run starts.
         if (stillActive) stoppedReason = "interrupted";
+        else if (maxCost !== undefined && (budgetPaused || spent >= maxCost))
+          stoppedReason = "cost-cap";
         writeResult(dir, stem, snapshot(null));
-        if (stillActive) break planning;
+        if (stoppedReason !== null) break planning;
       }
     }
   } finally {

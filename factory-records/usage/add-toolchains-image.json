@@ -1,0 +1,637 @@
+{
+  "version": 1,
+  "changeId": "add-toolchains-image",
+  "entries": [
+    {
+      "at": "2026-12-30T19:00:39.887Z",
+      "sessionId": "ses_d37acac57ffeRaNmGMnziac9fg",
+      "agent": "orchestrator",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "intake",
+      "kind": "step",
+      "usage": {
+        "input": 9011,
+        "output": 453,
+        "reasoning": 210,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:02:00.536Z",
+      "sessionId": "ses_d37ac9432ffezW046g6sZ6E5GE",
+      "agent": "explorer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "explore:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 104203,
+        "output": 5745,
+        "reasoning": 5502,
+        "cacheRead": 861952,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:05:56.174Z",
+      "sessionId": "ses_d37ab58cfffeVhtw2X2a6UBRUT",
+      "agent": "architect",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "design",
+      "kind": "step",
+      "usage": {
+        "input": 243958,
+        "output": 15592,
+        "reasoning": 21847,
+        "cacheRead": 1814784,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:10:19.870Z",
+      "sessionId": "ses_d37a75632ffe60f6bvPAQ276cq",
+      "agent": "architect",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "context-packs",
+      "kind": "step",
+      "usage": {
+        "input": 113507,
+        "output": 21403,
+        "reasoning": 17025,
+        "cacheRead": 2702848,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:14:04.378Z",
+      "sessionId": "ses_d37a3b685ffeR7NUcLbrhA6Wbz",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.3",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 58210,
+        "output": 3682,
+        "reasoning": 6923,
+        "cacheRead": 579584,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:38:24.920Z",
+      "sessionId": "ses_d37a3b684ffeSO5VeEKLklicr6",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 75648,
+        "output": 21657,
+        "reasoning": 39377,
+        "cacheRead": 3924224,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:43:56.143Z",
+      "sessionId": "ses_d3789a004ffeLK3BT5Qf0kV4Gq",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 44182,
+        "output": 4247,
+        "reasoning": 13899,
+        "cacheRead": 905984,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:46:43.173Z",
+      "sessionId": "ses_d37899fd3ffe5yqLKD6ppTlC83",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.5",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 239259,
+        "output": 7161,
+        "reasoning": 8917,
+        "cacheRead": 2163584,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:46:43.844Z",
+      "sessionId": "ses_d3783e97fffeb3xkPxoX1wYT6a",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.4",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 47974,
+        "output": 3422,
+        "reasoning": 896,
+        "cacheRead": 503808,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:47:04.896Z",
+      "sessionId": "ses_d378246a8ffemiaDnjiWoHdJzZ",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.5",
+      "kind": "conflict",
+      "usage": {
+        "input": 24256,
+        "output": 804,
+        "reasoning": 487,
+        "cacheRead": 66560,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:47:06.035Z",
+      "sessionId": "ses_d37824bc5ffeWR0vld8Vr2k42G",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.4",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 19928,
+        "output": 717,
+        "reasoning": 553,
+        "cacheRead": 80640,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:47:33.643Z",
+      "sessionId": "ses_d3781ef09ffeuhpHoOpU6rhUcw",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.4",
+      "kind": "conflict",
+      "usage": {
+        "input": 22093,
+        "output": 1018,
+        "reasoning": 861,
+        "cacheRead": 129792,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T19:59:13.819Z",
+      "sessionId": "ses_d37815f21ffefJbIIwnycGQWNE",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.6",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 101419,
+        "output": 7298,
+        "reasoning": 22077,
+        "cacheRead": 2071808,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-30T20:03:30.673Z",
+      "sessionId": "ses_d3776abeeffegaEBivDVNTs1R3",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 173752,
+        "output": 4110,
+        "reasoning": 34416,
+        "cacheRead": 2561280,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T08:54:38.080Z",
+      "sessionId": "ses_d34b1c837ffeQdtbLD56zAtJqN",
+      "agent": "architect",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "reword",
+      "kind": "step",
+      "usage": {
+        "input": 27480,
+        "output": 5478,
+        "reasoning": 2595,
+        "cacheRead": 196608,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T08:56:05.386Z",
+      "sessionId": "ses_d34b0b9fcffe7oLLUr5HWbTYno",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-1-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 46286,
+        "output": 3353,
+        "reasoning": 4687,
+        "cacheRead": 567040,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T08:59:12.641Z",
+      "sessionId": "ses_d34af8403ffeTPCyJoqjccoxFm",
+      "agent": "tester",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "test-loomwright",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 87118,
+        "output": 6422,
+        "reasoning": 16100,
+        "cacheRead": 2356736,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T08:59:51.256Z",
+      "sessionId": "ses_d34acdaddffextG3U05C2cfe0r",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-gap-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 34238,
+        "output": 2100,
+        "reasoning": 607,
+        "cacheRead": 189952,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:04:35.922Z",
+      "sessionId": "ses_d34ac0ed2ffeHs0EtT4Rc2j7Oo",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-gap-2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 40871,
+        "output": 3548,
+        "reasoning": 6089,
+        "cacheRead": 775424,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:09:17.546Z",
+      "sessionId": "ses_d34a795bffferXLkWwpNk4gI76",
+      "agent": "tester",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "test-loomwright",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 58001,
+        "output": 3453,
+        "reasoning": 5176,
+        "cacheRead": 637952,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:14:55.358Z",
+      "sessionId": "ses_d34a35100ffeMnTPACk4BuECGZ",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 157684,
+        "output": 4656,
+        "reasoning": 38174,
+        "cacheRead": 2124288,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:15:15.747Z",
+      "sessionId": "ses_d349e7636ffejF80GoJ3smNY7T",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-2-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 24822,
+        "output": 511,
+        "reasoning": 40,
+        "cacheRead": 89088,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:15:56.572Z",
+      "sessionId": "ses_d349de419ffe1FBg6HcJxm05fX",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-2-2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 25558,
+        "output": 1092,
+        "reasoning": 290,
+        "cacheRead": 114432,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:20:24.404Z",
+      "sessionId": "ses_d349d4028ffeYMxg3btyyWEd9k",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-2-3",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 52425,
+        "output": 3248,
+        "reasoning": 3200,
+        "cacheRead": 506368,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:24:59.803Z",
+      "sessionId": "ses_d34990e1cffet9fwpDJJ7GXtaf",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 264435,
+        "output": 3735,
+        "reasoning": 29383,
+        "cacheRead": 1782272,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:25:24.757Z",
+      "sessionId": "ses_d34953eddffeM0JhN5hpknaf1y",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-3-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 17690,
+        "output": 1323,
+        "reasoning": 614,
+        "cacheRead": 110848,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:30:41.691Z",
+      "sessionId": "ses_d3494a8d0ffexMRwJ2yQ3M5nuy",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-3-2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 45122,
+        "output": 3154,
+        "reasoning": 4503,
+        "cacheRead": 724480,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:37:26.619Z",
+      "sessionId": "ses_d348fb8a0ffeRZK4S6not8b8HA",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 192968,
+        "output": 6165,
+        "reasoning": 50330,
+        "cacheRead": 4285952,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:39:17.448Z",
+      "sessionId": "ses_d34885343ffeFee8d53fMU7WaN",
+      "agent": "architect",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "reword",
+      "kind": "step",
+      "usage": {
+        "input": 16208,
+        "output": 423,
+        "reasoning": 36,
+        "cacheRead": 44800,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:42:14.852Z",
+      "sessionId": "ses_d34861416ffek8hmbGYYQR6OTo",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-4-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 27382,
+        "output": 1649,
+        "reasoning": 2443,
+        "cacheRead": 221696,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:48:21.898Z",
+      "sessionId": "ses_d34853074ffeScVOOHd0ZFD24g",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 167165,
+        "output": 6145,
+        "reasoning": 46699,
+        "cacheRead": 4502016,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:49:36.525Z",
+      "sessionId": "ses_d347fdaeeffeUGCUQrBR4Hq5GD",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-5-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 42364,
+        "output": 3111,
+        "reasoning": 1305,
+        "cacheRead": 615424,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T09:53:42.916Z",
+      "sessionId": "ses_d347e88d0ffeOexFTYwvcu38UU",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-5-2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 28762,
+        "output": 2177,
+        "reasoning": 3599,
+        "cacheRead": 488960,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T10:00:12.581Z",
+      "sessionId": "ses_d347aaa9affeg4YL97Ba9kK4aJ",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 262354,
+        "output": 7093,
+        "reasoning": 37538,
+        "cacheRead": 6216192,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T10:00:33.715Z",
+      "sessionId": "ses_d3475024fffeAdw5K7yV1xO12C",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-6-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 20493,
+        "output": 1008,
+        "reasoning": 332,
+        "cacheRead": 146688,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T10:01:09.883Z",
+      "sessionId": "ses_d34747d73ffe1rmjRFrGPgp6m7",
+      "agent": "implementer-loomwright",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-loomwright-6-2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 15758,
+        "output": 1347,
+        "reasoning": 230,
+        "cacheRead": 65536,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T10:11:19.501Z",
+      "sessionId": "ses_d3473d4fbffei3PQSZ0yfH9Zvq",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:loomwright",
+      "kind": "step",
+      "usage": {
+        "input": 172746,
+        "output": 8505,
+        "reasoning": 79275,
+        "cacheRead": 9043968,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-31T10:17:00.029Z",
+      "sessionId": "ses_d3466095cffebziqggQ6Oj0u6f",
+      "agent": "architect",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "reword",
+      "kind": "step",
+      "usage": {
+        "input": 21890,
+        "output": 1307,
+        "reasoning": 1606,
+        "cacheRead": 75008,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    }
+  ],
+  "wastedReads": 66
+}

@@ -1,0 +1,22 @@
+## 1. loomwright
+
+- [x] 1.1 Add shared PATH binary lookup and use it in selection and both mount backends
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/policy/sandbox-lookup.ts, packages/core/src/policy/sandbox-select.ts, packages/core/src/policy/sandbox-container.ts, packages/core/src/policy/sandbox-bubblewrap.ts, packages/core/test/sandbox-select.test.ts, packages/core/test/sandbox-container.test.ts, packages/core/test/sandbox-bubblewrap.test.ts
+- [x] 1.2 Add shared host filesystem adapter and use it in container and bubblewrap
+  - repo: loomwright
+  - deps: 1.1
+  - touches: packages/core/src/policy/sandbox-mask.ts, packages/core/src/policy/sandbox-container.ts, packages/core/src/policy/sandbox-bubblewrap.ts, packages/core/test/sandbox-container.test.ts, packages/core/test/sandbox-bubblewrap.test.ts
+- [x] 1.3 Make doctor sandbox fixes Windows-aware and document the Windows guidance
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/doctor/doctor.ts, packages/core/test/doctor-sandbox.test.ts, docs/guide/configuration.md
+- [x] 1.4 Rebuild the plugin bundle with `bun run build:plugin`
+  - repo: loomwright
+  - deps: 1.1, 1.2
+  - touches: templates/plugin/factory-plugin.txt
+- [x] 1.5 Add a patch changeset
+  - repo: loomwright
+  - deps: none
+  - touches: .changeset/consolidate-sandbox-helpers.md

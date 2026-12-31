@@ -112,9 +112,9 @@ For example, 360000 input tokens and 40000 output tokens on a model priced 3 and
 
 `--max-cost <usd>` enforces a cap:
 - when the estimate is above the cap, or when a pinned model has no price, the run refuses to start (exit 4), because the estimate would be incomplete;
-- during the run, once the money spent so far reaches the cap, no further run starts. The bench saves the result with `"complete": false` and `"stoppedReason": "cost-cap"`, and the command exits 1. The bench never kills a run that is already going, so the final spend can pass the cap by up to one run.
+- during the run, the cap is enforced through the shared budget accounting: when the money spent so far reaches the cap, the bench interrupts the running turn and starts no further run. The bench saves the result with `"complete": false` and `"stoppedReason": "cost-cap"`, and the command exits 1. The interrupted turn can still report usage before it stops, so the final spend can pass the cap by that usage.
 
-Spent money is the cost that the ledger reports, or the cost that the bench computes from prices that the bench applies to the token counts (`costSource` is `reported`, `priced` or `unpriced`). Prices ignore cache discounts: cache reads and writes bill as input and reasoning tokens as output. The priced figure therefore leans high. Update `prices` when providers change theirs.
+Spent money is the cost that the ledger reports, or the cost that the bench computes from prices that the bench applies to the token counts (`costSource` is `reported`, `priced` or `unpriced`). Shared pricing bills cache reads and cache writes at their own rate when `prices` sets `cacheRead`/`cacheWrite`, and otherwise at the input rate; reasoning tokens bill as output. A price without cache rates therefore leans high. Update `prices` when providers change theirs.
 
 You start the manual workflow `.github/workflows/bench.yml` from the Actions tab (`workflow_dispatch`). It requires a `cost_cap` input and passes it as `--max-cost`. CI never runs the bench.
 

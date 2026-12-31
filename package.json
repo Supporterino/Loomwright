@@ -32,6 +32,8 @@
     "changeset": "changeset",
     "release:version": "changeset version && bun scripts/sync-version.ts && bun scripts/release-snapshot.ts",
     "build:plugin": "bun scripts/build-plugin.ts",
+    "image:build": "bun scripts/toolchains-image.ts build",
+    "image:check": "bun scripts/toolchains-image.ts check",
     "vendor:ponytail": "bun scripts/vendor-ponytail.ts"
   },
   "devDependencies": {

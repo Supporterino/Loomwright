@@ -32,7 +32,11 @@
     "reviewer": "opencode-go/deepseek-v4.1-flash",
     "implementer": "opencode-go/deepseek-v4.1-flash",
     "tester": "opencode-go/deepseek-v4.1-flash",
-    "explorer": "opencode-go/deepseek-v4.1-flash"
+    "explorer": "opencode-go/deepseek-v4.1-flash",
+    "roles": {},
+    "repos": {},
+    "agents": {},
+    "fallback": []
   },
 
   // Project bars injected into every session. Add docs/security.md, docs/go.md, etc.
@@ -60,10 +64,14 @@
 
   ],
 
+  // Parallelism caps: concurrent agents, gate processes and per-repo isolation.
   "parallel": { "maxAgents": 6, "maxGateProcesses": 3, "withinRepo": "worktrees" },
   // Per agent turn wall-clock limit in minutes; a timed-out turn is retried.
-  "runtime": { "turnTimeoutMinutes": 120 },
+  // Agent runtime adapter ("opencode") and per agent turn wall-clock limit in minutes.
+  "runtime": { "turnTimeoutMinutes": 120, "kind": "opencode" },
+  // Context and gate output limits; "report" records token usage.
   "tokens": { "mode": "report", "contextPackMaxTokens": 32000, "gateOutputMaxLines": 160 },
+  // Opt-in add-ons such as Ponytail; disable or adjust roles as needed.
   "addons": {
     "ponytail": {
       "enabled": true,
@@ -73,6 +81,7 @@
       "shortcutComments": "report"
     }
   },
+  // Per-change log retention and secret redaction.
   "logs": { "retentionDays": 14, "redact": true },
   // Per-change records. "local" keeps them in .factory/; "git" commits them under
   // factory-records/ so reports, approvals and usage survive a machine switch.
@@ -87,13 +96,20 @@
   // Web search provider for agents ("random" reuses an available provider) or false to disable it.
   "websearch": { "provider": "random" },
   // Task commits: "conventional" or "gitmoji"; scopes prefixes the repo name.
-  "commits": { "style": "gitmoji", "scopes": false },
+  // Task commits: "conventional" or "gitmoji"; subjectMaxLength caps the subject; scopes prefixes the repo name.
+  "commits": { "style": "gitmoji", "scopes": false, "subjectMaxLength": 72, "sign": "inherit" },
   // Agent-raised clarification during design, the reviewer loop and the no-spec quick task.
   // reviewRounds > 1 re-reviews every touched repo after a fix round until a pass is clean.
-  "workflow": { "refine": true, "clarifyRounds": 2, "reviewRounds": 10, "quick": { "enabled": true, "branchPrefix": "task/" } },
+  "workflow": { "refine": true, "clarifyRounds": 2, "reviewRounds": 10, "quick": { "enabled": true, "branchPrefix": "task/" }, "rewords": false, "clarifyTimeoutMinutes": 0 },
   // Detect release-please, goreleaser, changesets and forge CI (read-only).
   "release": { "detect": true },
 
   // Managed files the factory must never overwrite (workspace-relative paths).
-  "unmanaged": []
+  "unmanaged": [],
+  // Build outputs one repo produces that other repos consume.
+  "crossRepoArtifacts": [],
+  // `openspec validate` warnings that must not block a run.
+  "openspec": { "nonBlockingWarnings": [] },
+  // Opt-in opencode Code Mode (the `execute` tool) for eligible agents.
+  "codeMode": { "enabled": false }
 }

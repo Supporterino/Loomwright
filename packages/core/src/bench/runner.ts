@@ -16,11 +16,13 @@ import { cacheEnv } from "../gates/install.ts";
 import type { Io } from "../io.ts";
 import {
   checkoutPolicy,
+  effectiveNetwork,
+  type NetworkSetting,
+  type SandboxBackend,
   type SandboxSetting,
-  sandboxArgv,
-  sandboxEnabled,
-  seatbeltProfile,
+  selectSandboxBackend,
 } from "../policy/sandbox.ts";
+import { containerBackend, DEFAULT_CONTAINER_IMAGE } from "../policy/sandbox-container.ts";
 import { agentProcessEnv } from "../runtime/credentials.ts";
 import { loadRun, type RunState } from "../state/run.ts";
 import { opencodeGlobRegExp } from "../tasks/glob.ts";
@@ -203,6 +205,8 @@ export interface DriveOutcome {
   readonly specHash: string | null;
   readonly approved: boolean;
   readonly timedOut: boolean;
+  /** True when the run paused because its shared budget cap was exceeded. */
+  readonly budgetPaused: boolean;
   /** True when the aborted run had not stopped after the grace wait. */
   readonly stillActive: boolean;
   /** Settles (never rejects) once the last `loomwright` call of the run has returned. */
@@ -264,7 +268,10 @@ export async function driveChange(
   }
   ended = performance.now();
   // Read before the abort rewrites it: this is the phase the run reached.
-  phase = safeLoadRun(root, changeId)?.phase ?? "unknown";
+  const finalState = safeLoadRun(root, changeId);
+  phase = finalState?.phase ?? "unknown";
+  const budgetPaused =
+    !timedOut && finalState?.phase === "paused" && finalState.pausedReason === "budget";
   if (timedOut) {
     // Intake has no change id to abort, so cancel the signal first.
     ws.abort?.();
@@ -287,6 +294,7 @@ export async function driveChange(
     specHash: hash,
     approved,
     timedOut,
+    budgetPaused,
     stillActive,
     settled,
     error,
@@ -344,6 +352,21 @@ const lastBytes = (text: string, n: number): string => {
   return buf.length <= n ? text : buf.subarray(buf.length - n).toString("utf8");
 };
 
+function networkSetting(): NetworkSetting {
+  const value = process.env.AI_FACTORY_SANDBOX_NETWORK;
+  return value === "allow" || value === "install-only" || value === "deny" ? value : "allow";
+}
+
+function acceptBackend(setting: SandboxSetting): SandboxBackend | undefined {
+  const marker = process.env.AI_FACTORY_SANDBOX;
+  if (marker === "wrapped" || marker === "off") return undefined;
+  const backend = selectSandboxBackend(setting).backend;
+  if (backend === undefined) return undefined;
+  if (backend.id !== "docker" && backend.id !== "podman") return backend;
+  const image = process.env.AI_FACTORY_SANDBOX_IMAGE;
+  return containerBackend(backend.id, image === undefined || image === "" ? {} : { image });
+}
+
 /** Runs the task's `accept/run.sh` from the workspace root. */
 export async function runAccept(
   root: string,
@@ -354,34 +377,51 @@ export async function runAccept(
 ): Promise<{ passed: boolean; output: string }> {
   // Agent-written code runs here, sandboxed like the gates: only `root` is writable inside the
   // temp base (the parent of `root`), plus the shared caches.
-  const sandboxed = sandboxEnabled(sandbox);
+  const backend = acceptBackend(sandbox);
   const caches = cacheEnv(root, "accept");
-  const argv = ["sh", task.acceptScript];
-  const res = await exec(
-    sandboxed
-      ? sandboxArgv(
-          seatbeltProfile(checkoutPolicy(dirname(root), root, [join(root, ".factory", "cache")])),
-          argv,
-        )
-      : argv,
-    {
-      cwd: root,
-      // No provider keys or forge tokens, like the gates.
-      env: {
-        ...agentProcessEnv(),
-        ...caches,
-        // A wrapped child must not wrap again; macOS cannot nest sandbox-exec.
-        AI_FACTORY_SANDBOX: sandboxed ? "wrapped" : "off",
-        BENCH_PHASE: phase,
-        BENCH_CHANGE_ID: changeId ?? "",
-        BENCH_TASK_DIR: task.dir,
-      },
-      replaceEnv: true,
-      timeoutMs: task.acceptTimeoutSeconds * 1000,
-      // `go test`, `bun test` or `helm` children must die with the script on a timeout.
-      killProcessGroup: true,
-    },
+  const network = networkSetting();
+  const image = process.env.AI_FACTORY_SANDBOX_IMAGE;
+  const envImage = image === undefined || image === "" ? DEFAULT_CONTAINER_IMAGE : image;
+  // The script lives beside the task, outside the temp workspace the sandbox mounts, so pass
+  // its contents with `-c`; containers without stdin work too.
+  const argv = ["sh", "-c", readFileSync(task.acceptScript, "utf8")];
+  const basePolicy = checkoutPolicy(
+    dirname(root),
+    root,
+    [join(root, ".factory", "cache")],
+    process.env.HOME,
+    { network: effectiveNetwork(network, "gate") },
   );
+  // Containers forward only envPassthrough names; accept scripts read the BENCH_* variables.
+  const policy = {
+    ...basePolicy,
+    envPassthrough: [
+      ...(basePolicy.envPassthrough ?? []),
+      "BENCH_PHASE",
+      "BENCH_CHANGE_ID",
+      "BENCH_TASK_DIR",
+    ],
+  };
+  // No provider keys or forge tokens, like the gates.
+  const env = {
+    ...agentProcessEnv(),
+    ...caches,
+    // A wrapped child must not wrap again; macOS cannot nest sandbox-exec.
+    AI_FACTORY_SANDBOX: backend === undefined ? "off" : "wrapped",
+    AI_FACTORY_SANDBOX_NETWORK: network,
+    AI_FACTORY_SANDBOX_IMAGE: envImage,
+    BENCH_PHASE: phase,
+    BENCH_CHANGE_ID: changeId ?? "",
+    BENCH_TASK_DIR: task.dir,
+  };
+  const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy, env), {
+    cwd: root,
+    env,
+    replaceEnv: true,
+    timeoutMs: task.acceptTimeoutSeconds * 1000,
+    // `go test`, `bun test` or `helm` children must die with the script on a timeout.
+    killProcessGroup: true,
+  });
   const output = lastBytes(res.stdout + res.stderr, ACCEPT_OUTPUT_BYTES);
   return {
     passed: res.code === 0 && !res.timedOut,
@@ -414,8 +454,12 @@ export interface GoldenRunOptions {
   /** Default true. */
   readonly install?: boolean;
   readonly graceMs?: number;
+  /** Remaining USD budget for this run; enforced through the shared accounting. */
+  readonly maxCost?: number;
   /** Test hook: called with the temp base right after the workspace is built. */
   readonly onWorkspace?: (base: string) => void;
+  /** Called when the run paused because its shared budget cap was exceeded. */
+  readonly onBudgetPaused?: () => void;
   /** Called when the run outlived its abort: the caller must not start another run. */
   readonly onStillActive?: () => void;
 }
@@ -455,9 +499,20 @@ export async function runGoldenTask(opts: GoldenRunOptions): Promise<RunRecord> 
   let changeId: string | null = null;
   let stillRunning: Promise<void> | undefined;
   try {
+    // The throwaway workspace prices with the bench table; a cap enables the shared enforcement.
+    const overlay: JsoncEdit[] = [
+      { path: ["tokens", "prices"], value: opts.config.prices },
+      ...(opts.maxCost === undefined
+        ? []
+        : [
+            { path: ["tokens", "mode"], value: "enforce" },
+            { path: ["tokens", "budgets", "change", "maxCost"], value: opts.maxCost },
+          ]),
+    ];
     ws = await prepareWorkspace({
       fixture: BENCH_FIXTURES[task.fixture],
       models: opts.config.models,
+      overlay,
       label: `${task.id} #${opts.repeat}`,
       cli,
       io: opts.io,
@@ -472,6 +527,7 @@ export async function runGoldenTask(opts: GoldenRunOptions): Promise<RunRecord> 
       timeoutMs: task.timeoutSeconds * 1000,
       ...(opts.graceMs === undefined ? {} : { graceMs: opts.graceMs }),
     });
+    if (outcome.budgetPaused) opts.onBudgetPaused?.();
     changeId = outcome.changeId;
     const repos = workspaceRepos(root);
     const notes: string[] = [];

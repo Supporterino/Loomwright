@@ -1,0 +1,26 @@
+## 1. loomwright
+
+- [x] 1.1 Add findingTouches helper and unit tests
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/pipeline/prompts.ts, packages/core/test/prompts-env.test.ts
+- [x] 1.2 Use findingTouches for review-round fix tasks and the batched test-finding task
+  - repo: loomwright
+  - deps: 1.1
+  - touches: packages/core/src/pipeline/finish.ts
+- [x] 1.3 Use findingTouches for test-gap fix tasks
+  - repo: loomwright
+  - deps: 1.1
+  - touches: packages/core/src/pipeline/implement.ts
+- [x] 1.4 Extend review loop, batching and gap tests for per-finding touches and concurrent fixes
+  - repo: loomwright
+  - deps: 1.2, 1.3
+  - touches: packages/cli/test/review-loop.test.ts, packages/cli/test/review-test-batching.test.ts, packages/cli/test/test-gap-findings.test.ts
+- [x] 1.5 Add scheduler test for concurrent different-file fixes and serial same-file fixes
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/test/scheduler.test.ts
+- [x] 1.6 Amend ADR-0019, add ADR-0068 with its README row and a changeset
+  - repo: loomwright
+  - deps: none
+  - touches: docs/decisions/0019-pipeline.md, docs/decisions/0068-finding-scoped-fix-touches.md, docs/decisions/README.md, .changeset/finding-scoped-fix-touches.md

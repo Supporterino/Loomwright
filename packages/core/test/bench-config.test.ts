@@ -69,6 +69,25 @@ describe("parseBenchConfigText", () => {
     expect(config.thresholds.costUsd).toBe(0.25);
   });
 
+  test("prices accept shared cacheRead and cacheWrite rates", () => {
+    const config = parseBenchConfigText(
+      text({
+        prices: {
+          "p/a": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+          "p/r": { input: 1, output: 5 },
+        },
+      }),
+      BENCH_CONFIG_FILE,
+    );
+    expect(config.prices["p/a"]).toEqual({
+      input: 3,
+      output: 15,
+      cacheRead: 0.3,
+      cacheWrite: 3.75,
+    });
+    expect(config.prices["p/r"]).toEqual({ input: 1, output: 5 });
+  });
+
   test("scenario: An invalid model id is rejected", () => {
     const bad = raw();
     bad.models = { ...(bad.models as object), implementer: "nope" };

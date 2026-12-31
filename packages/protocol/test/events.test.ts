@@ -117,6 +117,9 @@ describe("event families", () => {
       "approval.requested",
       "approval.granted",
       "usage.delta",
+      "budget.warning",
+      "budget.exceeded",
+      "budget.raised",
       "progress.line",
       "heartbeat",
     ]);
@@ -216,6 +219,69 @@ describe("event families", () => {
     expect(RunEvent.safeParse({ ...event, v: PROTOCOL_VERSION }).success).toBe(true);
     const { changeDir: _changeDir, ...missingChangeDir } = event.data;
     expect(RunEvent.safeParse({ ...event, data: missingChangeDir }).success).toBe(false);
+  });
+
+  test("A budget warning event parses", () => {
+    const event = {
+      v: 1,
+      runId: "add-health",
+      seq: 4,
+      ts: "2026-12-31T10:00:00.000Z",
+      type: "budget.warning",
+      data: { scope: "change", limit: "tokens", spent: 800, cap: 1000, warnAt: 0.8 },
+    } as const;
+    const parsed = RunEvent.parse(event);
+    expect(parsed).toEqual(event);
+    expect(parsed.v).toBe(PROTOCOL_VERSION);
+    expect(PROTOCOL_VERSION).toBe(1);
+  });
+
+  test("budget.exceeded and budget.raised parse their fields", () => {
+    const exceeded = {
+      ...base(5),
+      type: "budget.exceeded",
+      data: {
+        scope: "task",
+        limit: "cost",
+        spent: 1.2,
+        cap: 1,
+        step: "implement",
+        task: "1.1",
+      },
+    } as const;
+    expect(RunEvent.parse(exceeded)).toEqual(exceeded);
+    const raised = {
+      ...base(6),
+      type: "budget.raised",
+      data: { limit: "cost", previousCap: 1, cap: 2 },
+    } as const;
+    expect(RunEvent.parse(raised)).toEqual(raised);
+    expect(
+      RunEvent.safeParse({
+        ...base(7),
+        type: "budget.warning",
+        data: { scope: "planet", limit: "tokens", spent: 1, cap: 2 },
+      }).success,
+    ).toBe(false);
+  });
+
+  test("usage.delta accepts an optional role", () => {
+    const usage = { input: 1, output: 2, reasoning: 0, cacheRead: 0, cacheWrite: 0, cost: 0.1 };
+    const withRole = {
+      ...base(1),
+      type: "usage.delta",
+      data: { step: "implement", role: "implementer", usage },
+    } as const;
+    const withoutRole = {
+      ...base(2),
+      type: "usage.delta",
+      data: { step: "implement", usage },
+    } as const;
+    expect(RunEvent.parse(withRole)).toEqual(withRole);
+    const parsed = RunEvent.parse(withoutRole);
+    expect(parsed).toEqual(withoutRole);
+    if (parsed.type !== "usage.delta") throw new Error("expected usage.delta");
+    expect(parsed.data.role).toBeUndefined();
   });
 
   test("Pending status is additive for the protocol: question.raised parses pending at version 1", () => {

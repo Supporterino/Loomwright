@@ -25,7 +25,7 @@
   - A failed dependency install blocks the task without spending budget.
 - **Review and tests.**
   - Once all tasks merged, each touched repo gets one reviewer pass and one tester task, both once per change.
-  - `must` and `should` findings become `fix-<repo>-<n>` tasks (touches `**`; the finding is their context pack). `nice` findings go to the report only.
+  - `must` and `should` findings become `fix-<repo>-<n>` tasks (the finding is their context pack). Their `touches` come from the finding's usable `file` via `findingTouches`, falling back to `["**"]` when no finding names a usable file (ADR-0068); test-gap `fix-<repo>-gap-<k>` tasks follow the same rule. `nice` findings go to the report only.
   - The tester task is `test-<repo>`.
   - A reviewer or contract reviewer that returns no handoff (crash, timeout, prose) is not a clean review: the change pauses and the repo is reviewed again on `resume` (audit P13).
   - Reviews start once every repo has merged, and the tester task follows its repo's review. This is deliberate (audit G9 asked): the reviewer sees the integrated change, and tests are not written for code that a review fix then rewrites. Starting per-repo reviews earlier would mean running the scheduler inside the review phase.

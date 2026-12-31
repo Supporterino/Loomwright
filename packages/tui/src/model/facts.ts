@@ -515,6 +515,38 @@ export function appendFacts(prior: EventFacts, events: readonly RunEvent[]): Eve
         );
         break;
       }
+      case "budget.warning":
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.task ?? event.data.step),
+            "budget",
+            `${event.data.limit} warning for ${event.data.scope}: ${event.data.spent}/${event.data.cap}`,
+          ),
+        );
+        break;
+      case "budget.exceeded":
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.task ?? event.data.step),
+            "budget",
+            `${event.data.limit} exceeded for ${event.data.scope}: ${event.data.spent}/${event.data.cap}`,
+          ),
+        );
+        break;
+      case "budget.raised":
+        activity.push(
+          line(
+            event,
+            "run",
+            "budget",
+            event.data.cap === undefined
+              ? `${event.data.limit} cap raised from ${event.data.previousCap}`
+              : `${event.data.limit} cap raised from ${event.data.previousCap} to ${event.data.cap}`,
+          ),
+        );
+        break;
       case "progress.line":
         activity.push(line(event, "run", "log", event.data.text));
         break;

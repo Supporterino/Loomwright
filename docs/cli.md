@@ -8,18 +8,25 @@ The old `ai-factory` binary still works as a deprecated alias until 2.0.0. It pr
 
 ## Exit codes
 
-| Code | Name          | Meaning                                                                     |
-| ---- | ------------- | --------------------------------------------------------------------------- |
-| 0    | Ok            | Success                                                                     |
-| 1    | Failure       | Unexpected internal failure or an unhandled tool error                      |
-| 2    | Usage         | Unknown command or flag, or a missing argument                              |
-| 3    | ConfigInvalid | `factory.config.jsonc` is missing, unparsable or fails validation           |
-| 4    | Precondition  | A precondition is not met (not initialised, dirty tree, missing tool)       |
-| 5    | GateFailed    | `gate`: a gate failed, is missing, timed out or was not check-only          |
-| 6    | Paused        | `run`/`approve`/`resume`: the change paused (report written) or was aborted |
-| 10   | Drift         | `detect --check` found differences                                          |
+| Code | Name          | Meaning                                                                                                                                              |
+| ---- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Ok            | Success                                                                                                                                              |
+| 1    | Failure       | Unexpected internal failure or an unhandled tool error; `bench run` exits 1 when it stops at its `--max-cost` cap                                    |
+| 2    | Usage         | Unknown command or flag, or a missing argument; invalid `--max-cost` or `--raise-budget` values also exit 2                                          |
+| 3    | ConfigInvalid | `factory.config.jsonc` is missing, unparsable or fails validation                                                                                    |
+| 4    | Precondition  | A precondition is not met (not initialised, dirty tree, missing tool); `resume` refuses a budget pause still over its cap with exit 4                |
+| 5    | GateFailed    | `gate`: a gate failed, is missing, timed out or was not check-only                                                                                   |
+| 6    | Paused        | `run`/`approve`/`resume`/`quick`: the change paused (report written) or was aborted; a budget pause sets reason `budget` and writes the pause report |
+| 10   | Drift         | `detect --check` found differences                                                                                                                   |
 
-The source of truth is `packages/core/src/exit-codes.ts`. Numbers are never reused.
+The source of truth is `packages/core/src/exit-codes.ts`. Numbers are never reused. A budget pause
+exits with exit code 6: when a task or change budget cap is exceeded, the change pauses with
+`pausedReason` `budget` and writes `.factory/reports/<id>-paused.md` (the final
+`.factory/reports/<id>.md` stays reserved for `done`). Exit code 2 is a usage error, including an
+invalid `--max-cost` or `--raise-budget` value; exit code 4 is a precondition refusal, including a
+plain `resume` of a budget pause whose cap is still exceeded. Capped budget scopes emit
+`budget.warning` at `tokens.budgets.warnAt`, `budget.exceeded` on a pause and `budget.raised` when
+`resume --raise-budget` lifts a cap.
 
 ## Environment variables
 
@@ -298,9 +305,10 @@ Shows the active change and its driver, the queue, and each change's details. Th
 - the full-suite result per repo, the contract gate results and the provisional pointer commit
 - the worktrees
 - corrupt run files, `active.lock` or `queue.json`, with how to recover (other changes still show)
+- when a change has a budget cap or paused for budget, a `budget:` line with spent tokens and cost, the effective cap, the spent percentage, a warning marker when spend reaches `tokens.budgets.warnAt` and the pause reason (`budget`). Task rows show their task budget when `tokens.budgets.task` sets a cap.
 - when a clarification is `pending`, an awaiting-answer line that names the step and the question count and shows `loomwright tui (Q)`: `awaiting answer: <step> — <n> question(s) (loomwright tui (Q))`
 
-`status --json` carries the pending clarification in the run document. When every clarification is `answered`, `skipped` or `unanswered`, `status` prints no awaiting-answer line for the run.
+`status --json` carries the pending clarification in the run document. When every clarification is `answered`, `skipped` or `unanswered`, `status` prints no awaiting-answer line for the run. It also carries each run's `budget` object with `change` and `tasks` entries, each holding `spent` (`tokens`, `cost`), `cap` (`maxTokens`, `maxCost`), `percent` (`tokens`, `cost`), `warning` and `pausedReason`.
 
 `--watch` reprints the same view after each event and at least once per `--interval` seconds (default 2), until Ctrl-C. The interval ensures an idle run still gets a fresh timestamp. On a terminal it clears the screen. When piped, it prints a separator between frames, so a second terminal can watch a long run.
 
@@ -368,8 +376,9 @@ Reports every token and cost the factory has spent in this workspace. The total 
 - The human report shows the total (tokens, cache reads, output, cost), sessions, changes, the period, retry overhead and wasted re-reads.
 - The command lists a corrupt ledger on stderr and skips it; the rest still aggregates. Missing usage is not an error: `usage` prints `no usage recorded yet`.
 - `usage` reads state only. It works without a valid config and never blocks a run.
+- For each change or quick task, the human report prints a `budget <id>:` line with spent tokens and cost, the effective cap, spent percentage, a warning marker at `tokens.budgets.warnAt` and the pause reason (`budget`). Changes use `tokens.budgets.change`; quick tasks use `tokens.budgets.quick`. A ledger with run state is always treated as a change, even when its id starts with `quick-`; the id prefix is only a fallback for ledgers without run state.
 
-The JSON shape is versioned (`version: 1`). It contains `totalTokens`, `sessions`, `changes`, `byChange`, `sessionsByChange`, `byAgent`, `byModel`, `byDay`, `retryOverhead`, `wastedReads`, `filters` and `corrupt`.
+The JSON shape is versioned (`version: 1`). It contains `totalTokens`, `sessions`, `changes`, `byChange`, `sessionsByChange`, `byAgent`, `byModel`, `byDay`, `retryOverhead`, `wastedReads`, `filters`, `corrupt` and a `budgets` map keyed by change id whose entries carry `spent`, `cap`, `percent`, `warning` and `pausedReason`.
 
 ## artifacts
 
@@ -436,18 +445,21 @@ Asks a few scope, out-of-scope, verification and constraint questions. It then w
 ## quick
 
 ```
-loomwright quick "<task>" [--repo <name>] [--agent <id>] [--no-review] [--verbose|--quiet]
+loomwright quick "<task>" [--repo <name>] [--agent <id>] [--no-review] [--max-cost <usd>] [--verbose|--quiet]
 ```
 
 Runs the no-OpenSpec path. It creates a `task/<slug>` branch (prefix from `workflow.quick.branchPrefix`), implements the task, runs the repository gates, runs one review pass and makes one local commit. It still applies the factory's edit scope, secret rules and gates. It skips only the spec and approval hash. The branch stays checked out.
 
+`--max-cost <usd>` is a one-off quick cost cap: a positive number that overrides `tokens.budgets.quick.maxCost` for this invocation and enables cost enforcement for that cap even when `tokens.mode` is `"report"`. Exceeding it stops the quick task with a budget failure and exits with exit code 6 (a budget pause). A zero, negative or non-numeric value exits 2 and names `--max-cost`.
+
 ## run
 
 ```
-loomwright run "<request>" [--request <file>] [--request-file <file>] [--no-interactive] [--rewords] [--verbose|--quiet]
+loomwright run "<request>" [--request <file>] [--request-file <file>] [--no-interactive] [--rewords] [--max-cost <usd>] [--verbose|--quiet]
 ```
 
 Starts a change and runs it up to spec approval. `--request` reads the request from a file (for example a file written by `refine`). `--request-file` does the same and is the flag to use for a request with backticks, quotes or `$`, which a shell would mangle on the command line. It refuses a positional request or `--request` next to it. See [Requests with backticks or quotes](#requests-with-backticks-or-quotes).
+`--max-cost <usd>` is a one-off change cost cap: a positive number that overrides `tokens.budgets.change.maxCost` for this invocation and enables cost enforcement for that cap even when `tokens.mode` is `"report"`. The run state records the one-off cap so `resume` keeps it. Exceeding it pauses the change with reason `budget`, writes `.factory/reports/<id>-paused.md` and exits with exit code 6 (a budget pause). A zero, negative or non-numeric value exits 2 and names `--max-cost`.
 1. Run intake with the orchestrator: change id, summary and likely repos.
 2. Create `change/<id>` in the AI repo before design.
 3. Run explorers per likely repo in parallel.
@@ -537,10 +549,12 @@ The command shows the diff it is accepting. Use it after you edit the spec by ha
 ## resume
 
 ```
-loomwright resume <change-id> [--rewords] [--verbose|--quiet]
+loomwright resume <change-id> [--rewords] [--raise-budget <tokens|cost>] [--verbose|--quiet]
 ```
 
 Continues a paused, aborted, interrupted or queued change from its last consistent state. `--rewords` turns the mode on for that run before driving; a later resume without the flag keeps it. The command re-checks the spec against its approval first. Any edit other than a task checkbox voids the approval (`reapprove` accepts an intended edit). A change paused on spec findings stays paused until `reword` or `reapprove` clears them.
+
+When a change paused for `budget`, plain `resume` recomputes ledger totals and refuses with exit 4 (precondition) when the exceeded change cap is still over, naming the cap and `--raise-budget`; it starts no agent work and changes no phase. If the paused cap is a one-off `run --max-cost` cap, the refusal and pause report name that one-off cap and omit raising `tokens.budgets.change.maxCost`, which the run ignores. `--raise-budget <tokens|cost>` lifts that change-level cap for this run only, records the choice in run state and emits a `budget.raised` event with the limit and previous cap; the configured cap in `factory.config.jsonc` stays untouched. Any value other than `tokens` or `cost` is a usage error (exit 2) naming `tokens` and `cost`. Raising the wrong limit still exits 4 when the exceeded cap is unchanged. Plain `resume` (with or without `--raise-budget`) also refuses with exit 4 while a failed task's spend is still over `tokens.budgets.task`, naming the task cap, the config key and the retry command without changing the phase or pause report; raise the cap above the task's cumulative spend in `factory.config.jsonc`, then retry the failed task and resume: `loomwright retry <id> --task <n>`, then `loomwright resume <id>`. A budget pause report is written to `.factory/reports/<id>-paused.md` with the cap, spend by role and task, and the exact recovery steps: `loomwright resume <id> --raise-budget <tokens|cost>` for a change cap, or the task cap raise, `loomwright retry <id> --task <n>` and `loomwright resume <id>` for a task cap. The final `.factory/reports/<id>.md` stays reserved for `done`.
 
 Before it drives, `resume` compares the config's `gates` section with the change's gate snapshot. On a difference, it prints ``⚠ gate settings differ from the snapshot; run `loomwright gates refresh <id>` to use them``. It never changes the snapshot itself.
 
@@ -582,7 +596,7 @@ Runs the golden tasks of a suite (default `golden`, ten fixed changes) one by on
 
 Before it prints the estimate, it checks the tools the tasks need (`bun`, `go`, `helm`, …), so a missing tool never costs a confirmation. It then asks for confirmation unless you pass `--yes`.
 
-`--max-cost` refuses to start when the estimate is above the cap or a pinned model has no price. It stops starting runs once the spend reaches the cap; it does not kill a run that is going.
+`--max-cost` refuses to start when the estimate is above the cap or a pinned model has no price. It also interrupts a running turn when spend reaches the cap during a run and stops starting further runs. Stopping at the cap keeps exit code 1 and sets `"stoppedReason": "cost-cap"`.
 
 The command writes results to `docs/bench/<utc-date>-<suite>[-n].json` and `.md` and rewrites them after every run (`"complete": false` and `"stoppedReason": "cost-cap"` when stopped at the cap, `"interrupted"` after Ctrl-C). `--suite ponytail` is not accepted here; use `bench ponytail`.
 

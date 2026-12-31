@@ -210,4 +210,11 @@ describe("globs", () => {
     expect(touchesOverlap(["a/**", "b.go"], ["c/**", "b.go"])).toBe(true);
     expect(touchesOverlap(["a/**"], ["c/**"])).toBe(false);
   });
+
+  test("the ** fallback overlaps every other touch", () => {
+    expect(globsOverlap("**", "src/a.ts")).toBe(true);
+    expect(globsOverlap("src/a.ts", "**")).toBe(true);
+    expect(touchesOverlap(["**"], ["src/a.ts"])).toBe(true);
+    expect(touchesOverlap(["src/a.ts"], ["**"])).toBe(true);
+  });
 });

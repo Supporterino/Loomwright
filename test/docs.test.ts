@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { bundlePlugin } from "../scripts/build-plugin.ts";
 import { headerLine } from "../scripts/e2e-header.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -513,7 +514,30 @@ describe("documentation", () => {
     const after = read("docs/architecture.md");
 
     const tableRows = (text: string) => text.split("\n").filter((line) => line.startsWith("|"));
-    expect(tableRows(after)).toEqual(tableRows(before));
+    const beforeRows = tableRows(before);
+    const afterRows = tableRows(after);
+    expect(afterRows).toHaveLength(beforeRows.length);
+    const headerRow =
+      "| Rule                                                                                                                          | Plugin                                                                                      | opencode permissions                   | OS sandbox (macOS, Linux, containers)                                                          | CLI                                                                                                        | git                                  |";
+    const pushRow =
+      "| No `git push`                                                                                                                 | parsed blocklist (incl. `-c`/env/option evasions)                                           | `git push*` deny                       | no credential helpers or port 22 (macOS); helpers and SSH disabled (Linux, containers)         | gates and installs get the push block too                                                                  | push URLs rewritten, `pre-push` hook |";
+    // The token-spend row changed under ADR-0067; padding varies with the CLI column width.
+    const normalizeRow = (row: string | undefined) => (row ?? "").replace(/\s+/g, " ").trim();
+    const tokenRow =
+      '| Token spend (ADR-0067) | — | — | — | ledger records usage; `"report"` (default) is non-blocking, `"warn"` warns and `"enforce"` pauses on an exceeded cap | — |';
+    for (const [index, row] of beforeRows.entries()) {
+      if (row.startsWith("| Rule")) {
+        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(headerRow));
+      } else if (row.startsWith("| No `git push`")) {
+        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(pushRow));
+      } else if (row.startsWith("| Usage never blocks")) {
+        expect(normalizeRow(afterRows[index])).toBe(tokenRow);
+      } else if (/^\|[-| ]+\|$/.test(row)) {
+        expect(afterRows[index]).toMatch(/^\|[-| ]+\|$/);
+      } else {
+        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(row));
+      }
+    }
 
     const fences = (text: string) => text.match(/```[^\n]*\n[\s\S]*?```/g) ?? [];
     expect(fences(after)).toEqual(fences(before));
@@ -525,7 +549,29 @@ describe("documentation", () => {
     expect(transitions(after)).toEqual(transitions(before));
 
     const inlineTokens = (text: string) => [...new Set(text.match(/`[^`\n]+`/g) ?? [])].sort();
-    expect(inlineTokens(after)).toEqual(inlineTokens(before));
+    expect(inlineTokens(after)).toEqual(
+      [
+        ...new Set([
+          ...inlineTokens(before),
+          '`"allow"`',
+          '`"auto"`',
+          "`/tmp`",
+          "`build`",
+          "`bwrap`",
+          "`security.container.image`",
+          "`security.network`",
+          '`"report"`',
+          '`"warn"`',
+          '`"enforce"`',
+          "`change`",
+          "`task`",
+          "`tokens.mode`",
+          "`tokens.budgets`",
+          "`tokens.budgets.warnAt`",
+          "`tokens.prices`",
+        ]),
+      ].sort(),
+    );
 
     const links = (text: string) =>
       [...text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]);
@@ -2391,6 +2437,18 @@ describe("guide change flow", () => {
       "artifacts.*",
       "graph.exclude",
       "security.sandbox",
+      "security.network",
+      "security.container.image",
+      "bubblewrap",
+      "docker",
+      "podman",
+      "macos",
+      '"off"',
+      '"allow"',
+      '"install-only"',
+      '"deny"',
+      "loomwright/toolchains:latest",
+      ".factory/cache",
       "websearch",
       "codeMode.enabled",
       "unmanaged[]",
@@ -2415,6 +2473,202 @@ describe("guide change flow", () => {
       expect(page, term).toContain(term);
     expect(page).toContain("keeps your comments");
     expect(page).toContain("never touches");
+  });
+
+  // scenario: configuration guide lists the new keys and defaults
+  test("configuration guide lists the sandbox keys and defaults", () => {
+    const page = read("docs/guide/configuration.md");
+    const keyRow = (key: string): string => {
+      const line = page.split("\n").find((candidate) => candidate.startsWith(`| \`${key}\``));
+      expect(line, key).toBeDefined();
+      return line ?? "";
+    };
+    const sandbox = keyRow("security.sandbox");
+    for (const term of ['"auto"', '"bubblewrap"', '"docker"', '"podman"', '"macos"', '"off"'])
+      expect(sandbox, term).toContain(term);
+    const network = keyRow("security.network");
+    for (const term of ['"allow"', '"install-only"', '"deny"', "macOS does not enforce"])
+      expect(network, term).toContain(term);
+    const image = keyRow("security.container.image");
+    expect(image).toContain("loomwright/toolchains:latest");
+    expect(image).toContain("must contain the repository toolchains");
+    for (const cache of [
+      "npm_config_cache",
+      "npm_config_store_dir",
+      "BUN_INSTALL_CACHE_DIR",
+      "YARN_CACHE_FOLDER",
+      "UV_CACHE_DIR",
+      "GOMODCACHE",
+      "GOCACHE",
+      "GOLANGCI_LINT_CACHE",
+      "CARGO_TARGET_DIR",
+    ])
+      expect(page, cache).toContain(cache);
+    expect(page).toContain(".factory/cache");
+    expect(page).toContain("absent protected path");
+    expect(page).toContain("Seatbelt denies those writes by path even when absent");
+  });
+
+  // scenario: the image requirement is documented
+  test("configuration guide documents the container image requirement", () => {
+    const page = read("docs/guide/configuration.md");
+    const image =
+      page.split("\n").find((line) => line.startsWith("| `security.container.image`")) ?? "";
+    expect(image).toContain("must contain the repository toolchains");
+    expect(image).toContain("does not build images");
+    expect(image).toContain("--pull=never");
+  });
+
+  // scenario: macOS documentation is honest
+  test("configuration guide states the macOS network limit honestly", () => {
+    const page = read("docs/guide/configuration.md");
+    const network = page.split("\n").find((line) => line.startsWith("| `security.network`")) ?? "";
+    expect(network).toContain("macOS does not enforce `security.network`");
+    expect(network).toContain("port-22");
+    expect(network).toContain("credential-helper denies");
+  });
+
+  // scenario: troubleshooting covers Linux denial text
+  // scenario: troubleshooting table carries Linux denials
+  test("troubleshooting covers Linux sandbox denial text", () => {
+    const page = read("docs/guide/troubleshooting.md");
+    const row = page.split("\n").find((line) => line.includes("`Operation not permitted`")) ?? "";
+    for (const term of [
+      "Operation not permitted",
+      "macOS",
+      "Permission denied",
+      "Read-only file system",
+      "security.sandbox",
+      "ADR-0065",
+    ])
+      expect(row, term).toContain(term);
+  });
+
+  // scenario: install page mentions the Linux and container prerequisites
+  test("install guide names the sandbox prerequisites", () => {
+    const page = read("docs/guide/install.md");
+    expect(page).toContain("bubblewrap");
+    expect(page).toContain("container backend");
+    expect(page).toContain("must contain the repository toolchains");
+  });
+
+  // scenario: the ADR exists, is valid and indexed
+  test("ADR-0065 is valid and indexed", () => {
+    const adr = read("docs/decisions/0065-linux-and-container-sandbox-backends.md");
+    expect(adr.startsWith("# 0065 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of [
+      "sandbox-exec",
+      "bwrap",
+      "docker",
+      "podman",
+      "ADR-0026",
+      "security.sandbox",
+      "security.network",
+      "security.container.image",
+    ])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain(
+      "| [0065](0065-linux-and-container-sandbox-backends.md)",
+    );
+  });
+
+  // scenario: the ADR states the limits honestly
+  test("ADR-0065 states the threat model and limits honestly", () => {
+    const adr = read("docs/decisions/0065-linux-and-container-sandbox-backends.md");
+    expect(adr).toContain("not a boundary against a malicious model with root-equivalent access");
+    expect(adr).toContain('`security.network: "allow"`');
+    expect(adr).toContain("network exfiltration");
+    expect(adr).toContain("Windows has no backend");
+    expect(adr).toContain("macOS does not enforce `security.network` beyond the existing port-22");
+    expect(adr).toContain("credential-helper");
+    expect(adr).toContain("Protected worktree paths that do not exist");
+    expect(adr).toContain("Seatbelt denies writes by path even when the path is absent");
+  });
+
+  // scenario: ADR-0065 supersedes the platform consequence
+  test("ADR-0065 supersedes the ADR-0026 platform consequence", () => {
+    const adr = read("docs/decisions/0065-linux-and-container-sandbox-backends.md");
+    expect(adr).toContain("Linux runs bubblewrap");
+    expect(adr).toContain("macOS and Linux can select");
+    expect(adr).toContain("Docker or Podman");
+    expect(adr).toContain("fall back to the shell parser and edit-scope check");
+    expect(adr).toContain("extends and supersedes");
+    expect(adr).not.toContain("Loomwright");
+    const older = read("docs/decisions/0026-hardening-and-sandbox.md");
+    expect(older).toContain("extended by ADR-0065");
+    expect(older).not.toContain("Loomwright");
+  });
+
+  // scenario: architecture page names every backend family
+  test("architecture page names every sandbox backend family", () => {
+    const architecture = read("docs/architecture.md");
+    expect(architecture).toContain("sandbox-exec");
+    expect(architecture).toContain("bwrap");
+    expect(architecture).toContain("Docker/Podman");
+    expect(architecture).not.toContain("No sandbox outside macOS");
+    expect(architecture).not.toContain("where there is no sandbox (Linux today)");
+  });
+
+  // scenario: the changeset is minor
+  test("the sandbox backend release is minor", () => {
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.10.0");
+    const end = changelog.indexOf("## 1.9.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
+    for (const term of ["bubblewrap", "containers", "security.network"])
+      expect(minor, term).toContain(term);
+  });
+
+  // scenario: the plugin bundle is current and docs tests assert the change
+  test("scenario: the plugin bundle is current and docs tests assert the change", async () => {
+    expect(read("templates", "plugin", "factory-plugin.txt")).toBe(await bundlePlugin());
+    const source = read("test", "docs.test.ts");
+    const cut = source.indexOf(
+      'test("scenario: the plugin bundle is current and docs tests assert the change"',
+    );
+    expect(cut).toBeGreaterThan(0);
+    const before = source.slice(0, cut);
+    for (const term of [
+      '"security.network"',
+      '"security.container.image"',
+      "docs/decisions/0065-linux-and-container-sandbox-backends.md",
+      "the sandbox backend release is minor",
+    ])
+      expect(before, term).toContain(term);
+  });
+
+  // scenario: docs tests include the new keys
+  test("scenario: docs tests include the new keys", () => {
+    const source = read("test", "docs.test.ts");
+    const cut = source.indexOf('test("scenario: docs tests include the new keys"');
+    expect(cut).toBeGreaterThan(0);
+    const before = source.slice(0, cut);
+    for (const term of [
+      '"security.sandbox"',
+      '"security.network"',
+      '"security.container.image"',
+      '"auto"',
+      '"bubblewrap"',
+      '"docker"',
+      '"podman"',
+      '"macos"',
+      '"off"',
+    ])
+      expect(before, term).toContain(term);
+  });
+
+  test("deprecations documents the sandbox handshake names", () => {
+    const doc = read("docs/deprecations.md");
+    expect(doc).toContain("AI_FACTORY_SANDBOX_NETWORK");
+    expect(doc).toContain("AI_FACTORY_SANDBOX_IMAGE");
+    for (const token of ["seatbelt", "bubblewrap", "docker", "podman"])
+      expect(doc, token).toContain(token);
   });
 
   test("omitted keys are documented and the mismatch is noted", () => {
@@ -2729,5 +2983,136 @@ describe("guide change flow", () => {
     expect(
       changed.filter((file) => file === "package.json" || file.endsWith("/package.json")),
     ).toEqual([]);
+  });
+
+  // scenario: Docs describe the budget behaviour
+  test("scenario: Docs describe the budget behaviour", () => {
+    for (const file of [
+      "docs/cli.md",
+      "docs/guide/configuration.md",
+      "README.md",
+      "docs/events.md",
+    ]) {
+      const text = read(file);
+      for (const term of [
+        "budget.warning",
+        "budget.exceeded",
+        "budget.raised",
+        "--max-cost",
+        "--raise-budget",
+        "budgets.warnAt",
+        "exit code 6",
+        "budget pause",
+      ])
+        expect(text, `${file}: ${term}`).toContain(term);
+    }
+
+    const cli = read("docs/cli.md");
+    const exitRow = cli.split("\n").find((line) => line.startsWith("| 6 "));
+    expect(exitRow).toBeDefined();
+    expect(exitRow).toContain("budget");
+    expect(cli).toContain("--max-cost <usd>");
+    expect(cli).toContain("--raise-budget <tokens|cost>");
+    expect(cli).toContain("loomwright resume <id> --raise-budget <tokens|cost>");
+    expect(cli).toContain(".factory/reports/<id>-paused.md");
+    expect(cli).toContain('"stoppedReason": "cost-cap"');
+
+    const config = read("docs/guide/configuration.md");
+    for (const term of [
+      "schemaVersion` `5`",
+      "tokens.mode",
+      "tokens.prices",
+      "tokens.budgets.warnAt",
+      "contextPackMaxTokens",
+      "gateOutputMaxLines",
+      "8000",
+      "80",
+    ])
+      expect(config, term).toContain(term);
+
+    const events = read("docs/events.md");
+    expect(events).toContain("display-only");
+    expect(events).toContain("RunSnapshot");
+    expect(events).toContain("role?");
+    expect(events).toContain("previousCap");
+
+    const tui = read("docs/tui.md");
+    expect(tui).toContain("Factory.status()");
+    expect(tui).toContain("never reads budget or usage files directly");
+    expect(tui).toContain("budget warning");
+  });
+
+  // scenario: ADR-0067 is valid and indexed
+  test("scenario: ADR-0067 is valid and indexed", () => {
+    const adr = read("docs/decisions/0067-token-cost-budgets.md");
+    expect(adr.startsWith("# 0067 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of [
+      "tokens.mode",
+      "tokens.budgets",
+      "tokens.prices",
+      "budget.warning",
+      "budget.exceeded",
+      "budget.raised",
+      "--raise-budget",
+      ".factory/reports/<id>-paused.md",
+      "display-only",
+      "exit code 6",
+    ])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    const index = read("docs/decisions/README.md");
+    expect(index).toContain("| [0067](0067-token-cost-budgets.md)");
+    expect(index).toContain("Token and cost budgets");
+  });
+
+  // scenario: A minor changeset is present
+  test("scenario: A minor changeset is present", () => {
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.10.0");
+    const end = changelog.indexOf("## 1.9.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
+    for (const term of [
+      "tokens.mode",
+      "tokens.budgets",
+      "tokens.prices",
+      "--max-cost",
+      "--raise-budget",
+      "exit code 6",
+    ])
+      expect(minor, term).toContain(term);
+  });
+
+  // scenario: ADR-0068 is indexed and names the escape hatch
+  test("scenario: ADR-0068 is indexed and names the escape hatch", () => {
+    const adr = read("docs/decisions/0068-finding-scoped-fix-touches.md");
+    expect(adr.startsWith("# 0068 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of ["findingTouches", '["**"]', "--add-touch"])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    const index = read("docs/decisions/README.md");
+    expect(index).toContain("| [0068](0068-finding-scoped-fix-touches.md)");
+    expect(index).toContain("Finding-scoped fix touches");
+  });
+
+  // scenario: ADR-0019 and a changeset are amended
+  test("scenario: ADR-0019 and a changeset are amended", () => {
+    const adr = read("docs/decisions/0019-pipeline.md");
+    expect(adr).toContain("findingTouches");
+    expect(adr).toContain('["**"]');
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.10.0");
+    const end = changelog.indexOf("## 1.9.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
+    expect(minor).toContain("findingTouches");
   });
 });

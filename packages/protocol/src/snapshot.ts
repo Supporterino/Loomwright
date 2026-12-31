@@ -247,6 +247,9 @@ export function reduce(events: readonly RunEvent[], from?: RunSnapshot): RunSnap
         snapshot.usage = addUsage(snapshot.usage, event.data.usage);
         break;
       // Display-only or non-projection events; `agent.finished.usage` must not reach usage.
+      case "budget.warning":
+      case "budget.exceeded":
+      case "budget.raised":
       case "gate.planned":
       case "gate.started":
       case "gate.report":

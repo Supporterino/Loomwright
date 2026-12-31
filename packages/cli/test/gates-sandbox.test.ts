@@ -1,0 +1,274 @@
+import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FactoryConfig } from "@loomwright/core/config/schema";
+import { type GateReport, runGates } from "@loomwright/core/gates/run";
+import { type Files, fixtureGit, writeFiles } from "../../../test/fixtures/workspaces.ts";
+import { gitOut } from "../../../test/helpers.ts";
+
+const M = "a/b";
+
+type FixtureLanguage = "typescript" | "go" | "python" | "rust";
+
+interface BackendChoice {
+  readonly setting: "macos" | "bubblewrap";
+  readonly marker: "seatbelt" | "bubblewrap";
+  readonly label: string;
+}
+
+function probeBackend(): { readonly backend?: BackendChoice; readonly reason?: string } {
+  if (process.env.AI_FACTORY_SANDBOX === "wrapped") {
+    return { reason: "already inside a sandbox profile (AI_FACTORY_SANDBOX=wrapped); cannot nest" };
+  }
+  if (process.platform === "darwin") {
+    if (!existsSync("/usr/bin/sandbox-exec")) {
+      return { reason: "macOS sandbox-exec is unavailable (/usr/bin/sandbox-exec is missing)" };
+    }
+    return { backend: { setting: "macos", marker: "seatbelt", label: "macOS sandbox-exec" } };
+  }
+  if (process.platform === "linux") {
+    const bwrap =
+      Bun.which("bwrap") ?? (existsSync("/usr/bin/bwrap") ? "/usr/bin/bwrap" : undefined);
+    if (bwrap === undefined) {
+      return { reason: "bwrap is not installed (looked on PATH and /usr/bin/bwrap)" };
+    }
+    const probe = spawnSync(
+      bwrap,
+      [
+        "--die-with-parent",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--",
+        "/bin/true",
+      ],
+      { encoding: "utf8", timeout: 10_000 },
+    );
+    if (probe.status !== 0) {
+      const detail =
+        `${probe.stderr ?? ""}${probe.error?.message ?? ""}`.trim().split("\n")[0] ?? "";
+      return {
+        reason: `bwrap unusable (unprivileged user namespaces restricted?)${detail === "" ? "" : `: ${detail}`}`,
+      };
+    }
+    return {
+      backend: { setting: "bubblewrap", marker: "bubblewrap", label: "bubblewrap (bwrap)" },
+    };
+  }
+  return { reason: `no sandbox backend is available on ${process.platform}` };
+}
+
+const shQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
+
+function cacheChecks(outside: string, vars: readonly string[]): string {
+  return [
+    'test "$AI_FACTORY_SANDBOX" = wrapped',
+    ...vars.map((name) => `test -w "$${name}"`),
+    `! touch ${shQuote(outside)} 2>/dev/null`,
+  ].join(" && ");
+}
+
+function sandboxConfig(
+  backend: BackendChoice,
+  language: FixtureLanguage,
+  overrides: Readonly<Record<string, string>>,
+): FactoryConfig {
+  return FactoryConfig.parse({
+    schemaVersion: 4,
+    layout: "submodules",
+    repos: [
+      { name: "ai", path: ".", role: "orchestration", languages: [] },
+      { name: "app", path: "repos/app", languages: [language] },
+    ],
+    models: { orchestrator: M, architect: M, reviewer: M, implementer: M, tester: M, explorer: M },
+    gates: { overrides: { app: { ...overrides } } },
+    security: { sandbox: backend.setting, network: "allow" },
+  });
+}
+
+interface FixtureCase {
+  readonly label: string;
+  readonly language: FixtureLanguage;
+  readonly skipReason: string | undefined;
+  readonly files: Files;
+  readonly overrides: (outside: string) => Readonly<Record<string, string>>;
+  readonly assertArtifacts: (ctx: { readonly ws: string; readonly app: string }) => void;
+}
+
+const TS_FILES: Files = {
+  "package.json": JSON.stringify({ name: "app", private: true }, null, 2),
+  "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, noEmit: true } }, null, 2),
+  "src/sum.ts": "export function sum(a: number, b: number): number {\n  return a + b;\n}\n",
+  "src/sum.test.ts":
+    'import { expect, test } from "bun:test";\nimport { sum } from "./sum";\n\ntest("sum", () => expect(sum(1, 2)).toBe(3));\n',
+};
+
+const GO_FILES: Files = {
+  "go.mod": "module example.com/app\n\ngo 1.23\n",
+  "main.go": "package main\n\nfunc add(a, b int) int { return a + b }\n\nfunc main() {}\n",
+  "main_test.go":
+    'package main\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n\tif add(1, 2) != 3 {\n\t\tt.Fatal("add")\n\t}\n}\n',
+};
+
+const PYTHON_FILES: Files = {
+  "calc.py": "def add(a: int, b: int) -> int:\n    return a + b\n",
+  "test_calc.py":
+    "import unittest\n\nfrom calc import add\n\n\nclass TestCalc(unittest.TestCase):\n    def test_add(self) -> None:\n        self.assertEqual(add(1, 2), 3)\n",
+};
+
+const RUST_FILES: Files = {
+  "Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n',
+  "Cargo.lock":
+    '# This file is automatically @generated by Cargo.\n# It is not intended for manual editing.\nversion = 3\n\n[[package]]\nname = "app"\nversion = "0.1.0"\n',
+  "src/main.rs":
+    "#[cfg(test)]\nmod tests {\n    #[test]\n    fn it_works() {\n        assert_eq!(2 + 2, 4);\n    }\n}\n\nfn main() {}\n",
+};
+
+const CASES: readonly FixtureCase[] = [
+  {
+    label: "TypeScript",
+    language: "typescript",
+    skipReason: Bun.which("bun") === null ? "bun is not on PATH" : undefined,
+    files: TS_FILES,
+    overrides: (outside) => ({
+      format: "true",
+      lint: cacheChecks(outside, ["BUN_INSTALL_CACHE_DIR", "npm_config_cache"]),
+      types: 'bun build src/sum.ts --outdir "$BUN_INSTALL_CACHE_DIR/ts-build"',
+      testAffected: "bun test src/sum.test.ts",
+    }),
+    assertArtifacts: ({ ws }) => {
+      expect(existsSync(join(ws, ".factory", "cache", "bun", "ts-build", "sum.js"))).toBe(true);
+    },
+  },
+  {
+    label: "Go",
+    language: "go",
+    skipReason: Bun.which("go") === null ? "go is not on PATH" : undefined,
+    files: GO_FILES,
+    overrides: (outside) => ({
+      format: "true",
+      lint: cacheChecks(outside, ["GOCACHE", "GOMODCACHE"]),
+      types: "go vet ./...",
+      testAffected: "go test ./...",
+    }),
+    assertArtifacts: ({ ws }) => {
+      expect(readdirSync(join(ws, ".factory", "cache", "go", "build")).length).toBeGreaterThan(0);
+    },
+  },
+  {
+    label: "Python",
+    language: "python",
+    skipReason: Bun.which("python3") === null ? "python3 is not on PATH" : undefined,
+    files: PYTHON_FILES,
+    overrides: (outside) => ({
+      format: "true",
+      lint: cacheChecks(outside, ["UV_CACHE_DIR"]),
+      types: 'PYTHONPYCACHEPREFIX="$UV_CACHE_DIR/pycache" python3 -m py_compile calc.py',
+      testAffected: 'PYTHONPYCACHEPREFIX="$UV_CACHE_DIR/pycache" python3 -m unittest discover -v',
+    }),
+    assertArtifacts: ({ ws, app }) => {
+      const pycache = join(ws, ".factory", "cache", "uv", "pycache");
+      expect(existsSync(pycache)).toBe(true);
+      expect(readdirSync(pycache).length).toBeGreaterThan(0);
+      expect(existsSync(join(app, "__pycache__"))).toBe(false);
+    },
+  },
+  {
+    label: "Rust",
+    language: "rust",
+    skipReason:
+      Bun.which("cargo") === null
+        ? "cargo is not on PATH"
+        : Bun.which("rustc") === null
+          ? "rustc is not on PATH"
+          : undefined,
+    files: RUST_FILES,
+    overrides: (outside) => ({
+      format: "true",
+      lint: cacheChecks(outside, ["CARGO_TARGET_DIR"]),
+      types: 'CARGO_HOME="$CARGO_TARGET_DIR/cargo-home" cargo check --offline --locked',
+      testAffected: 'CARGO_HOME="$CARGO_TARGET_DIR/cargo-home" cargo test --offline --locked',
+    }),
+    assertArtifacts: ({ ws }) => {
+      expect(existsSync(join(ws, ".factory", "cache", "cargo-target", "app", "debug"))).toBe(true);
+    },
+  },
+];
+
+function expectPassedGates(report: GateReport): void {
+  const summary = report.results.map((r) => ({
+    type: r.type,
+    status: r.status,
+    output: r.output,
+  }));
+  expect(report.passed, JSON.stringify(summary)).toBe(true);
+  expect(summary.map((r) => `${r.type}:${r.status}`)).toEqual([
+    "format:pass",
+    "lint:pass",
+    "types:pass",
+    "testAffected:pass",
+  ]);
+}
+
+async function runFixtureGate(backend: BackendChoice, item: FixtureCase): Promise<void> {
+  const base = mkdtempSync(join(tmpdir(), "loomwright-gates-sandbox-"));
+  const ws = join(base, "ws");
+  const app = join(ws, "repos", "app");
+  const savedMarker = process.env.AI_FACTORY_SANDBOX;
+  try {
+    mkdirSync(app, { recursive: true });
+    writeFiles(app, item.files);
+    await fixtureGit(app, "init", "-q", "-b", "main");
+    await fixtureGit(app, "add", "-A");
+    await fixtureGit(app, "commit", "-q", "-m", "chore: fixture");
+    const baseCommit = await gitOut(app, "rev-parse", "HEAD");
+    const outside = join(ws, "outside.txt");
+    const config = sandboxConfig(backend, item.language, item.overrides(outside));
+    const repo = config.repos.find((r) => r.name === "app");
+    if (repo === undefined) throw new Error("fixture config has no app repo");
+    process.env.AI_FACTORY_SANDBOX = backend.marker;
+    const report = await runGates({
+      root: ws,
+      config,
+      repo,
+      worktree: app,
+      mode: "task",
+      base: baseCommit,
+    });
+    expectPassedGates(report);
+    expect(existsSync(outside)).toBe(false);
+    expect(readdirSync(ws).sort()).toEqual([".factory", "repos"]);
+    expect(readdirSync(base)).toEqual(["ws"]);
+    item.assertArtifacts({ ws, app });
+  } finally {
+    if (savedMarker === undefined) delete process.env.AI_FACTORY_SANDBOX;
+    else process.env.AI_FACTORY_SANDBOX = savedMarker;
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+const backendProbe = probeBackend();
+
+describe(`sandbox fixture gates (${backendProbe.backend?.label ?? "unavailable"})`, () => {
+  for (const item of CASES) {
+    const skipReason = backendProbe.reason ?? item.skipReason;
+    const label = skipReason === undefined ? item.label : `${item.label} (skipped: ${skipReason})`;
+    describe.skipIf(skipReason !== undefined)(label, () => {
+      test(`scenario: language fixture gates pass inside the sandbox (${item.label})`, async () => {
+        const backend = backendProbe.backend;
+        if (backend === undefined) {
+          throw new Error(`sandbox backend unavailable: ${backendProbe.reason ?? "unknown"}`);
+        }
+        await runFixtureGate(backend, item);
+      });
+    });
+  }
+});

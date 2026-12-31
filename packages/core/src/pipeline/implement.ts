@@ -10,6 +10,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { checkApprovalHash, isSpecPath } from "../approval/approval.ts";
+import {
+  BudgetExceededError,
+  checkTaskBudget,
+  taskBudgetReason,
+  withTaskBudget,
+} from "../budget/enforce.ts";
 import { instructionPaths } from "../config/instructions.ts";
 import { type FactoryConfig, repoLanguages } from "../config/schema.ts";
 import { reportStepResult } from "../crossrepo/report.ts";
@@ -61,13 +67,14 @@ import { loadUsage } from "../usage/usage.ts";
 import { capText } from "../util/cap.ts";
 import { fence } from "../util/fence.ts";
 import { verifyApproval } from "./approve.ts";
-import type { Pipeline } from "./context.ts";
+import type { AgentResult, Pipeline } from "./context.ts";
 import { installFor } from "./install.ts";
 import type { TaskCounts } from "./progress.ts";
 import {
   conflictPrompt,
   findingPack,
   findingTaskTitle,
+  findingTouches,
   packsPrompt,
   taskPrompt,
   testerPrompt,
@@ -829,7 +836,7 @@ export class PipelineTaskRunner implements TaskRunner {
           title: findingTaskTitle(finding),
           repo: task.repo,
           deps: [],
-          touches: ["**"],
+          touches: findingTouches([finding]),
           kind: "review-fix",
           finding,
           status: "pending",
@@ -856,10 +863,26 @@ export class PipelineTaskRunner implements TaskRunner {
     };
   }
 
+  /** The task's budget cap violation, if any, emitting its warn-threshold line once. */
+  #taskBudget(taskId: string) {
+    const check = checkTaskBudget({
+      config: this.p.config,
+      run: this.p.run(this.id),
+      root: this.p.root,
+      id: this.id,
+      task: taskId,
+    });
+    for (const warning of check.warnings ?? []) this.p.warnBudget(warning);
+    if (check.exceeded !== undefined) this.p.markBudgetExceeded(check.exceeded);
+    return check.exceeded;
+  }
+
   async attempt(task: TaskState, ctx: AttemptContext): Promise<AttemptResult> {
     const begun = await this.#begin(task, ctx);
     if ("transient" in begun) return { status: "transient", reason: begun.transient };
     const { dir } = begun;
+    const preBudget = this.#taskBudget(task.id);
+    if (preBudget !== undefined) return { status: "budget", reason: preBudget.reason };
     if (this.#serial) await this.#claimCheckout(task, dir);
     else if (!task.installed) {
       // Until it succeeds, also in a kept worktree. A failure (registry down) is not the
@@ -900,27 +923,39 @@ export class PipelineTaskRunner implements TaskRunner {
 
     const headBefore = (await gitOk(["rev-parse", "HEAD"], { cwd: dir })).trim();
     const routed = agentForTask(this.p.config, task.repo, task.touches);
-    const res = await this.p.call({
-      changeId: this.id,
-      agent: isTest ? "tester" : routed.agent,
-      role: isTest ? "tester" : "implementer",
-      modelRole: isTest ? "tester" : "implementer",
-      context: this.#context(task, dir),
-      title: `${this.id} ${task.id} attempt ${ctx.attempt}`,
-      label: task.title,
-      step: task.id,
-      kind: "attempt",
-      attempt: ctx.attempt,
-      prompt:
-        isTest && ctx.feedback
-          ? `${prompt}\n\nPrevious attempt failed:\n${fence(ctx.feedback)}`
-          : prompt,
-    });
+    let res: AgentResult;
+    try {
+      res = await withTaskBudget(task.id, () =>
+        this.p.call({
+          changeId: this.id,
+          agent: isTest ? "tester" : routed.agent,
+          role: isTest ? "tester" : "implementer",
+          modelRole: isTest ? "tester" : "implementer",
+          context: this.#context(task, dir),
+          title: `${this.id} ${task.id} attempt ${ctx.attempt}`,
+          label: task.title,
+          step: task.id,
+          kind: "attempt",
+          attempt: ctx.attempt,
+          prompt:
+            isTest && ctx.feedback
+              ? `${prompt}\n\nPrevious attempt failed:\n${fence(ctx.feedback)}`
+              : prompt,
+        }),
+      );
+    } catch (err: unknown) {
+      if (err instanceof BudgetExceededError && err.exceeded.scope === "task") {
+        return { status: "budget", reason: taskBudgetReason(task.id, err.exceeded) };
+      }
+      throw err;
+    }
     if (res.handoff) {
       await this.p.update(this.id, (d) => {
         d.handoffs[task.id] = res.handoff;
       });
     }
+    const postBudget = this.#taskBudget(task.id);
+    if (postBudget !== undefined) return { status: "budget", reason: postBudget.reason };
     if (res.outcome === "interrupted") return { status: "error", reason: "session interrupted" };
     if (res.handoff === undefined) return { status: "error", reason: res.problem ?? "no handoff" };
     if (task.kind === "test") {
@@ -1097,17 +1132,19 @@ export class PipelineTaskRunner implements TaskRunner {
   async resolveConflict(task: TaskState, conflicts: readonly string[]): Promise<boolean> {
     const path = worktreePath(this.p.root, this.id, task.repo, task.id);
     const routed = agentForTask(this.p.config, task.repo, task.touches);
-    const res = await this.p.call({
-      changeId: this.id,
-      agent: routed.agent,
-      role: "implementer",
-      modelRole: "implementer",
-      context: { ...this.#context(task, path), touches: ["**"] },
-      title: `${this.id} ${task.id} resolve conflicts`,
-      step: task.id,
-      kind: "conflict",
-      prompt: conflictPrompt(task, conflicts),
-    });
+    const res = await withTaskBudget(task.id, () =>
+      this.p.call({
+        changeId: this.id,
+        agent: routed.agent,
+        role: "implementer",
+        modelRole: "implementer",
+        context: { ...this.#context(task, path), touches: ["**"] },
+        title: `${this.id} ${task.id} resolve conflicts`,
+        step: task.id,
+        kind: "conflict",
+        prompt: conflictPrompt(task, conflicts),
+      }),
+    );
     if (res.handoff?.status !== "done") return false;
     for (const file of conflicts) {
       const abs = join(path, file);
@@ -1258,6 +1295,15 @@ export async function implement(p: Pipeline, id: string): Promise<RunSummary> {
     onSkipped: (task, reason) => p.emit("task.skipped", { task: taskRef(task), reason }),
   });
   const summary = await scheduler.run();
+  // A task-cap stop that crossed in-turn marked `budgetExceeded`; the scheduler already paused,
+  // so drive's budget path sees the pause as done and this keeps the replay event complete.
+  if (
+    summary.status === "paused" &&
+    p.budgetExceeded !== undefined &&
+    p.run(id).pausedReason === "budget"
+  ) {
+    p.emit("run.paused", { reason: "budget" });
+  }
   // Reviews and later tasks read the graph; let the last update finish.
   await graph.idle();
   const routed =

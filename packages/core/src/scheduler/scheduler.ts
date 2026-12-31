@@ -1,3 +1,4 @@
+import { BudgetExceededError, taskBudgetReason } from "../budget/enforce.ts";
 import { CommitTimeoutError, TransientError } from "../errors.ts";
 import { repoMergeQueue } from "../git/merge-queue.ts";
 import { loadRun, type RunState, recordTask, type TaskState, updateRun } from "../state/run.ts";
@@ -25,6 +26,8 @@ export type AttemptResult =
   | { status: "gate-failed"; output: string }
   /** The agent cannot finish within its scope; a human must look. Not retried. */
   | { status: "blocked"; reason: string }
+  /** A task budget cap was reached; fails the task once and pauses the change for `budget`. */
+  | { status: "budget"; reason: string }
   | { status: "error"; reason: string }
   /**
    * Infrastructure failed (agent server down, rate-limited too long, dependency install):
@@ -417,6 +420,15 @@ export class Scheduler {
         } else if (result.status === "blocked") {
           await this.#fail(id, `blocked: ${result.reason}`);
           return;
+        } else if (result.status === "budget") {
+          // One failed attempt, no retry: the task cap is a human decision point.
+          await this.#mutateTask(id, (t) => {
+            t.failures += 1;
+          });
+          await this.#fail(id, result.reason);
+          this.#haltReason = "budget";
+          this.#halted ??= "budget";
+          return;
         } else {
           const output = result.status === "gate-failed" ? result.output : result.reason;
           if (!(await this.#spend(id, result.status, output))) return;
@@ -494,9 +506,33 @@ export class Scheduler {
         if (!(await this.#spend(id, "merge conflict", `conflicts: ${merge.conflicts.join(", ")}`)))
           return;
         resolvedOnce = true;
-        const resolved = await this.#agents.run(() =>
-          runner.resolveConflict(this.#task(id), merge.conflicts, signal).catch(() => false),
-        );
+        let resolved: boolean;
+        try {
+          resolved = await this.#agents.run(() =>
+            runner.resolveConflict(this.#task(id), merge.conflicts, signal),
+          );
+        } catch (err) {
+          if (err instanceof BudgetExceededError) {
+            if (err.exceeded.scope === "task") {
+              // #spend already counted this conflict; fail the task once and pause.
+              await this.#fail(id, taskBudgetReason(id, err.exceeded));
+              this.#haltReason = "budget";
+              this.#halted ??= "budget";
+              return;
+            }
+            await this.#mutateTask(id, (t) => {
+              t.failures = Math.max(0, t.failures - 1);
+            });
+            return this.#haltOnCommitTimeout(id, err.message, true);
+          }
+          if (err instanceof CommitTimeoutError) {
+            await this.#mutateTask(id, (t) => {
+              t.failures = Math.max(0, t.failures - 1);
+            });
+            return this.#haltOnCommitTimeout(id, err.message, true);
+          }
+          resolved = false;
+        }
         if (this.#aborted()) {
           // The interrupted resolution is not the task's failure: refund it, keep the branch.
           await this.#mutateTask(id, (t) => {

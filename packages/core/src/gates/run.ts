@@ -6,7 +6,14 @@ import { exec } from "../exec.ts";
 import { dependentFiles } from "../graph/graph.ts";
 import { redactProcess } from "../logs/redact.ts";
 import { isGeneratedLockfile } from "../policy/paths.ts";
-import { checkoutPolicy, sandboxArgv, sandboxEnabled, seatbeltProfile } from "../policy/sandbox.ts";
+import {
+  checkoutPolicy,
+  effectiveNetwork,
+  type SandboxBackend,
+  selectSandboxBackend,
+} from "../policy/sandbox.ts";
+import { containerBackend } from "../policy/sandbox-container.ts";
+import { sandboxDenialHint } from "../policy/sandbox-hint.ts";
 import { agentProcessEnv } from "../runtime/credentials.ts";
 import { opencodeGlobRegExp } from "../tasks/glob.ts";
 import { changedFiles } from "./affected.ts";
@@ -100,11 +107,28 @@ function staleLockfileNote(paths: readonly string[]): string {
   return `stale lockfile${one ? "" : "s"} regenerated: ${paths.join(", ")} (kept in the change; do not delete or revert ${one ? "it" : "them"})`;
 }
 
+/** Append sandbox denial guidance only to a failure from a gate this run actually wrapped. */
+function withSandboxHint(output: string, backend: SandboxBackend | undefined): string {
+  if (backend === undefined) return output;
+  const hint = sandboxDenialHint(output, backend.id);
+  return hint === undefined ? output : `${output}\n${hint}`;
+}
+
+function selectedSandbox(config: FactoryConfig): SandboxBackend | undefined {
+  const marker = process.env.AI_FACTORY_SANDBOX;
+  if (marker === "wrapped" || marker === "off") return undefined;
+  const backend = selectSandboxBackend(config.security.sandbox).backend;
+  if (backend === undefined) return undefined;
+  return backend.id === "docker" || backend.id === "podman"
+    ? containerBackend(backend.id, { image: config.security.container.image })
+    : backend;
+}
+
 async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateResult> {
   const before = await snapshot(input.worktree);
   const bins = gate.binDirs.map((b) => join(input.worktree, b));
   // Gates run code the agents wrote: no credentials, pushes blocked, sandboxed where possible.
-  const sandboxed = sandboxEnabled(input.config.security.sandbox);
+  const backend = selectedSandbox(input.config);
   const env = {
     ...agentProcessEnv(),
     ...cacheEnv(input.root, input.repo.name),
@@ -112,7 +136,9 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     ...(gate.env ?? {}),
     // A wrapped child must not wrap again (macOS cannot nest sandbox-exec); an unwrapped one
     // must not inherit the parent's marker and skip its own sandboxing.
-    AI_FACTORY_SANDBOX: sandboxed ? "wrapped" : "off",
+    AI_FACTORY_SANDBOX: backend === undefined ? "off" : "wrapped",
+    AI_FACTORY_SANDBOX_NETWORK: input.config.security.network,
+    AI_FACTORY_SANDBOX_IMAGE: input.config.security.container.image,
     PATH: [...bins, process.env.PATH ?? ""].join(delimiter),
   };
   const argv = [
@@ -120,22 +146,27 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     "-c",
     gate.setup === undefined ? gate.command : `set -e\n${gate.setup}\n${gate.command}`,
   ];
-  const res = await exec(
-    sandboxed
-      ? sandboxArgv(
-          seatbeltProfile(
-            checkoutPolicy(input.root, input.worktree, [join(input.root, ".factory", "cache")]),
-          ),
-          argv,
-        )
-      : argv,
-    {
-      cwd: join(input.worktree, gate.cwd),
-      env,
-      replaceEnv: true,
-      timeoutMs: gate.timeoutMs ?? input.timeoutMs ?? 15 * 60_000,
-    },
+  const basePolicy = checkoutPolicy(
+    input.root,
+    input.worktree,
+    [join(input.root, ".factory", "cache")],
+    process.env.HOME,
+    { network: effectiveNetwork(input.config.security.network, "gate") },
   );
+  // Container gates forward only policy passthrough names; configured gate env must survive.
+  const cwd = join(input.worktree, gate.cwd);
+  const policy = {
+    ...basePolicy,
+    cwd,
+    envPassthrough: [...(basePolicy.envPassthrough ?? []), ...Object.keys(gate.env ?? {})],
+    pathPrepend: bins,
+  };
+  const res = await exec(backend === undefined ? argv : backend.wrap(argv, policy, env), {
+    cwd,
+    env,
+    replaceEnv: true,
+    timeoutMs: gate.timeoutMs ?? input.timeoutMs ?? 15 * 60_000,
+  });
   const base = {
     type: gate.type,
     ...(gate.name === undefined ? {} : { name: gate.name }),
@@ -159,7 +190,11 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     if (res.timedOut)
       return { ...base, status: "timeout", output: `gate timed out: \`${gate.command}\`` };
     if (res.code !== 0)
-      return { ...base, status: "fail", output: output || `gate failed: \`${gate.command}\`` };
+      return {
+        ...base,
+        status: "fail",
+        output: withSandboxHint(output || `gate failed: \`${gate.command}\``, backend),
+      };
     if (modified.includes("HEAD")) {
       return {
         ...base,
@@ -223,7 +258,10 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
       return {
         ...base,
         status: "fail",
-        output: `${output || `gate failed: \`${gate.command}\``}\n${note}`,
+        output: withSandboxHint(
+          `${output || `gate failed: \`${gate.command}\``}\n${note}`,
+          backend,
+        ),
         regenerated,
       };
     return { ...base, status: "pass", output: note, regenerated };
@@ -234,7 +272,7 @@ async function runOne(input: RunGatesInput, gate: ResolvedGate): Promise<GateRes
     ...base,
     status: res.code === 0 ? "pass" : "fail",
     // Gate output reaches prompts, run state and reports: redacted like the logs (audit S16).
-    output: res.code === 0 ? "" : output,
+    output: res.code === 0 ? "" : withSandboxHint(output, backend),
   };
 }
 

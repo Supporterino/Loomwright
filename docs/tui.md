@@ -2,7 +2,8 @@
 
 `loomwright tui` watches and drives runs from one terminal. It reads the stored event stream
 (`.factory/events/<id>.jsonl`) and the read API (run state, status and the usage ledger). It renders
-what they report and never reimplements pipeline rules.
+what they report and never reimplements pipeline rules. Budget figures come only from the `budget`
+field of `Factory.status()`; the UI never reads budget or usage files directly.
 
 The UI launches the long actions as detached CLI children and writes their output to a log under
 `.factory/logs/`. The long actions are intake, approve, approve only, reword, reapprove, resume and
@@ -39,7 +40,10 @@ names the visible slice (`runs 1-9/60`). Use `j`/`k`, the arrow keys, `PgUp`/`Pg
 move the selection without scrolling the terminal.
 
 Each row shows the change id and summary, the phase, the role, the token count, the cost and the
-elapsed time. A run with spec findings shows the count after the id and summary (`2 findings`).
+elapsed time. When a change has a budget, the row shows spent and effective cap with the percentage
+(for example `850/1.0k tokens (85%)` and `$0.42/$1.00 (42%)`), a `budget warning` marker once spend
+reaches `tokens.budgets.warnAt`, and the pause reason when the run is paused for `budget`. A run with
+spec findings shows the count after the id and summary (`2 findings`).
 The role is `active (pid <n>)` for the driver that holds the lock, `queued #<n>` for a change that
 waits its turn, and `idle` otherwise. With no runs, the list says
 `No changes exist yet. Press n to start one.`
@@ -47,14 +51,16 @@ waits its turn, and `idle` otherwise. With no runs, the list says
 ## The run view
 
 The header repeats the phase glyph and label, the id, the elapsed time, the token count, the cost
-and the role. The view adds one column of left padding and titles its two sections `Tasks` and
-`Activity`. The task graph follows `tasks.md` order. It shows each task's status glyph and label,
-repo and attempt.
+and the role. With a budget it shows spent/cap and percentage, the warning marker at `warnAt`, and
+the pause reason when paused for budget (`paused — budget cap exceeded`). The view adds one column
+of left padding and titles its two sections `Tasks` and `Activity`. The task graph follows
+`tasks.md` order. It shows each task's status glyph and label, repo and attempt.
 
 Select a task to show the task detail. Below 100 columns, use `Enter` to drill into the task. The
-detail shows the agent role and model, retries, the gates that fit with their step, status and
-duration, and the task's activity. When more gates exist than the terminal has rows, the list ends
-with an `N more gates` row. This keeps the activity tail and footer in their rows.
+detail shows the agent role and model, retries, a `budget` row with task spent, cap, percentage and
+warning marker when a task budget exists, the gates that fit with their step, status and duration,
+and the task's activity. When more gates exist than the terminal has rows, the list ends with an
+`N more gates` row. This keeps the activity tail and footer in their rows.
 
 A `done` run offers `d diff` in the footer, before `l land`. The `d` key opens a full-height,
 read-only pane titled `Diff — <id>`. The pane shows one header per touched repo, followed by its
@@ -62,7 +68,9 @@ patch against the land base. Use `j`/`k`, `PgUp`/`PgDn` and `g`/`G` to scroll it
 the run view.
 
 The activity tail folds every run event, not only an agent's tool lines. Design, approval,
-installs, merges, closing, progress and heartbeats all land there.
+installs, merges, closing, progress, heartbeats and budget events all land there. A
+`budget.warning` or `budget.exceeded` event adds an activity line naming the limit, scope, spent and
+cap; a `budget.raised` event adds a line naming the previous cap and new cap.
 
 Each line reads `source • kind • text`. When a line's event names a `.factory/logs/` file, the
 line shows that reference after the arrow. The UI never opens the file.
