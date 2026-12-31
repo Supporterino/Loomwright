@@ -316,6 +316,9 @@ export class TerminalSink implements EventSink {
       case "approval.requested":
       case "approval.granted":
       case "usage.delta":
+      case "budget.warning":
+      case "budget.exceeded":
+      case "budget.raised":
         return;
       default: {
         const unhandled: never = event;

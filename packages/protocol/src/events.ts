@@ -89,6 +89,18 @@ const Bounded = {
   ref: TruncationRef.optional(),
 };
 
+const BudgetLimit = z.enum(["tokens", "cost"]);
+
+/** Fields shared by `budget.warning` and `budget.exceeded`. */
+const BudgetFields = {
+  scope: z.enum(["change", "task", "quick"]),
+  limit: BudgetLimit,
+  spent: NonNegative,
+  cap: NonNegative,
+  step: z.string().optional(),
+  task: z.string().optional(),
+};
+
 const TaskRef = z.object({
   id: z.string(),
   repo: z.string(),
@@ -169,6 +181,9 @@ export const EVENT_TYPES = [
   "approval.requested",
   "approval.granted",
   "usage.delta",
+  "budget.warning",
+  "budget.exceeded",
+  "budget.raised",
   "progress.line",
   "heartbeat",
 ] as const;
@@ -407,8 +422,23 @@ export const RunEvent = z.discriminatedUnion("type", [
     z.object({
       step: z.string(),
       agent: z.string().optional(),
+      role: z.string().optional(),
       model: z.string().optional(),
       usage: Usage,
+    }),
+  ),
+  event(
+    "budget.warning",
+    z.object({ ...BudgetFields, warnAt: z.number().min(0).max(1).optional(), ...Bounded }),
+  ),
+  event("budget.exceeded", z.object({ ...BudgetFields, ...Bounded })),
+  event(
+    "budget.raised",
+    z.object({
+      limit: BudgetLimit,
+      previousCap: NonNegative,
+      cap: NonNegative.optional(),
+      ...Bounded,
     }),
   ),
   event(

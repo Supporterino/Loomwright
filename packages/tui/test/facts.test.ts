@@ -128,6 +128,9 @@ const PAYLOADS: Record<EventType, unknown> = {
   "approval.requested": { specHash: "sha256:abc", specCommit: "abc123" },
   "approval.granted": { approver: "dev@example.com", specHash: "sha256:abc", specCommit: "abc123" },
   "usage.delta": { step: "1.1", agent: "implementer", model: "claude-5", usage: USAGE },
+  "budget.warning": { scope: "change", limit: "tokens", spent: 800, cap: 1000, warnAt: 0.8 },
+  "budget.exceeded": { scope: "change", limit: "tokens", spent: 1000, cap: 1000 },
+  "budget.raised": { limit: "tokens", previousCap: 1000, cap: 2000 },
   "progress.line": { level: "normal", text: "rendering progress", ref: REF },
   heartbeat: { text: "still running", ref: REF },
 };

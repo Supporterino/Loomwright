@@ -393,6 +393,43 @@ test("usage.delta is the only usage source", () => {
   });
 });
 
+test("Budget events do not project into the snapshot", () => {
+  const task = { id: "1.1", repo: "loomwright" };
+  const usage = { input: 800, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+  const plain = [
+    started(1),
+    transition(2, "task.started", { task, attempt: 1 }),
+    transition(6, "task.merged", { task, commit: "abc123" }),
+    transition(7, "usage.delta", { step: "implement", role: "implementer", usage }),
+    transition(8, "run.paused", { reason: "budget" }),
+  ];
+  const withBudget = [
+    started(1),
+    transition(2, "task.started", { task, attempt: 1 }),
+    transition(3, "budget.warning", {
+      scope: "change",
+      limit: "tokens",
+      spent: 800,
+      cap: 1000,
+      warnAt: 0.8,
+    }),
+    transition(4, "budget.exceeded", {
+      scope: "change",
+      limit: "tokens",
+      spent: 1000,
+      cap: 1000,
+    }),
+    transition(5, "budget.raised", { limit: "tokens", previousCap: 1000, cap: 2000 }),
+    ...plain.slice(2),
+  ];
+  const expected = reduce(plain);
+  const actual = reduce(withBudget);
+  expect(actual.phase).toBe(expected.phase);
+  expect(actual.tasks).toEqual(expected.tasks);
+  expect(actual.pausedReason).toBe(expected.pausedReason);
+  expect(actual.usage).toEqual(expected.usage);
+});
+
 test("the reducer is pure", () => {
   const events = [
     started(),
