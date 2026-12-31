@@ -420,11 +420,14 @@ function budgetHit(
     return { scope: "change", limit: "tokens", spent: accounting.change.tokens, cap: changeTokens };
   const taskTokens = caps.task?.maxTokens;
   const taskCost = caps.task?.maxCost;
-  for (const [task, spend] of Object.entries(accounting.byTask)) {
+  for (const { id, status } of run.tasks) {
+    if (status !== "failed") continue;
+    const spend = accounting.byTask[id];
+    if (spend === undefined) continue;
     if (taskCost !== undefined && spend.cost > taskCost)
-      return { scope: "task", limit: "cost", spent: spend.cost, cap: taskCost, task };
+      return { scope: "task", limit: "cost", spent: spend.cost, cap: taskCost, task: id };
     if (taskTokens !== undefined && spend.tokens > taskTokens)
-      return { scope: "task", limit: "tokens", spent: spend.tokens, cap: taskTokens, task };
+      return { scope: "task", limit: "tokens", spent: spend.tokens, cap: taskTokens, task: id };
   }
   return undefined;
 }

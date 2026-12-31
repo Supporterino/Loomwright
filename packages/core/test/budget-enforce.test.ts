@@ -820,6 +820,55 @@ describe("budget enforcement", () => {
     expect(report).toContain(`loomwright resume ${ID} --raise-budget cost`);
   });
 
+  test("a task-cap report ignores non-task ledger steps that exceeded the cap earlier", async () => {
+    const root = tempRoot();
+    const config = makeConfig({ mode: "enforce", taskMaxTokens: 100 });
+    await recordUsage(
+      root,
+      ID,
+      ledgerEntry({
+        role: "architect",
+        agent: "architect",
+        step: "design",
+        usage: usage({ input: 500 }),
+      }),
+    );
+    await recordUsage(
+      root,
+      ID,
+      ledgerEntry({
+        role: "implementer",
+        agent: "implementer-app",
+        step: "1.1",
+        kind: "attempt",
+        attempt: 0,
+        usage: usage({ input: 120 }),
+      }),
+    );
+    const run = loadRun(root, ID);
+    if (run === undefined) throw new Error("missing seeded run");
+    run.phase = "paused";
+    run.pausedReason = "budget";
+    run.tasks.push(
+      TaskState.parse({
+        id: "1.1",
+        title: "Add a multiply helper",
+        repo: "app",
+        deps: [],
+        touches: ["src/mul.ts"],
+        status: "failed",
+      }),
+    );
+    saveRun(root, run);
+    const p = pipeline(root, config, new HoldingRuntime());
+    const file = writePauseReport(p, ID);
+    p.progress.stop();
+    const report = readFileSync(file, "utf8");
+
+    expect(report).toContain(`loomwright retry ${ID} --task 1.1`);
+    expect(report).not.toContain(`--task design`);
+  });
+
   test("scenario: Warning dedup repeated usage updates do not emit duplicate events", async () => {
     const root = tempRoot();
     const lines: string[] = [];
