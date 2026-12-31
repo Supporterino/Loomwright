@@ -205,6 +205,8 @@ export interface DriveOutcome {
   readonly specHash: string | null;
   readonly approved: boolean;
   readonly timedOut: boolean;
+  /** True when the run paused because its shared budget cap was exceeded. */
+  readonly budgetPaused: boolean;
   /** True when the aborted run had not stopped after the grace wait. */
   readonly stillActive: boolean;
   /** Settles (never rejects) once the last `loomwright` call of the run has returned. */
@@ -266,7 +268,10 @@ export async function driveChange(
   }
   ended = performance.now();
   // Read before the abort rewrites it: this is the phase the run reached.
-  phase = safeLoadRun(root, changeId)?.phase ?? "unknown";
+  const finalState = safeLoadRun(root, changeId);
+  phase = finalState?.phase ?? "unknown";
+  const budgetPaused =
+    !timedOut && finalState?.phase === "paused" && finalState.pausedReason === "budget";
   if (timedOut) {
     // Intake has no change id to abort, so cancel the signal first.
     ws.abort?.();
@@ -289,6 +294,7 @@ export async function driveChange(
     specHash: hash,
     approved,
     timedOut,
+    budgetPaused,
     stillActive,
     settled,
     error,
@@ -448,8 +454,12 @@ export interface GoldenRunOptions {
   /** Default true. */
   readonly install?: boolean;
   readonly graceMs?: number;
+  /** Remaining USD budget for this run; enforced through the shared accounting. */
+  readonly maxCost?: number;
   /** Test hook: called with the temp base right after the workspace is built. */
   readonly onWorkspace?: (base: string) => void;
+  /** Called when the run paused because its shared budget cap was exceeded. */
+  readonly onBudgetPaused?: () => void;
   /** Called when the run outlived its abort: the caller must not start another run. */
   readonly onStillActive?: () => void;
 }
@@ -489,9 +499,20 @@ export async function runGoldenTask(opts: GoldenRunOptions): Promise<RunRecord> 
   let changeId: string | null = null;
   let stillRunning: Promise<void> | undefined;
   try {
+    // The throwaway workspace prices with the bench table; a cap enables the shared enforcement.
+    const overlay: JsoncEdit[] = [
+      { path: ["tokens", "prices"], value: opts.config.prices },
+      ...(opts.maxCost === undefined
+        ? []
+        : [
+            { path: ["tokens", "mode"], value: "enforce" },
+            { path: ["tokens", "budgets", "change", "maxCost"], value: opts.maxCost },
+          ]),
+    ];
     ws = await prepareWorkspace({
       fixture: BENCH_FIXTURES[task.fixture],
       models: opts.config.models,
+      overlay,
       label: `${task.id} #${opts.repeat}`,
       cli,
       io: opts.io,
@@ -506,6 +527,7 @@ export async function runGoldenTask(opts: GoldenRunOptions): Promise<RunRecord> 
       timeoutMs: task.timeoutSeconds * 1000,
       ...(opts.graceMs === undefined ? {} : { graceMs: opts.graceMs }),
     });
+    if (outcome.budgetPaused) opts.onBudgetPaused?.();
     changeId = outcome.changeId;
     const repos = workspaceRepos(root);
     const notes: string[] = [];
