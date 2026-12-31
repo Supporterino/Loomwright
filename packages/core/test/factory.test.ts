@@ -971,6 +971,50 @@ describe("token budgets API", () => {
     expect(raised[0]?.data).toMatchObject({ limit: "cost", previousCap: 0.005 });
   });
 
+  test("scenario: run --max-cost pause report and resume name the one-off cap", async () => {
+    await initWorkspace();
+    await setTokens({ mode: "report" });
+    const pausedFactory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    let pausedByBudget: unknown;
+    try {
+      await pausedFactory.run("Add math helpers", { maxCost: 0.005 });
+    } catch (err: unknown) {
+      pausedByBudget = err;
+    }
+    expect(pausedByBudget).toBeInstanceOf(BudgetExceededError);
+    expect(loadRun(fx.root, "h1")?.pausedReason).toBe("budget");
+
+    const report = readFileSync(join(fx.root, ".factory/reports/h1-paused.md"), "utf8");
+    expect(report).toContain("one-off `--max-cost` cap");
+    expect(report).not.toContain("tokens.budgets.change.maxCost");
+    expect(report).toContain(`loomwright resume h1 --raise-budget cost`);
+
+    await setTokens({ mode: "enforce", budgets: { change: { maxCost: 1 } } }, false);
+    const runtime = new ScriptedRuntime(script());
+    const resumeFactory = await open(fx.root, { runtime: () => runtime });
+    let caught: unknown;
+    try {
+      await resumeFactory.resume("h1");
+    } catch (err: unknown) {
+      caught = err;
+    }
+    if (!(caught instanceof PreconditionError))
+      throw new Error(`expected PreconditionError, got ${String(caught)}`);
+    expect(caught.message).toContain("one-off --max-cost cap");
+    expect(caught.message).not.toContain("tokens.budgets.change.maxCost");
+    expect(caught.message).toContain("--raise-budget cost");
+    expect(runtime.calls).toHaveLength(0);
+    expect(loadRun(fx.root, "h1")?.phase).toBe("paused");
+
+    const raisedFactory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    const outcome = await raisedFactory.resume("h1", { raiseBudget: "cost" });
+    expect(outcome.phase).toBe("awaiting-approval");
+  });
+
   test("scenario: Raising the wrong limit still refuses", async () => {
     writeFileSync(
       join(fx.root, "factory.config.jsonc"),

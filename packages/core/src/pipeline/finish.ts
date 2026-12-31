@@ -439,10 +439,21 @@ function budgetResumeCommand(id: string, hit: BudgetExceeded | undefined): strin
   return `loomwright resume ${id}`;
 }
 
+/** True when a change cost pause comes from a `run --max-cost` cap rather than the config. */
+function oneOffCostCap(run: RunState, hit: BudgetExceeded | undefined): boolean {
+  return (
+    hit?.scope === "change" &&
+    hit.limit === "cost" &&
+    run.budgetOverride?.maxCost !== undefined &&
+    !run.budgetOverride.raiseCost
+  );
+}
+
 function budgetReportLines(
   id: string,
   hit: BudgetExceeded | undefined,
   accounting: Accounting,
+  oneOff: boolean,
 ): string[] {
   const spendTable = (
     title: string,
@@ -464,7 +475,10 @@ function budgetReportLines(
   const lines = ["## Budget", ""];
   if (hit !== undefined) {
     const capKey = hit.limit === "cost" ? "maxCost" : "maxTokens";
-    lines.push(`${budgetExceededMessage(hit)} (\`tokens.budgets.${hit.scope}.${capKey}\`).`, "");
+    const source = oneOff
+      ? "one-off `--max-cost` cap"
+      : `\`tokens.budgets.${hit.scope}.${capKey}\``;
+    lines.push(`${budgetExceededMessage(hit)} (${source}).`, "");
   } else {
     lines.push("A budget cap was exceeded; raise it and resume.", "");
   }
@@ -513,6 +527,7 @@ export function writePauseReport(p: Pipeline, id: string, summary?: RunSummary):
     ? accountUsage(p.root, id, effectivePrices(p.config.tokens.prices))
     : undefined;
   const hit = accounting === undefined ? undefined : budgetHit(p, run, accounting);
+  const oneOff = oneOffCostCap(run, hit);
   // A full-suite pause has no scheduler summary: the run state carries the same tallies.
   const ids = (status: TaskState["status"]): string[] =>
     run.tasks.filter((t) => t.status === status).map((t) => t.id);
@@ -527,10 +542,14 @@ export function writePauseReport(p: Pipeline, id: string, summary?: RunSummary):
   const suiteFailing = Object.entries(run.fullSuite).filter(([, result]) => !result.passed);
   const nextSteps = budgetPaused
     ? hit?.scope === "change"
-      ? [
-          `1. Raise the change ${hit.limit} cap for this run: \`${budgetResumeCommand(id, hit)}\`.`,
-          `2. Or raise \`tokens.budgets.change.${hit.limit === "cost" ? "maxCost" : "maxTokens"}\` in factory.config.jsonc, then \`loomwright resume ${id}\`.`,
-        ]
+      ? oneOff
+        ? [
+            `1. Raise the one-off \`--max-cost\` cap (${formatCost(hit.cap)}) for this run: \`${budgetResumeCommand(id, hit)}\`.`,
+          ]
+        : [
+            `1. Raise the change ${hit.limit} cap for this run: \`${budgetResumeCommand(id, hit)}\`.`,
+            `2. Or raise \`tokens.budgets.change.${hit.limit === "cost" ? "maxCost" : "maxTokens"}\` in factory.config.jsonc, then \`loomwright resume ${id}\`.`,
+          ]
       : [
           `1. \`${budgetResumeCommand(id, hit)}\`.`,
           `2. Change the task cap in factory.config.jsonc if the work should be allowed to spend more.`,
@@ -581,7 +600,7 @@ export function writePauseReport(p: Pipeline, id: string, summary?: RunSummary):
           "",
         ]
       : []),
-    ...(accounting === undefined ? [] : budgetReportLines(id, hit, accounting)),
+    ...(accounting === undefined ? [] : budgetReportLines(id, hit, accounting, oneOff)),
     "## Next steps",
     "",
     ...nextSteps,

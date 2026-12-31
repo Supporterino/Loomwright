@@ -182,9 +182,10 @@ function exceededChangeCaps(
   return exceeded;
 }
 
-function budgetPauseMessage(id: string, exceeded: ExceededCap): string {
+function budgetPauseMessage(id: string, exceeded: ExceededCap, oneOffCost: boolean): string {
   const key = exceeded.limit === "cost" ? "maxCost" : "maxTokens";
-  return `change ${id} is over tokens.budgets.change.${key} (${budgetAmount(exceeded.limit, exceeded.spent)} > ${budgetAmount(exceeded.limit, exceeded.cap)}); run \`loomwright resume ${id} --raise-budget ${exceeded.limit}\` to lift it for this run`;
+  const cap = oneOffCost ? "its one-off --max-cost cap" : `tokens.budgets.change.${key}`;
+  return `change ${id} is over ${cap} (${budgetAmount(exceeded.limit, exceeded.spent)} > ${budgetAmount(exceeded.limit, exceeded.cap)}); run \`loomwright resume ${id} --raise-budget ${exceeded.limit}\` to lift it for this run`;
 }
 
 export function report(out: (line: string) => void, outcome: RunOutcome): void {
@@ -464,7 +465,12 @@ function createFactory(
         const blocking =
           raise === undefined ? exceeded : exceeded.filter((entry) => entry.limit !== raise);
         const first = blocking[0];
-        if (first !== undefined) throw new PreconditionError(budgetPauseMessage(runId, first));
+        const oneOffCost =
+          first?.limit === "cost" &&
+          run.budgetOverride?.maxCost !== undefined &&
+          !run.budgetOverride.raiseCost;
+        if (first !== undefined)
+          throw new PreconditionError(budgetPauseMessage(runId, first, oneOffCost));
       }
       const effective = resolveCaps(cfg, run).change;
       const previousCap =
