@@ -871,7 +871,7 @@ export class PipelineTaskRunner implements TaskRunner {
       id: this.id,
       task: taskId,
     });
-    if (check.warning !== undefined) this.p.warnBudget(check.warning);
+    for (const warning of check.warnings ?? []) this.p.warnBudget(warning);
     if (check.exceeded !== undefined) this.p.markBudgetExceeded(check.exceeded);
     return check.exceeded;
   }

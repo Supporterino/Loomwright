@@ -14,6 +14,7 @@ import { accountUsage } from "../src/budget/accounting.ts";
 import {
   BudgetExceededError,
   checkBudget,
+  checkTaskBudget,
   resolveCaps,
   spendOfUsage,
   withTaskBudget,
@@ -893,6 +894,72 @@ describe("budget enforcement", () => {
       pending: spend,
     });
     expect(check.exceeded?.cap).toBe(100);
+  });
+
+  test("checkBudget warns for both token and cost limits", () => {
+    const caps = resolveCaps(
+      makeConfig({ mode: "warn", maxTokens: 1000, maxCost: 1, warnAt: 0.8 }),
+    );
+    const check = checkBudget({
+      scope: "change",
+      accounting: {
+        change: { tokens: 800, cost: 0.85, usage: usage() },
+        byTask: {},
+        byRole: {},
+        byModel: {},
+        unpriced: [],
+      },
+      caps,
+    });
+    expect(check.warnings?.map((warning) => warning.limit)).toEqual(["tokens", "cost"]);
+  });
+
+  test("checkBudget returns warnings when a limit is exceeded", () => {
+    const caps = resolveCaps(
+      makeConfig({ mode: "enforce", maxTokens: 1000, maxCost: 1, warnAt: 0.8 }),
+    );
+    const check = checkBudget({
+      scope: "change",
+      accounting: {
+        change: { tokens: 1100, cost: 0.9, usage: usage() },
+        byTask: {},
+        byRole: {},
+        byModel: {},
+        unpriced: [],
+      },
+      caps,
+    });
+    expect(check.exceeded).toMatchObject({ scope: "change", limit: "tokens" });
+    expect(check.warnings?.map((warning) => warning.limit)).toEqual(["tokens", "cost"]);
+  });
+
+  test("checkTaskBudget returns all reached task warnings", async () => {
+    const root = tempRoot();
+    await recordUsage(
+      root,
+      ID,
+      ledgerEntry({
+        agent: "implementer-app",
+        role: "implementer",
+        step: "1.1",
+        usage: usage({ input: 90, cost: 0.85 }),
+      }),
+    );
+    const check = checkTaskBudget({
+      config: makeConfig({
+        mode: "warn",
+        taskMaxTokens: 100,
+        taskMaxCost: 1,
+        warnAt: 0.8,
+      }),
+      root,
+      id: ID,
+      task: "1.1",
+    });
+    expect(check.warnings?.map((warning) => [warning.scope, warning.limit])).toEqual([
+      ["task", "tokens"],
+      ["task", "cost"],
+    ]);
   });
 
   test("checkBudget returns warnings for change and active task scopes", async () => {

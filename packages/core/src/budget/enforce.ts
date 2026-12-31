@@ -197,32 +197,31 @@ function evaluateBudget(input: BudgetCheckInput, scope: BudgetScope): BudgetChec
     });
   }
   const exceeded = checks.find((c) => c.behavior === "enforce" && c.spent > c.cap);
-  if (exceeded !== undefined) {
-    return {
-      exceeded: {
-        scope,
-        limit: exceeded.limit,
-        spent: exceeded.spent,
-        cap: exceeded.cap,
-        ...(input.step === undefined ? {} : { step: input.step }),
-        ...(input.task === undefined ? {} : { task: input.task }),
-      },
-    };
-  }
-  const warning = checks.find((c) => c.spent >= c.warnAt * c.cap);
-  if (warning === undefined) return {};
+  const warnings = checks
+    .filter((c) => c.spent >= c.warnAt * c.cap)
+    .map((c) => ({
+      scope,
+      limit: c.limit,
+      spent: c.spent,
+      cap: c.cap,
+      warnAt: c.warnAt,
+      ...(input.step === undefined ? {} : { step: input.step }),
+      ...(input.task === undefined ? {} : { task: input.task }),
+    }));
   return {
-    warnings: [
-      {
-        scope,
-        limit: warning.limit,
-        spent: warning.spent,
-        cap: warning.cap,
-        warnAt: warning.warnAt,
-        ...(input.step === undefined ? {} : { step: input.step }),
-        ...(input.task === undefined ? {} : { task: input.task }),
-      },
-    ],
+    ...(exceeded === undefined
+      ? {}
+      : {
+          exceeded: {
+            scope,
+            limit: exceeded.limit,
+            spent: exceeded.spent,
+            cap: exceeded.cap,
+            ...(input.step === undefined ? {} : { step: input.step }),
+            ...(input.task === undefined ? {} : { task: input.task }),
+          },
+        }),
+    ...(warnings.length === 0 ? {} : { warnings }),
   };
 }
 
@@ -233,13 +232,15 @@ function evaluateBudget(input: BudgetCheckInput, scope: BudgetScope): BudgetChec
  */
 export function checkBudget(input: BudgetCheckInput): BudgetCheck {
   const own = evaluateBudget(input, input.scope);
-  if (own.exceeded !== undefined) return own;
   const taskId = input.scope === "task" ? undefined : activeTask.getStore();
   const task =
     taskId === undefined ? undefined : evaluateBudget({ ...input, task: taskId }, "task");
-  if (task?.exceeded !== undefined) return { exceeded: task.exceeded };
+  const exceeded = own.exceeded ?? task?.exceeded;
   const warnings = [...(own.warnings ?? []), ...(task?.warnings ?? [])];
-  return warnings.length === 0 ? {} : { warnings };
+  return {
+    ...(exceeded === undefined ? {} : { exceeded }),
+    ...(warnings.length === 0 ? {} : { warnings }),
+  };
 }
 
 /** Human reason naming the task cap and both figures. */
@@ -260,7 +261,7 @@ export interface TaskBudgetViolation {
 }
 
 export interface TaskBudgetCheck {
-  readonly warning?: BudgetWarning;
+  readonly warnings?: readonly BudgetWarning[];
   readonly exceeded?: TaskBudgetViolation;
 }
 
@@ -290,10 +291,10 @@ export function checkTaskBudget(input: TaskBudgetCheckInput): TaskBudgetCheck {
     task: input.task,
     ...(input.pending === undefined ? {} : { pending: input.pending }),
   });
-  const warning = check.warnings?.[0];
+  const warnings = check.warnings ?? [];
   if (check.exceeded !== undefined) {
     return {
-      ...(warning === undefined ? {} : { warning }),
+      ...(warnings.length === 0 ? {} : { warnings }),
       exceeded: {
         scope: "task",
         limit: check.exceeded.limit,
@@ -304,7 +305,7 @@ export function checkTaskBudget(input: TaskBudgetCheckInput): TaskBudgetCheck {
       },
     };
   }
-  return warning === undefined ? {} : { warning };
+  return warnings.length === 0 ? {} : { warnings };
 }
 
 export function budgetAmount(limit: BudgetLimit, value: number): string {
