@@ -11,7 +11,13 @@ import {
 } from "../../../test/fixtures/workspaces.ts";
 import { cliWith } from "../../../test/helpers.ts";
 import { accountUsage } from "../src/budget/accounting.ts";
-import { checkBudget, resolveCaps, spendOfUsage, withTaskBudget } from "../src/budget/enforce.ts";
+import {
+  BudgetExceededError,
+  checkBudget,
+  resolveCaps,
+  spendOfUsage,
+  withTaskBudget,
+} from "../src/budget/enforce.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
 import { MemorySink } from "../src/events/memory.ts";
 import { RunEvent } from "../src/events/protocol.ts";
@@ -696,6 +702,43 @@ describe("budget enforcement", () => {
 
     expect(sink.ofType("budget.warning")).toHaveLength(1);
     expect(lines.filter((line) => line.includes("budget warning"))).toHaveLength(1);
+  });
+
+  test("in-turn budget checks reuse the ledger snapshot from call start", async () => {
+    const root = tempRoot();
+    const sink = new MemorySink();
+    await recordUsage(root, ID, ledgerEntry({ step: "design", usage: usage({ input: 500 }) }));
+    let exceededDuringTurn = -1;
+    class InterleavingRuntime extends ScriptedRuntime {
+      override async open(spec: SessionSpec): Promise<AgentSession> {
+        const session = await super.open(spec);
+        return {
+          ...session,
+          prompt: async (text, signal) => {
+            spec.onActivity?.({ kind: "step-done", usage: usage({ input: 100 }) });
+            await recordUsage(
+              root,
+              ID,
+              ledgerEntry({ step: "other", usage: usage({ input: 1000 }) }),
+            );
+            spec.onActivity?.({ kind: "step-done", usage: usage({ input: 100 }) });
+            exceededDuringTurn = sink.ofType("budget.exceeded").length;
+            return session.prompt(text, signal);
+          },
+        };
+      }
+    }
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "enforce", maxTokens: 1000 }),
+      new InterleavingRuntime(() => ({ handoff: { task: "x" } })),
+      [],
+      sink,
+    );
+    await expect(call(p)).rejects.toThrow(BudgetExceededError);
+    p.progress.stop();
+
+    expect(exceededDuringTurn).toBe(0);
   });
 
   test("scenario: Terminal and TUI events stay in parity", () => {

@@ -108,6 +108,12 @@ export interface AgentResult {
   readonly model: string;
 }
 
+interface BudgetSnapshot {
+  readonly scope: BudgetScope;
+  readonly caps: EffectiveCaps;
+  readonly accounting: Accounting;
+}
+
 /** Neutral request fields the pipeline passes alongside the session context. */
 function requestFields(
   config: FactoryConfig,
@@ -252,11 +258,7 @@ export class Pipeline {
     this.out(budgetWarningLine(warning));
   }
 
-  #budgetSnapshot(
-    call: AgentCall,
-  ):
-    | { readonly scope: BudgetScope; readonly caps: EffectiveCaps; readonly accounting: Accounting }
-    | undefined {
+  #budgetSnapshot(call: AgentCall): BudgetSnapshot | undefined {
     if (call.changeId === "intake") return undefined;
     const scope: BudgetScope = call.budgetScope ?? "change";
     const run = scope === "quick" ? undefined : loadRun(this.root, call.changeId);
@@ -271,8 +273,7 @@ export class Pipeline {
     };
   }
 
-  #checkBudgetFor(call: AgentCall, pending?: Spend): BudgetExceeded | undefined {
-    const snapshot = this.#budgetSnapshot(call);
+  #checkBudget(snapshot: BudgetSnapshot | undefined, pending?: Spend): BudgetExceeded | undefined {
     if (snapshot === undefined) return undefined;
     const result = checkBudget({
       scope: snapshot.scope,
@@ -286,6 +287,11 @@ export class Pipeline {
       return result.exceeded;
     }
     return undefined;
+  }
+
+  /** Reads fresh caps and accounting; in-turn checks reuse the snapshot taken at call start. */
+  #checkBudgetFor(call: AgentCall, pending?: Spend): BudgetExceeded | undefined {
+    return this.#checkBudget(this.#budgetSnapshot(call), pending);
   }
 
   async #handleBudgetExceeded(call: AgentCall, exceeded: BudgetExceeded): Promise<void> {
@@ -403,7 +409,8 @@ export class Pipeline {
     const started = this.progress.now();
     const elapsed = (): number =>
       Math.max(0, this.progress.now() - started - this.progress.waitElapsed(call.step));
-    const preTurn = this.#checkBudgetFor(call);
+    const budget = this.#budgetSnapshot(call);
+    const preTurn = this.#checkBudget(budget);
     if (preTurn !== undefined) {
       await this.#handleBudgetExceeded(call, preTurn);
       throw new BudgetExceededError(preTurn);
@@ -421,7 +428,7 @@ export class Pipeline {
     const pendingSpend = (): Spend => spendOfUsage(pendingUsage, model, prices);
     const checkBeforeTurn = (): boolean => {
       if (turnBudget !== undefined) return false;
-      const exceeded = this.#checkBudgetFor(call, pendingSpend());
+      const exceeded = this.#checkBudget(budget, pendingSpend());
       if (exceeded === undefined) return true;
       turnBudget = exceeded;
       callAbort.abort();
@@ -441,7 +448,7 @@ export class Pipeline {
           onActivity: (activity) => {
             if (activity.kind === "step-done" && turnBudget === undefined) {
               pendingUsage = addUsage(pendingUsage, activity.usage);
-              const exceeded = this.#checkBudgetFor(call, pendingSpend());
+              const exceeded = this.#checkBudget(budget, pendingSpend());
               if (exceeded !== undefined) {
                 turnBudget = exceeded;
                 callAbort.abort();
