@@ -14,6 +14,8 @@ export interface UsageEntry {
   readonly at: string;
   readonly sessionId: string;
   readonly agent: string;
+  /** Agent role (implementer, architect, …); absent in legacy entries, which bucket by agent. */
+  readonly role?: string;
   readonly model: string;
   /** Task id, or a step name ("intake", "design", "explore:backend", "review:frontend", …). */
   readonly step: string;

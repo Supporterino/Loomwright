@@ -127,6 +127,7 @@
     "packages/core/test/doctor-sandbox.test.ts": 87,
     "packages/core/test/config-security.test.ts": 84,
     "packages/core/test/silent-catch.test.ts": 82,
+    "packages/core/test/budget-accounting.test.ts": 75,
     "packages/core/test/bench-tasks.test.ts": 74,
     "test/rebrand.test.ts": 68,
     "packages/core/test/detect-units.test.ts": 67,
