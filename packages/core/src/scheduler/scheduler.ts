@@ -25,6 +25,8 @@ export type AttemptResult =
   | { status: "gate-failed"; output: string }
   /** The agent cannot finish within its scope; a human must look. Not retried. */
   | { status: "blocked"; reason: string }
+  /** A task budget cap was reached; fails the task once and pauses the change for `budget`. */
+  | { status: "budget"; reason: string }
   | { status: "error"; reason: string }
   /**
    * Infrastructure failed (agent server down, rate-limited too long, dependency install):
@@ -416,6 +418,15 @@ export class Scheduler {
           });
         } else if (result.status === "blocked") {
           await this.#fail(id, `blocked: ${result.reason}`);
+          return;
+        } else if (result.status === "budget") {
+          // One failed attempt, no retry: the task cap is a human decision point.
+          await this.#mutateTask(id, (t) => {
+            t.failures += 1;
+          });
+          await this.#fail(id, result.reason);
+          this.#haltReason = "budget";
+          this.#halted ??= "budget";
           return;
         } else {
           const output = result.status === "gate-failed" ? result.output : result.reason;

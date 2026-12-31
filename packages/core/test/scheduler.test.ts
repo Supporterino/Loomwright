@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkTaskBudget } from "../src/budget/enforce.ts";
+import { FactoryConfig } from "../src/config/schema.ts";
 import { CommitTimeoutError, TransientError } from "../src/errors.ts";
 import { repoMergeQueue } from "../src/git/merge-queue.ts";
 import { taskEventPayload } from "../src/pipeline/implement.ts";
@@ -25,6 +27,7 @@ import {
   releaseDriver,
 } from "../src/state/active.ts";
 import { loadRun, newRun, type RunState, saveRun, TaskState, updateRun } from "../src/state/run.ts";
+import { recordUsage } from "../src/usage/usage.ts";
 
 let root: string;
 beforeEach(() => {
@@ -282,6 +285,107 @@ describe("Scheduler", () => {
     const run = loadRun(root, "add-x");
     expect(run?.phase).toBe("paused");
     expect(run?.pausedReason).toBe("failed: 1.1; cancelled: 1.2, 1.3");
+  });
+
+  test("scenario: Task cap pauses the change once", async () => {
+    seed([{ id: "1.1" }, { id: "1.2", deps: ["1.1"] }]);
+    const reason = "task 1.1 exceeded budgets.task.maxTokens (120 > 100)";
+    const runner = new FakeRunner();
+    runner.attempts.set("1.1", [
+      { status: "budget", reason },
+      { status: "passed", commit: "must-not-run" },
+    ]);
+    const summary = await schedule(runner);
+    expect(summary).toEqual({
+      status: "paused",
+      merged: [],
+      failed: ["1.1"],
+      cancelled: ["1.2"],
+      pending: [],
+    });
+    expect(task("1.1")).toMatchObject({ status: "failed", failures: 1, lastError: reason });
+    expect(task("1.2")?.status).toBe("cancelled");
+    const run = loadRun(root, "add-x");
+    expect(run?.phase).toBe("paused");
+    expect(run?.pausedReason).toBe("budget");
+    expect(runner.log.filter((line) => line === "start 1.1")).toHaveLength(1);
+  });
+
+  test("scenario: No automatic retry is burned", async () => {
+    seed([{ id: "1.1" }]);
+    const runner = new FakeRunner();
+    runner.attempts.set("1.1", [
+      {
+        status: "budget",
+        reason: "task 1.1 exceeded budgets.task.maxTokens (120 > 100)",
+      },
+      { status: "passed", commit: "must-not-run" },
+    ]);
+    const summary = await schedule(runner, { maxRetries: 5 });
+    expect(summary.failed).toEqual(["1.1"]);
+    expect(task("1.1")?.failures).toBe(1);
+    expect(task("1.1")?.status).toBe("failed");
+    expect(task("1.1")?.lastError).toContain("budgets.task.maxTokens");
+    expect(runner.log.filter((line) => line === "start 1.1")).toHaveLength(1);
+    expect(runner.log.some((line) => line.startsWith("merge"))).toBe(false);
+  });
+
+  test("task cap enforcement checks the task ledger in enforce mode only", async () => {
+    seed([{ id: "1.1" }]);
+    const config = (mode: "enforce" | "report") =>
+      FactoryConfig.parse({
+        schemaVersion: 5,
+        layout: "single",
+        repos: [{ name: "backend", path: ".", languages: ["typescript"] }],
+        models: {
+          orchestrator: "test/m",
+          architect: "test/m",
+          reviewer: "test/m",
+          implementer: "test/m",
+          tester: "test/m",
+          explorer: "test/m",
+        },
+        tokens: { mode, budgets: { task: { maxTokens: 100 } } },
+      });
+    await recordUsage(root, "add-x", {
+      at: "2026-12-31T10:00:00.000Z",
+      sessionId: "s1",
+      agent: "implementer-backend",
+      role: "implementer",
+      model: "test/m",
+      step: "1.1",
+      kind: "attempt",
+      attempt: 1,
+      usage: {
+        input: 120,
+        output: 0,
+        reasoning: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        cost: 0,
+      },
+    });
+    const enforced = checkTaskBudget({
+      config: config("enforce"),
+      root,
+      id: "add-x",
+      task: "1.1",
+    });
+    expect(enforced.exceeded).toEqual({
+      scope: "task",
+      limit: "tokens",
+      spent: 120,
+      cap: 100,
+      task: "1.1",
+      reason: "task 1.1 exceeded budgets.task.maxTokens (120 > 100)",
+    });
+    const reported = checkTaskBudget({
+      config: config("report"),
+      root,
+      id: "add-x",
+      task: "1.1",
+    });
+    expect(reported).toEqual({});
   });
 
   test("retry resets the budget and un-cancels dependents", async () => {

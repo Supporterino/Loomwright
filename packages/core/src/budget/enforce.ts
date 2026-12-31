@@ -1,10 +1,17 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { FactoryConfig } from "../config/schema.ts";
 import { CommitTimeoutError } from "../errors.ts";
 import type { Usage } from "../runtime/types.ts";
 import type { RunState } from "../state/run.ts";
-import { type Price, priceFor, priceUsage } from "../usage/pricing.ts";
+import { effectivePrices, type Price, priceFor, priceUsage } from "../usage/pricing.ts";
 import { totalTokens } from "../usage/usage.ts";
-import type { Accounting, BudgetLimit, BudgetScope, Spend } from "./accounting.ts";
+import {
+  type Accounting,
+  accountUsage,
+  type BudgetLimit,
+  type BudgetScope,
+  type Spend,
+} from "./accounting.ts";
 
 export type { BudgetLimit, BudgetScope } from "./accounting.ts";
 
@@ -136,9 +143,9 @@ const addSpend = (base: Spend, extra?: Spend): Spend => ({
   usage: base.usage,
 });
 
-function spendFor(input: BudgetCheckInput): Spend {
+function spendFor(input: BudgetCheckInput, scope: BudgetScope): Spend {
   const base =
-    input.scope === "task"
+    scope === "task"
       ? (input.accounting.byTask[input.task ?? ""] ?? {
           tokens: 0,
           cost: 0,
@@ -154,15 +161,21 @@ function capsFor(caps: EffectiveCaps, scope: BudgetScope): ScopeCaps | undefined
   return caps.quick;
 }
 
+const activeTask = new AsyncLocalStorage<string>();
+
 /**
- * Compares one scope's spend with its configured caps. Report mode returns nothing; warn mode
- * only warns; enforce mode (or a one-off cost override) reports exceeded above the cap.
+ * Runs a task attempt's pipeline call so the shared budget checks also watch that task's cap
+ * on pre-turn and in-turn usage updates (the call itself only names the step).
  */
-export function checkBudget(input: BudgetCheckInput): BudgetCheck {
-  const { caps, scope } = input;
+export function withTaskBudget<T>(task: string, fn: () => Promise<T>): Promise<T> {
+  return activeTask.run(task, fn);
+}
+
+function evaluateBudget(input: BudgetCheckInput, scope: BudgetScope): BudgetCheck {
+  const { caps } = input;
   const limits = capsFor(caps, scope);
   if (limits === undefined) return {};
-  const spend = spendFor(input);
+  const spend = spendFor(input, scope);
   const checks: {
     limit: BudgetLimit;
     spent: number;
@@ -209,6 +222,87 @@ export function checkBudget(input: BudgetCheckInput): BudgetCheck {
       ...(input.task === undefined ? {} : { task: input.task }),
     },
   };
+}
+
+/**
+ * Compares one scope's spend with its configured caps. Report mode returns nothing; warn mode
+ * only warns; enforce mode (or a one-off cost override) reports exceeded above the cap. During
+ * a task attempt the task's cap is checked alongside the change's.
+ */
+export function checkBudget(input: BudgetCheckInput): BudgetCheck {
+  const own = evaluateBudget(input, input.scope);
+  if (own.exceeded !== undefined) return own;
+  const taskId = input.scope === "task" ? undefined : activeTask.getStore();
+  const task =
+    taskId === undefined ? undefined : evaluateBudget({ ...input, task: taskId }, "task");
+  if (task?.exceeded !== undefined) return { exceeded: task.exceeded };
+  if (own.warning !== undefined) return own;
+  if (task?.warning !== undefined) return { warning: task.warning };
+  return {};
+}
+
+/** Human reason naming the task cap and both figures. */
+export function taskBudgetReason(task: string, exceeded: BudgetExceeded): string {
+  const capKey = exceeded.limit === "cost" ? "maxCost" : "maxTokens";
+  const amount = (value: number): string =>
+    exceeded.limit === "cost" ? `$${value}` : `${Math.round(value)}`;
+  return `task ${task} exceeded budgets.task.${capKey} (${amount(exceeded.spent)} > ${amount(exceeded.cap)})`;
+}
+
+export interface TaskBudgetViolation {
+  readonly scope: "task";
+  readonly limit: BudgetLimit;
+  readonly spent: number;
+  readonly cap: number;
+  readonly task: string;
+  readonly reason: string;
+}
+
+export interface TaskBudgetCheck {
+  readonly warning?: BudgetWarning;
+  readonly exceeded?: TaskBudgetViolation;
+}
+
+export interface TaskBudgetCheckInput {
+  readonly config: FactoryConfig;
+  readonly run?: RunState;
+  readonly root: string;
+  readonly id: string;
+  readonly task: string;
+  /** Usage of the current turn not yet in the append-only ledger. */
+  readonly pending?: Spend;
+}
+
+/** Checks one task's ledger spend against `budgets.task` (report mode never enforces). */
+export function checkTaskBudget(input: TaskBudgetCheckInput): TaskBudgetCheck {
+  const caps = resolveCaps(input.config, input.run);
+  if (caps.task === undefined) return {};
+  const accounting = accountUsage(
+    input.root,
+    input.id,
+    effectivePrices(input.config.tokens.prices),
+  );
+  const check = checkBudget({
+    scope: "task",
+    accounting,
+    caps,
+    task: input.task,
+    ...(input.pending === undefined ? {} : { pending: input.pending }),
+  });
+  if (check.exceeded !== undefined) {
+    return {
+      ...(check.warning === undefined ? {} : { warning: check.warning }),
+      exceeded: {
+        scope: "task",
+        limit: check.exceeded.limit,
+        spent: check.exceeded.spent,
+        cap: check.exceeded.cap,
+        task: input.task,
+        reason: taskBudgetReason(input.task, check.exceeded),
+      },
+    };
+  }
+  return check.warning === undefined ? {} : { warning: check.warning };
 }
 
 export function budgetAmount(limit: BudgetLimit, value: number): string {

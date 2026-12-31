@@ -478,6 +478,72 @@ describe("budget enforcement", () => {
     }
   }, 120_000);
 
+  test("scenario: Task cap pauses the change once", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { task: { maxTokens: 100 } },
+      });
+      const first = TASKS[0];
+      const second = TASKS[1];
+      if (first === undefined || second === undefined) throw new Error("missing fixture tasks");
+      const tasks: ScriptedTask[] = [first, { ...second, deps: ["1.1"] }];
+      const runtime = new UsageRuntime(
+        new ScriptedRuntime(
+          factoryScript({ changeId: ID, summary: "Math helpers", repos: ["app"], tasks }),
+        ),
+        (c) => (c.agent.startsWith("implementer-") ? usage({ input: 120 }) : usage({ input: 10 })),
+      );
+      expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
+      const approve = await cliWith(runtime, fx.root, "approve", ID);
+      expect(approve.code).toBe(ExitCode.Paused);
+      const run = loadRun(fx.root, ID);
+      const failed = run?.tasks.find((task) => task.id === "1.1");
+      const dependent = run?.tasks.find((task) => task.id === "1.2");
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toBe("budget");
+      expect(failed).toMatchObject({ status: "failed", failures: 1 });
+      expect(failed?.lastError).toContain("budgets.task.maxTokens");
+      expect(failed?.lastError).toContain("120");
+      expect(dependent?.status).toBe("cancelled");
+      const report = readFileSync(join(fx.root, ".factory/reports", `${ID}-paused.md`), "utf8");
+      expect(report).toContain(`loomwright retry ${ID} --task 1.1`);
+      const events = readEvents(fx.root, ID).events;
+      const attempts = events.filter(
+        (event) =>
+          event.type === "agent.started" &&
+          event.data.agent !== undefined &&
+          String(event.data.agent).startsWith("implementer"),
+      );
+      expect(attempts).toHaveLength(1);
+      expect(events.some((event) => event.type === "budget.exceeded")).toBe(true);
+      expect(events.some((event) => event.type === "run.paused")).toBe(true);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
+  test("scenario: Report mode does not enforce task caps", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "report",
+        budgets: { task: { maxTokens: 100 } },
+      });
+      const runtime = new UsageRuntime(
+        new ScriptedRuntime(
+          factoryScript({ changeId: ID, summary: "Math helpers", repos: ["app"], tasks: TASKS }),
+        ),
+        (c) => (c.agent.startsWith("implementer-") ? usage({ input: 120 }) : usage({ input: 10 })),
+      );
+      expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
+      expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Ok);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
   test("scenario: Change cap pauses while tasks are under their own caps", async () => {
     const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
     try {
