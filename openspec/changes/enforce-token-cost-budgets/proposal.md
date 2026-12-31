@@ -19,7 +19,8 @@ what cap.
   `budget.warning` event and one printed line at `warnAt`; `enforce` interrupts the turn, pauses
   the task or change with reason `budget`, writes the pause report and exits 6.
 - Separate task and change caps: task caps fail one attempt with reason `budget` and pause
-  through the failed-task path; change caps pause the whole change.
+  through the failed-task path; task spend stays cumulative, so recovery raises the exceeded
+  `budgets.task` cap before `retry` and `resume`. Change caps pause the whole change.
 - `resume --raise-budget <tokens|cost>` lifts one change cap for that run only and records it
   in run state and events; plain resume refuses with exit 4 while still over.
 - `status`, `usage`, their `--json` documents and the TUI show spent, cap, percentage, warning

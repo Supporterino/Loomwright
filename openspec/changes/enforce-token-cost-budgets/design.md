@@ -53,9 +53,16 @@ long review cycle spends without limit. Pause semantics exist: `drive.ts::setPha
    `AttemptResult` (`{ status: "budget", reason }`). The scheduler records exactly one failed
    attempt (`failures += 1`), marks the task `failed` with reason `budget` and a `lastError`
    naming the cap, cancels dependents and pauses the change through the existing failed-task
-   path. It does not auto-retry or spend further retry budget. Change caps apply to every step
-   (intake, design, review, quick-like) and pause the whole change. *Rejected:* treating a task
-   cap as a transient retry; that would burn attempts and keep spending.
+   path. It does not auto-retry or spend further retry budget. Task spend is derived from the
+   ledger and stays cumulative across attempts: `retry` resets only `failures`/status, not the
+   budget baseline. Recovering from a task-cap pause therefore requires raising the exceeded
+   `tokens.budgets.task` cap in `factory.config.jsonc` above cumulative task spend before
+   `retry` and `resume`, and the pause report prints that sequence; a retry+resume scenario
+   proves a new attempt opens once the cap is raised. Change caps apply to every step (intake,
+   design, review, quick-like) and pause the whole change. *Rejected:* treating a task cap as a
+   transient retry, which would burn attempts and keep spending; also rejected resetting a
+   task's budget baseline on human retry, which would need a run-state offset beyond ledger
+   totals and allow spending the same cap again without an explicit config change.
 
 6. **Resume.** `RunState` gains optional/defaulted budget fields: `budgetOverride` for one-off
    `--max-cost` and raised caps (`{ tokens?: boolean, cost?: boolean }`), plus `pausedReason`
@@ -76,9 +83,11 @@ long review cycle spends without limit. Pause semantics exist: `drive.ts::setPha
    spent/cap/percent/warning/paused reason) computed by the accountant; `status` text, `usage`
    text and `usage --json` (`budgets` map) render the same fields, and the TUI reads them only
    from `Factory.status()`. The budget pause report reuses the existing pause report path
-   `.factory/reports/<id>-paused.md`, adding the cap hit, spend by role/task and exact resume
-   command. The final report `.factory/reports/<id>.md` stays reserved for `done`, because
-   `land` and `close` write it once the change finishes.
+   `.factory/reports/<id>-paused.md`, adding the cap hit, spend by role/task and exact recovery
+   steps: `--raise-budget` for a change cap, or raising the exceeded `tokens.budgets.task` cap
+   and then `retry` plus `resume` for a task cap. The final report
+   `.factory/reports/<id>.md` stays reserved for `done`, because `land` and `close` write it
+   once the change finishes.
 
 9. **Unattended flags and bench.** `--max-cost <usd>` on `run`/`quick` validates a positive
    number (exit 2), overrides the change/quick cost cap for that invocation and enables cost

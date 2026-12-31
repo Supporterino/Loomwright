@@ -129,10 +129,12 @@ turn, set the change phase to `paused` with `pausedReason` `budget`, emit `budge
 - **THEN** the turn is interrupted, the change pauses with `pausedReason` `budget`, `budget.exceeded` and `run.paused` are emitted, and the command exits `6`
 
 ### Requirement: Task caps fail one attempt and pause through the failed-task path
-When a task reaches its `tokens.budgets.task` cap, the attempt SHALL stop and be recorded as one
-failed attempt with reason `budget`, the task marked `failed` with `lastError` naming the cap,
-dependents cancelled, and the change paused with `pausedReason` `budget` and the pause report.
-The scheduler MUST NOT silently retry the task or spend further retry budget.
+At a `tokens.budgets.task` cap, the attempt SHALL stop as one failed attempt with reason `budget`,
+the task `failed` with `lastError` naming the cap, dependents cancelled, and the change paused
+with `pausedReason` `budget` and the pause report. The scheduler MUST NOT retry. Task spend SHALL
+stay cumulative across attempts; `retry` does not reset it, so the operator MUST raise the
+exceeded `budgets.task` cap in `factory.config.jsonc` above cumulative spend before `retry` and
+`resume`.
 
 #### Scenario: Task cap pauses the change once
 - **WHEN** `tokens.mode` is `"enforce"`, `budgets.task.maxTokens` is `100`, and task `1.1` spends `120` tokens
@@ -141,6 +143,10 @@ The scheduler MUST NOT silently retry the task or spend further retry budget.
 #### Scenario: No automatic retry is burned
 - **WHEN** the scheduler sees the budget failure for task `1.1`
 - **THEN** it does not start a second attempt of `1.1` and does not increment `failures` again
+
+#### Scenario: Retry and resume start a new attempt after raising the task cap
+- **WHEN** task `1.1` is paused at `budgets.task.maxTokens` `100` with `120` cumulative tokens, the operator raises `tokens.budgets.task.maxTokens` to `200`, runs `loomwright retry <id> --task 1.1` and then `loomwright resume <id>`
+- **THEN** a new agent attempt for task `1.1` starts and opens a session instead of failing the pre-turn check
 
 ### Requirement: Change caps cover every step and are separate from task caps
 A `budgets.change` cap SHALL apply to spend across all roles and steps of the change, including
@@ -208,13 +214,18 @@ a `budget` object per run/change.
 ### Requirement: Budget pause report
 A budget pause SHALL write the existing pause report `.factory/reports/<id>-paused.md` (the final
 report `.factory/reports/<id>.md` stays reserved for `done`) with which cap was hit and its
-scope, spend by role and by task, and the exact resume command
-(`loomwright resume <id> --raise-budget <tokens|cost>` for a change cap; task retry plus resume
-for a task cap).
+scope, spend by role and by task, and exact recovery steps: `loomwright resume <id> --raise-budget
+<tokens|cost>` for a change cap, or raise the exceeded `tokens.budgets.task` cap above cumulative
+task spend, then run `loomwright retry <id> --task <task>` and `loomwright resume <id>` for a
+task cap.
 
 #### Scenario: Report states the cap, spend and resume command
 - **WHEN** change `h1` pauses because `budgets.change.maxCost` was exceeded
 - **THEN** `.factory/reports/h1-paused.md` names the change cost cap, lists spend by role and by task, and contains `loomwright resume h1 --raise-budget cost`
+
+#### Scenario: Task-cap report prints the cap raise before retry and resume
+- **WHEN** change `h1` pauses because task `1.1`'s cumulative spend exceeds `budgets.task.maxTokens`
+- **THEN** `.factory/reports/h1-paused.md` names the task token cap and spend, tells the operator to raise `tokens.budgets.task.maxTokens` above it, and contains `loomwright retry h1 --task 1.1` and `loomwright resume h1` in that order
 
 ### Requirement: run and quick --max-cost one-off override
 `loomwright run` and `loomwright quick` SHALL accept `--max-cost <usd>`, a positive number. It
