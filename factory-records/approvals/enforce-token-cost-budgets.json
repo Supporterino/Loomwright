@@ -1,0 +1,15 @@
+{
+  "changeId": "enforce-token-cost-budgets",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "13bea7408f621f070df48dc62adaa5e04302d317",
+  "hash": "71e7fe9d37e9b39a813ff54d3088b2f63b304df4afbb924d61346455bfd4c1ff",
+  "approvedAt": "2026-12-31T14:25:22.540Z",
+  "history": [
+    {
+      "hash": "0b27052a860437baef719ddec6b7b7f4d94a167cabf71f99201c6e795c1aa743",
+      "specCommit": "aaff19c741ef1c4edbf90f9b572677d8ca945d96",
+      "at": "2026-12-31T11:03:19.651Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
