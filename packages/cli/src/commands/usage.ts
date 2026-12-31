@@ -1,7 +1,13 @@
 import { basename } from "node:path";
-import { findWorkspaceRoot } from "@loomwright/core/config/load";
+import {
+  type BudgetConfig,
+  type BudgetFigures,
+  runBudgetStatus,
+} from "@loomwright/core/budget/accounting";
+import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { loadRun } from "@loomwright/core/state/run";
 import {
   summarizeWorkspaceUsage,
   totalTokens,
@@ -81,6 +87,36 @@ function list(value: string | string[] | undefined): string[] | undefined {
   return items.length === 0 ? undefined : items;
 }
 
+/** Spend, effective caps, percentage, warning marker and pause reason for one budget scope. */
+export function budgetText(figures: BudgetFigures): string {
+  const tokens =
+    figures.cap.maxTokens === undefined
+      ? `${figures.spent.tokens} tokens`
+      : `${figures.spent.tokens}/${figures.cap.maxTokens} tokens (${figures.percent.tokens ?? 0}%)`;
+  const cost =
+    figures.cap.maxCost === undefined
+      ? `$${figures.spent.cost.toFixed(2)}`
+      : `$${figures.spent.cost.toFixed(2)}/$${figures.cap.maxCost.toFixed(2)} (${figures.percent.cost ?? 0}%)`;
+  const warning = figures.warning ? " ⚠" : "";
+  const paused = figures.pausedReason === null ? "" : ` · paused: ${figures.pausedReason}`;
+  return `${tokens} · ${cost}${warning}${paused}`;
+}
+
+/** Quick tasks use `budgets.quick`; changes use `budgets.change`. */
+function budgetConfigFor(config: BudgetConfig | undefined, id: string): BudgetConfig | undefined {
+  if (config === undefined || !id.startsWith("quick-")) return config;
+  const quick = config.tokens.budgets.quick;
+  return {
+    tokens: {
+      prices: config.tokens.prices,
+      budgets: {
+        warnAt: config.tokens.budgets.warnAt,
+        ...(quick === undefined ? {} : { change: quick }),
+      },
+    },
+  };
+}
+
 export const usageCommand: Command = {
   name: "usage",
   summary: "Report AI token and cost usage across the whole workspace",
@@ -113,6 +149,21 @@ export const usageCommand: Command = {
       ...(agents === undefined ? {} : { agents }),
       ...(models === undefined ? {} : { models }),
     });
+    let config: BudgetConfig | undefined;
+    try {
+      config = loadConfig(root).config;
+    } catch {
+      // Budget visibility must not make usage fail in an uninitialised or broken workspace.
+    }
+    const budgets: Record<string, BudgetFigures> = {};
+    for (const id of Object.keys(summary.byChange)) {
+      try {
+        const run = id.startsWith("quick-") ? undefined : loadRun(root, id);
+        budgets[id] = runBudgetStatus(root, id, budgetConfigFor(config, id), run).change;
+      } catch {
+        // An unreadable run file leaves this id without budget figures; the totals still count.
+      }
+    }
 
     if (values.json) {
       io.out(
@@ -128,6 +179,7 @@ export const usageCommand: Command = {
               models: models ?? [],
             },
             ...summary,
+            budgets,
             totalTokens: totalTokens(summary.total),
             retryTokens: totalTokens(summary.retryOverhead),
             first: summary.first ?? null,
@@ -146,6 +198,8 @@ export const usageCommand: Command = {
     }
     io.out(`AI usage across ${basename(root)}`);
     for (const line of workspaceUsageReport(summary, by as UsageDimension[])) io.out(line);
+    for (const [id, figures] of Object.entries(budgets))
+      io.out(`budget ${id}: ${budgetText(figures)}`);
     if (summary.corrupt.length > 0)
       io.err(`skipped unreadable ledgers: ${summary.corrupt.join(", ")}`);
     return ExitCode.Ok;

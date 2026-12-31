@@ -96,6 +96,7 @@
     "packages/core/test/opencode-adapter.test.ts": 1232,
     "packages/core/test/events-reader.test.ts": 1170,
     "packages/core/test/context-v3.test.ts": 1117,
+    "packages/cli/test/budget-visibility.test.ts": 1070,
     "packages/tui/test/frames.test.ts": 1042,
     "packages/cli/test/install-sandbox.test.ts": 894,
     "packages/core/test/gates-extra.test.ts": 787,
