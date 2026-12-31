@@ -524,6 +524,57 @@ describe("budget enforcement", () => {
     }
   }, 120_000);
 
+  test("scenario: Task cap pauses the change once on a pre-turn resume", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { task: { maxTokens: 100 } },
+      });
+      const runtime = scriptRuntime();
+      expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
+      const approve = await cliWith(runtime, fx.root, "approve", ID, "--no-continue");
+      expect(approve.code).toBe(ExitCode.Ok);
+      await recordUsage(
+        fx.root,
+        ID,
+        ledgerEntry({
+          agent: "implementer-app",
+          role: "implementer",
+          step: "1.1",
+          kind: "attempt",
+          attempt: 1,
+          usage: usage({ input: 120 }),
+        }),
+      );
+      const resumed = await cliWith(runtime, fx.root, "resume", ID);
+      expect(resumed.code).toBe(ExitCode.Paused);
+      const run = loadRun(fx.root, ID);
+      expect(run?.phase).toBe("paused");
+      expect(run?.pausedReason).toBe("budget");
+      expect(run?.tasks.find((task) => task.id === "1.1")).toMatchObject({
+        status: "failed",
+        failures: 1,
+      });
+      const events = readEvents(fx.root, ID).events;
+      expect(
+        events.some((event) => event.type === "agent.started" && event.data.step === "1.1"),
+      ).toBe(false);
+      const exceeded = events.filter((event) => event.type === "budget.exceeded");
+      expect(exceeded).toHaveLength(1);
+      expect(exceeded[0]?.data).toMatchObject({
+        scope: "task",
+        limit: "tokens",
+        spent: 120,
+        cap: 100,
+        task: "1.1",
+      });
+      expect(events.some((event) => event.type === "run.paused")).toBe(true);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
   test("scenario: Report mode does not enforce task caps", async () => {
     const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
     try {
