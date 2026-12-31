@@ -557,6 +557,50 @@ describe("budget enforcement", () => {
     p.progress.stop();
   });
 
+  test("clarify follow-up is blocked when the returned turn usage crosses the cap", async () => {
+    const root = tempRoot();
+    const runtime = new ScriptedRuntime(() => ({ handoff: { task: "x" } }));
+    const p = pipeline(root, makeConfig({ mode: "enforce", maxTokens: 100 }), runtime);
+    await expect(
+      p.call({
+        changeId: ID,
+        agent: "architect",
+        role: "architect",
+        modelRole: "architect",
+        context: { directory: p.root, workspace: p.root },
+        title: "clarify turn",
+        step: "design",
+        prompt: "Do design",
+        clarify: async () => "answer",
+      }),
+    ).rejects.toThrow(BudgetExceededError);
+    p.progress.stop();
+
+    expect(runtime.calls).toHaveLength(1);
+  });
+
+  test("retry follow-up is blocked when the returned turn usage crosses the cap", async () => {
+    const root = tempRoot();
+    const runtime = new ScriptedRuntime(() => ({ handoff: { task: "x" } }));
+    const p = pipeline(root, makeConfig({ mode: "enforce", maxTokens: 100 }), runtime);
+    await expect(
+      p.call({
+        changeId: ID,
+        agent: "architect",
+        role: "architect",
+        modelRole: "architect",
+        context: { directory: p.root, workspace: p.root },
+        title: "retry turn",
+        step: "design",
+        prompt: "Do design",
+        retry: async (_handoff, attempt) => (attempt === 1 ? "repair" : undefined),
+      }),
+    ).rejects.toThrow(BudgetExceededError);
+    p.progress.stop();
+
+    expect(runtime.calls).toHaveLength(1);
+  });
+
   test("run --max-cost aborts a runaway intake turn", async () => {
     const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
     try {

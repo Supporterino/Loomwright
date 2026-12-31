@@ -555,6 +555,7 @@ export class Pipeline {
       const session = limited(raw, this.limiter, raw.provider);
       let turn = await promptForHandoff(session, call.prompt, turnSignal);
       let usage = turn.usage;
+      pendingUsage = usage;
       for (
         let round = 1;
         call.clarify && turnBudget === undefined && turn.outcome === "succeeded" && turn.handoff;
@@ -573,6 +574,7 @@ export class Pipeline {
         if (!checkBeforeTurn()) break;
         turn = await promptForHandoff(session, next, turnSignal);
         usage = addUsage(usage, turn.usage);
+        pendingUsage = usage;
       }
       for (
         let attempt = 1;
@@ -584,6 +586,7 @@ export class Pipeline {
         if (!checkBeforeTurn()) break;
         turn = await promptForHandoff(session, next, turnSignal);
         usage = addUsage(usage, turn.usage);
+        pendingUsage = usage;
       }
       const entry: UsageEntry = {
         at: new Date().toISOString(),
