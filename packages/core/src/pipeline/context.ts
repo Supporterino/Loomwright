@@ -317,7 +317,7 @@ export class Pipeline {
     return undefined;
   }
 
-  /** Reads fresh caps and accounting; in-turn checks reuse the snapshot taken at call start. */
+  /** Reads fresh caps and accounting, so calls that finished mid-turn count in the ledger. */
   #checkBudgetFor(call: AgentCall, pending?: Spend): BudgetExceeded | undefined {
     return this.#checkBudget(this.#budgetSnapshot(call), pending);
   }
@@ -469,7 +469,6 @@ export class Pipeline {
     const started = this.progress.now();
     const elapsed = (): number =>
       Math.max(0, this.progress.now() - started - this.progress.waitElapsed(call.step));
-    const budget = this.#budgetSnapshot(call);
     const first = modelFor(this.config, call.modelRole, {
       ...(call.context.repo === undefined ? {} : { repo: call.context.repo }),
       agent: call.agent,
@@ -484,13 +483,13 @@ export class Pipeline {
     const turnSignal = AbortSignal.any([signal, callAbort.signal]);
     const checkBeforeTurn = (): boolean => {
       if (turnBudget !== undefined) return false;
-      const exceeded = this.#checkBudget(budget, this.#inFlightPending());
+      const exceeded = this.#checkBudgetFor(call, this.#inFlightPending());
       if (exceeded === undefined) return true;
       turnBudget = exceeded;
       callAbort.abort();
       return false;
     };
-    const preTurn = this.#checkBudget(budget, this.#inFlightPending());
+    const preTurn = this.#checkBudgetFor(call, this.#inFlightPending());
     if (preTurn !== undefined) {
       // Intake has no run id yet: return so the caller can create the run and pause it.
       if (call.changeId === "intake") {
@@ -520,7 +519,7 @@ export class Pipeline {
           onActivity: (activity) => {
             if (activity.kind === "step-done" && turnBudget === undefined) {
               pendingUsage = addUsage(pendingUsage, activity.usage);
-              const exceeded = this.#checkBudget(budget, this.#inFlightPending());
+              const exceeded = this.#checkBudgetFor(call, this.#inFlightPending());
               if (exceeded !== undefined) {
                 turnBudget = exceeded;
                 callAbort.abort();

@@ -1129,7 +1129,7 @@ describe("budget enforcement", () => {
     expect(sink.ofType("budget.exceeded")).toHaveLength(2);
   });
 
-  test("in-turn budget checks reuse the ledger snapshot from call start", async () => {
+  test("in-turn budget checks count usage recorded by another call during the turn", async () => {
     const root = tempRoot();
     const sink = new MemorySink();
     await recordUsage(root, ID, ledgerEntry({ step: "design", usage: usage({ input: 500 }) }));
@@ -1163,7 +1163,13 @@ describe("budget enforcement", () => {
     await expect(call(p)).rejects.toThrow(BudgetExceededError);
     p.progress.stop();
 
-    expect(exceededDuringTurn).toBe(0);
+    expect(exceededDuringTurn).toBe(1);
+    expect(sink.ofType("budget.exceeded")[0]?.data).toMatchObject({
+      scope: "change",
+      limit: "tokens",
+      spent: 1700,
+      cap: 1000,
+    });
   });
 
   test("two parallel calls share in-flight spend and abort together at the change cap", async () => {
@@ -1255,6 +1261,117 @@ describe("budget enforcement", () => {
     expect(run?.phase).toBe("paused");
     expect(run?.pausedReason).toBe("budget");
     expect(sink.ofType("budget.exceeded")).toHaveLength(1);
+  });
+
+  test("a concurrent call finishing mid-turn counts its ledger usage against the change cap", async () => {
+    const root = tempRoot();
+    const sink = new MemorySink();
+    const bUsage = usage({ input: 600 });
+    const aUsage = usage({ input: 500 });
+    let aEntered: (() => void) | undefined;
+    const aStarted = new Promise<void>((resolve) => {
+      aEntered = resolve;
+    });
+    let releaseAResolve: (() => void) | undefined;
+    const aReleased = new Promise<void>((resolve) => {
+      releaseAResolve = resolve;
+    });
+    let aAborted = false;
+    const waitAbort = (signal?: AbortSignal): Promise<boolean> =>
+      new Promise((resolve) => {
+        if (signal?.aborted) {
+          resolve(true);
+          return;
+        }
+        const timer = setTimeout(() => resolve(false), 500);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve(true);
+          },
+          { once: true },
+        );
+      });
+    let sessions = 0;
+    class ParallelRuntime implements AgentRuntime {
+      readonly kind = "parallel";
+      readonly capabilities = {
+        mcp: true,
+        skills: true,
+        webSearch: true,
+        variants: true,
+        structuredHandoff: false,
+      };
+      async start(): Promise<void> {}
+      async stop(): Promise<void> {}
+      async close(): Promise<void> {}
+      async checkAvailability() {
+        return { ok: true } as const;
+      }
+      async listModels() {
+        return { ok: true, models: [] } as const;
+      }
+      async listCredentials() {
+        return { ok: true, credentials: [] } as const;
+      }
+      async ask() {
+        return undefined;
+      }
+      async open(spec: SessionSpec): Promise<AgentSession> {
+        const id = `ses_${++sessions}`;
+        return {
+          id,
+          provider: "test",
+          cancel: () => {},
+          prompt: async (text: string, signal?: AbortSignal): Promise<Turn> => {
+            if (!text.includes("Do design")) {
+              spec.onActivity?.({ kind: "step-done", usage: bUsage });
+              return {
+                text: 'Done.\n```json\n{"status":"done","task":"x","filesChanged":[],"decisions":[],"risks":[],"openQuestions":[]}\n```',
+                outcome: "succeeded",
+                usage: bUsage,
+              };
+            }
+            aEntered?.();
+            await aReleased;
+            spec.onActivity?.({ kind: "step-done", usage: aUsage });
+            const aborted = await waitAbort(signal);
+            aAborted = aborted;
+            return {
+              text: 'Done.\n```json\n{"status":"done","task":"x","filesChanged":[],"decisions":[],"risks":[],"openQuestions":[]}\n```',
+              outcome: aborted ? "interrupted" : "succeeded",
+              usage: aUsage,
+            };
+          },
+        };
+      }
+    }
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "enforce", maxTokens: 1000 }),
+      new ParallelRuntime(),
+      [],
+      sink,
+    );
+    const a = call(p, "design");
+    await aStarted;
+    const b = await call(p, "context-packs");
+    releaseAResolve?.();
+    const [aResult] = await Promise.allSettled([a]);
+    p.progress.stop();
+
+    expect(b.outcome).toBe("succeeded");
+    expect(aResult.status).toBe("rejected");
+    if (aResult.status === "rejected") expect(aResult.reason).toBeInstanceOf(BudgetExceededError);
+    expect(aAborted).toBe(true);
+    expect(sink.ofType("budget.exceeded")).toHaveLength(1);
+    expect(sink.ofType("budget.exceeded")[0]?.data).toMatchObject({
+      scope: "change",
+      limit: "tokens",
+      spent: 1100,
+      cap: 1000,
+    });
   });
 
   test("concurrent tasks only count their own in-flight spend against the task cap", async () => {
