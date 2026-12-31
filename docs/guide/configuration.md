@@ -77,7 +77,7 @@ The bubblewrap backend also bind-mounts host toolchain roots read-only. Bubblewr
 
 ## Build the container image
 
-The default `loomwright/toolchains:latest` image is not published. Build it from `docker/toolchains/Dockerfile` in a repository checkout or CI. The backend still never builds or pulls images and runs the configured image with `--pull=never`.
+The default `loomwright/toolchains:latest` image is not published. Build it from `docker/toolchains/Dockerfile` in a checkout or clone of the Loomwright source repository (not a workspace repository) or in CI; the published package does not ship the build scripts or `docker/toolchains/`. The backend still never builds or pulls images and runs the configured image with `--pull=never`.
 1. Run `bun run image:build` to build `loomwright/toolchains:latest` from `docker/toolchains/Dockerfile`.
 2. Run `bun run image:check` to run `docker/toolchains/smoke.sh` in the image with `--pull=never`, `--read-only`, `--tmpfs /tmp:rw,exec`, `--user 1000:1000` and `--network none`.
 3. Set `security.container.image` to the tag you built. Pass `--tag <tag>` to both commands for a different tag, and `--runtime docker|podman` to choose the runtime.
