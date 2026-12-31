@@ -25,11 +25,13 @@ import { RunEvent } from "../src/events/protocol.ts";
 import { readEvents } from "../src/events/reader.ts";
 import { TerminalSink } from "../src/events/terminal.ts";
 import { ExitCode } from "../src/exit-codes.ts";
+import { GraphUpdater } from "../src/graph/updater.ts";
 import { Pipeline } from "../src/pipeline/context.ts";
 import { writePauseReport } from "../src/pipeline/finish.ts";
+import { PipelineTaskRunner } from "../src/pipeline/implement.ts";
 import { Progress } from "../src/pipeline/progress.ts";
 import type { AgentRuntime, AgentSession, SessionSpec, Turn, Usage } from "../src/runtime/types.ts";
-import { loadRun, newRun, saveRun } from "../src/state/run.ts";
+import { loadRun, newRun, saveRun, TaskState } from "../src/state/run.ts";
 import { recordUsage, type UsageEntry } from "../src/usage/usage.ts";
 
 const ID = "h1";
@@ -931,6 +933,37 @@ describe("budget enforcement", () => {
     });
     expect(check.exceeded).toMatchObject({ scope: "change", limit: "tokens" });
     expect(check.warnings?.map((warning) => warning.limit)).toEqual(["tokens", "cost"]);
+  });
+
+  test("conflict resolution applies the task cap", async () => {
+    const root = tempRoot();
+    await recordUsage(
+      root,
+      ID,
+      ledgerEntry({
+        agent: "implementer-app",
+        role: "implementer",
+        step: "1.1",
+        kind: "conflict",
+        usage: usage({ input: 120 }),
+      }),
+    );
+    const runtime = new HoldingRuntime();
+    const p = pipeline(root, makeConfig({ mode: "enforce", taskMaxTokens: 100 }), runtime);
+    const runner = new PipelineTaskRunner(p, ID, new GraphUpdater(async () => {}));
+    const task = TaskState.parse({
+      id: "1.1",
+      title: "Add a multiply helper",
+      repo: "app",
+      deps: [],
+      touches: ["src/mul.ts"],
+      status: "merging",
+    });
+    await expect(runner.resolveConflict(task, ["src/mul.ts"])).rejects.toMatchObject({
+      exceeded: { scope: "task", task: "1.1" },
+    });
+    expect(runtime.calls).toHaveLength(0);
+    p.progress.stop();
   });
 
   test("checkTaskBudget returns all reached task warnings", async () => {

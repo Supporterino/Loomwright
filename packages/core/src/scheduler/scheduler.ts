@@ -1,3 +1,4 @@
+import { BudgetExceededError, taskBudgetReason } from "../budget/enforce.ts";
 import { CommitTimeoutError, TransientError } from "../errors.ts";
 import { repoMergeQueue } from "../git/merge-queue.ts";
 import { loadRun, type RunState, recordTask, type TaskState, updateRun } from "../state/run.ts";
@@ -505,9 +506,33 @@ export class Scheduler {
         if (!(await this.#spend(id, "merge conflict", `conflicts: ${merge.conflicts.join(", ")}`)))
           return;
         resolvedOnce = true;
-        const resolved = await this.#agents.run(() =>
-          runner.resolveConflict(this.#task(id), merge.conflicts, signal).catch(() => false),
-        );
+        let resolved: boolean;
+        try {
+          resolved = await this.#agents.run(() =>
+            runner.resolveConflict(this.#task(id), merge.conflicts, signal),
+          );
+        } catch (err) {
+          if (err instanceof BudgetExceededError) {
+            if (err.exceeded.scope === "task") {
+              // #spend already counted this conflict; fail the task once and pause.
+              await this.#fail(id, taskBudgetReason(id, err.exceeded));
+              this.#haltReason = "budget";
+              this.#halted ??= "budget";
+              return;
+            }
+            await this.#mutateTask(id, (t) => {
+              t.failures = Math.max(0, t.failures - 1);
+            });
+            return this.#haltOnCommitTimeout(id, err.message, true);
+          }
+          if (err instanceof CommitTimeoutError) {
+            await this.#mutateTask(id, (t) => {
+              t.failures = Math.max(0, t.failures - 1);
+            });
+            return this.#haltOnCommitTimeout(id, err.message, true);
+          }
+          resolved = false;
+        }
         if (this.#aborted()) {
           // The interrupted resolution is not the task's failure: refund it, keep the branch.
           await this.#mutateTask(id, (t) => {

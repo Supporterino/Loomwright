@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkTaskBudget } from "../src/budget/enforce.ts";
+import { BudgetExceededError, checkTaskBudget } from "../src/budget/enforce.ts";
 import { FactoryConfig } from "../src/config/schema.ts";
 import { CommitTimeoutError, TransientError } from "../src/errors.ts";
 import { repoMergeQueue } from "../src/git/merge-queue.ts";
@@ -426,6 +426,58 @@ describe("Scheduler", () => {
       "merge 1.1",
     ]);
     expect(task("1.1")?.failures).toBe(1);
+  });
+
+  test("a change budget during conflict resolution keeps the work and halts", async () => {
+    seed([{ id: "1.1" }]);
+    const runner = new FakeRunner();
+    runner.merges.set("1.1", [{ status: "conflict", conflicts: ["main.go"] }]);
+    runner.resolveConflict = async () => {
+      throw new BudgetExceededError({ scope: "change", limit: "tokens", spent: 120, cap: 100 });
+    };
+    const summary = await schedule(runner);
+    expect(summary.status).toBe("paused");
+    expect(runner.resets).toEqual([]);
+    expect(task("1.1")).toMatchObject({
+      status: "pending",
+      failures: 0,
+      serial: false,
+      gatesPassed: true,
+    });
+    expect(loadRun(root, "add-x")?.pausedReason).toBe(
+      "change tokens cap exceeded: 120 tokens spent of 100 tokens",
+    );
+  });
+
+  test("a task budget during conflict resolution fails the task once and pauses for budget", async () => {
+    seed([{ id: "1.1" }, { id: "1.2", deps: ["1.1"] }]);
+    const runner = new FakeRunner();
+    runner.merges.set("1.1", [{ status: "conflict", conflicts: ["main.go"] }]);
+    runner.resolveConflict = async () => {
+      throw new BudgetExceededError({
+        scope: "task",
+        limit: "tokens",
+        spent: 120,
+        cap: 100,
+        task: "1.1",
+      });
+    };
+    const summary = await schedule(runner);
+    expect(summary).toEqual({
+      status: "paused",
+      merged: [],
+      failed: ["1.1"],
+      cancelled: ["1.2"],
+      pending: [],
+    });
+    expect(runner.resets).toEqual([]);
+    expect(task("1.1")).toMatchObject({
+      status: "failed",
+      failures: 1,
+      serial: false,
+      lastError: "task 1.1 exceeded budgets.task.maxTokens (120 > 100)",
+    });
+    expect(loadRun(root, "add-x")?.pausedReason).toBe("budget");
   });
 
   test("an unresolved conflict requeues the task to run serially from scratch", async () => {

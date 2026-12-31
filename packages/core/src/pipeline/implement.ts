@@ -1131,17 +1131,19 @@ export class PipelineTaskRunner implements TaskRunner {
   async resolveConflict(task: TaskState, conflicts: readonly string[]): Promise<boolean> {
     const path = worktreePath(this.p.root, this.id, task.repo, task.id);
     const routed = agentForTask(this.p.config, task.repo, task.touches);
-    const res = await this.p.call({
-      changeId: this.id,
-      agent: routed.agent,
-      role: "implementer",
-      modelRole: "implementer",
-      context: { ...this.#context(task, path), touches: ["**"] },
-      title: `${this.id} ${task.id} resolve conflicts`,
-      step: task.id,
-      kind: "conflict",
-      prompt: conflictPrompt(task, conflicts),
-    });
+    const res = await withTaskBudget(task.id, () =>
+      this.p.call({
+        changeId: this.id,
+        agent: routed.agent,
+        role: "implementer",
+        modelRole: "implementer",
+        context: { ...this.#context(task, path), touches: ["**"] },
+        title: `${this.id} ${task.id} resolve conflicts`,
+        step: task.id,
+        kind: "conflict",
+        prompt: conflictPrompt(task, conflicts),
+      }),
+    );
     if (res.handoff?.status !== "done") return false;
     for (const file of conflicts) {
       const abs = join(path, file);
