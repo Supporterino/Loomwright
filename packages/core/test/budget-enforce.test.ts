@@ -1257,6 +1257,83 @@ describe("budget enforcement", () => {
     expect(sink.ofType("budget.exceeded")).toHaveLength(1);
   });
 
+  test("concurrent tasks only count their own in-flight spend against the task cap", async () => {
+    const root = tempRoot();
+    const turnUsage = usage({ input: 60 });
+    let sessions = 0;
+    let started = 0;
+    let releaseStart: (() => void) | undefined;
+    const bothStarted = new Promise<void>((resolve) => {
+      releaseStart = resolve;
+    });
+    let activityDone = 0;
+    let releaseActivity: (() => void) | undefined;
+    const bothActive = new Promise<void>((resolve) => {
+      releaseActivity = resolve;
+    });
+    class ParallelTaskRuntime implements AgentRuntime {
+      readonly kind = "parallel";
+      readonly capabilities = {
+        mcp: true,
+        skills: true,
+        webSearch: true,
+        variants: true,
+        structuredHandoff: false,
+      };
+      async start(): Promise<void> {}
+      async stop(): Promise<void> {}
+      async close(): Promise<void> {}
+      async checkAvailability() {
+        return { ok: true } as const;
+      }
+      async listModels() {
+        return { ok: true, models: [] } as const;
+      }
+      async listCredentials() {
+        return { ok: true, credentials: [] } as const;
+      }
+      async ask() {
+        return undefined;
+      }
+      async open(spec: SessionSpec): Promise<AgentSession> {
+        const id = `ses_${++sessions}`;
+        return {
+          id,
+          provider: "test",
+          cancel: () => {},
+          prompt: async (): Promise<Turn> => {
+            started += 1;
+            if (started === 2) releaseStart?.();
+            await bothStarted;
+            spec.onActivity?.({ kind: "step-done", usage: turnUsage });
+            activityDone += 1;
+            if (activityDone === 2) releaseActivity?.();
+            await bothActive;
+            return {
+              text: 'Done.\n```json\n{"status":"done","task":"x","filesChanged":[],"decisions":[],"risks":[],"openQuestions":[]}\n```',
+              outcome: "succeeded",
+              usage: turnUsage,
+            };
+          },
+        };
+      }
+    }
+
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "enforce", taskMaxTokens: 100 }),
+      new ParallelTaskRuntime(),
+    );
+    const results = await Promise.all([
+      withTaskBudget("1.1", () => call(p, "1.1", "attempt")),
+      withTaskBudget("1.2", () => call(p, "1.2", "attempt")),
+    ]);
+    p.progress.stop();
+
+    expect(results.map((result) => result.outcome)).toEqual(["succeeded", "succeeded"]);
+    expect(p.budgetExceeded).toBeUndefined();
+  });
+
   test("scenario: Terminal and TUI events stay in parity", () => {
     const lines: string[] = [];
     const progress = new Progress({ out: (line) => lines.push(line), heartbeatMs: 0 });

@@ -62,8 +62,10 @@ export interface BudgetCheckInput {
   readonly scope: BudgetScope;
   readonly accounting: Accounting;
   readonly caps: EffectiveCaps;
-  /** Usage of the current turn not yet in the append-only ledger. */
+  /** Usage of concurrent calls not yet in the append-only ledger. */
   readonly pending?: Spend;
+  /** In-flight usage of the active task only; defaults to `pending` for task checks. */
+  readonly taskPending?: Spend;
   readonly step?: string;
   readonly task?: string;
 }
@@ -152,7 +154,8 @@ function spendFor(input: BudgetCheckInput, scope: BudgetScope): Spend {
           usage: input.accounting.change.usage,
         })
       : input.accounting.change;
-  return addSpend(base, input.pending);
+  const pending = scope === "task" ? (input.taskPending ?? input.pending) : input.pending;
+  return addSpend(base, pending);
 }
 
 function capsFor(caps: EffectiveCaps, scope: BudgetScope): ScopeCaps | undefined {
@@ -162,6 +165,11 @@ function capsFor(caps: EffectiveCaps, scope: BudgetScope): ScopeCaps | undefined
 }
 
 const activeTask = new AsyncLocalStorage<string>();
+
+/** The task id of the running attempt, or undefined outside a task attempt. */
+export function activeTaskId(): string | undefined {
+  return activeTask.getStore();
+}
 
 /**
  * Runs a task attempt's pipeline call so the shared budget checks also watch that task's cap
@@ -232,7 +240,7 @@ function evaluateBudget(input: BudgetCheckInput, scope: BudgetScope): BudgetChec
  */
 export function checkBudget(input: BudgetCheckInput): BudgetCheck {
   const own = evaluateBudget(input, input.scope);
-  const taskId = input.scope === "task" ? undefined : activeTask.getStore();
+  const taskId = input.scope === "task" ? undefined : activeTaskId();
   const task =
     taskId === undefined ? undefined : evaluateBudget({ ...input, task: taskId }, "task");
   const exceeded = own.exceeded ?? task?.exceeded;

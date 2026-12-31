@@ -6,6 +6,7 @@ import {
   type Spend,
 } from "../budget/accounting.ts";
 import {
+  activeTaskId,
   type BudgetExceeded,
   BudgetExceededError,
   type BudgetWarning,
@@ -176,7 +177,10 @@ export class Pipeline {
   #pendingBudgetWarnings: BudgetWarning[] = [];
   #budgetExceeded: BudgetExceeded | undefined;
   #budgetExceededEmitted = false;
-  #pendingSpends = new Map<symbol, () => Spend>();
+  #pendingSpends = new Map<
+    symbol,
+    { readonly task: string | undefined; readonly spend: () => Spend }
+  >();
   #budgetAbort = new AbortController();
   #budgetPause: Promise<void> | undefined;
 
@@ -295,11 +299,15 @@ export class Pipeline {
   }
 
   #checkBudget(snapshot: BudgetSnapshot, pending?: Spend): BudgetExceeded | undefined {
+    const taskId = activeTaskId();
     const result = checkBudget({
       scope: snapshot.scope,
       accounting: snapshot.accounting,
       caps: snapshot.caps,
       ...(pending === undefined ? {} : { pending }),
+      ...(pending === undefined || taskId === undefined
+        ? {}
+        : { taskPending: this.#inFlightPending(taskId) }),
     });
     for (const warning of result.warnings ?? []) this.warnBudget(warning);
     if (result.exceeded !== undefined) {
@@ -314,12 +322,13 @@ export class Pipeline {
     return this.#checkBudget(this.#budgetSnapshot(call), pending);
   }
 
-  /** Spend from all concurrent calls that is not yet in the append-only ledger. */
-  #inFlightPending(): Spend {
+  /** Spend from concurrent calls not yet in the ledger; one task's calls when `taskId` is set. */
+  #inFlightPending(taskId?: string): Spend {
     let tokens = 0;
     let cost = 0;
-    for (const spend of this.#pendingSpends.values()) {
-      const current = spend();
+    for (const entry of this.#pendingSpends.values()) {
+      if (taskId !== undefined && entry.task !== taskId) continue;
+      const current = entry.spend();
       tokens += current.tokens;
       cost += current.cost;
     }
@@ -496,7 +505,7 @@ export class Pipeline {
       await this.#handleBudgetExceeded(call, preTurn);
       throw new BudgetExceededError(preTurn);
     }
-    this.#pendingSpends.set(pendingKey, pendingSpend);
+    this.#pendingSpends.set(pendingKey, { task: activeTaskId(), spend: pendingSpend });
     let raw: AgentSession | undefined;
     let lastError: unknown;
     const request = requestFields(this.config, call);
