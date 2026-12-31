@@ -68,6 +68,31 @@ describe("estimateCost", () => {
     expect(e.usd).toBeCloseTo(0.5, 10);
   });
 
+  test("estimateCost uses built-in prices for default models", () => {
+    const cfg = config({
+      models: {
+        orchestrator: "anthropic/claude-sonnet-5-5",
+        architect: "anthropic/claude-sonnet-5-5",
+        reviewer: "anthropic/claude-sonnet-5-5",
+        implementer: "anthropic/claude-sonnet-5-5",
+        tester: "anthropic/claude-sonnet-5-5",
+        explorer: "anthropic/claude-sonnet-5-5",
+      },
+      prices: {},
+      estimate: {
+        baseTokens: 100000,
+        tokensPerTask: 50000,
+        roleShare: { implementer: 1 },
+        outputRatio: 0.1,
+      },
+    });
+    const e = estimateCost(cfg, [{ expectedTasks: 2 }], 1);
+    // scenario: Default models are priced
+    expect(e.unpriced).toEqual([]);
+    expect(e.unpricedPinned).toEqual([]);
+    expect(e.usd).toBeCloseTo((180000 * 3 + 20000 * 15) / 1e6, 10);
+  });
+
   test("an unpriced model is named", () => {
     const cfg = config({
       estimate: {
@@ -140,6 +165,22 @@ describe("actualCost", () => {
       costUsd: 0.42,
       costSource: "reported",
     });
+  });
+
+  test("priced fallback uses built-in prices for default models", () => {
+    const byModel = { "anthropic/claude-haiku-5-5": usage({ input: 1_000_000 }) };
+    const r = actualCost(byModel, {});
+    // scenario: Default models are priced
+    expect(r.costUsd).toBeCloseTo(1, 10);
+    expect(r.costSource).toBe("priced");
+  });
+
+  test("configured override wins over the built-in price", () => {
+    const byModel = { "anthropic/claude-sonnet-5-5": usage({ input: 1_000_000 }) };
+    const r = actualCost(byModel, { "anthropic/claude-sonnet-5-5": { input: 1, output: 2 } });
+    // scenario: A config override wins
+    expect(r.costUsd).toBeCloseTo(1, 10);
+    expect(r.costSource).toBe("priced");
   });
 
   test("priced fallback", () => {

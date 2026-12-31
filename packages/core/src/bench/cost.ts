@@ -1,6 +1,6 @@
 import { ROLES, type Role } from "../config/schema.ts";
 import type { Usage } from "../runtime/types.ts";
-import { priceFor, priceUsage } from "../usage/pricing.ts";
+import { effectivePrices, priceFor, priceUsage } from "../usage/pricing.ts";
 import { formatTokens } from "../usage/usage.ts";
 import { type BenchConfig, modelForRole } from "./config.ts";
 
@@ -36,6 +36,7 @@ export function estimateCost(
   repeat: number,
 ): CostEstimate {
   const { baseTokens, tokensPerTask, roleShare, outputRatio } = config.estimate;
+  const prices = effectivePrices(config.prices);
   let perRepeat = 0;
   for (const task of tasks) perRepeat += baseTokens + task.expectedTasks * tokensPerTask;
   const tokens = perRepeat * repeat;
@@ -48,7 +49,7 @@ export function estimateCost(
     if (share <= 0) continue;
     const model = modelForRole(config, role);
     const roleTokens = tokens * share;
-    const price = priceFor(model, config.prices);
+    const price = priceFor(model, prices);
     let roleUsd: number | null = null;
     if (price === undefined) {
       unpriced.add(model);
@@ -70,9 +71,7 @@ export function estimateCost(
     byRole,
     usd,
     unpriced: [...unpriced].sort(),
-    unpricedPinned: [...pinned]
-      .filter((model) => priceFor(model, config.prices) === undefined)
-      .sort(),
+    unpricedPinned: [...pinned].filter((model) => priceFor(model, prices) === undefined).sort(),
   };
 }
 
@@ -104,10 +103,11 @@ export function actualCost(
   const reported = usages.reduce((sum, [, usage]) => sum + usage.cost, 0);
   if (reported > 0) return { costUsd: reported, costSource: "reported" };
 
+  const effective = effectivePrices(prices);
   let costUsd = 0;
   let costSource: ActualCost["costSource"] = "priced";
   for (const [model, usage] of usages) {
-    const price = priceFor(model, prices);
+    const price = priceFor(model, effective);
     if (price !== undefined) {
       costUsd += priceUsage(usage, price);
     } else if (
