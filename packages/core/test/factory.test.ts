@@ -944,6 +944,33 @@ describe("token budgets API", () => {
     expect(readFileSync(join(fx.root, "factory.config.jsonc"), "utf8")).toBe(configBefore);
   });
 
+  test("a budget.raised from a one-off --max-cost reports the effective cap", async () => {
+    await initWorkspace();
+    await setTokens({ mode: "report" });
+    const pausedFactory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    let pausedByBudget: unknown;
+    try {
+      await pausedFactory.run("Add math helpers", { maxCost: 0.005 });
+    } catch (err: unknown) {
+      pausedByBudget = err;
+    }
+    expect(pausedByBudget).toBeInstanceOf(BudgetExceededError);
+    expect(loadRun(fx.root, "h1")?.pausedReason).toBe("budget");
+
+    const resumeFactory = await open(fx.root, {
+      runtime: () => new ScriptedRuntime(script()),
+    });
+    const outcome = await resumeFactory.resume("h1", { raiseBudget: "cost" });
+    expect(outcome.phase).toBe("awaiting-approval");
+    const raised = readEvents(fx.root, "h1").events.filter(
+      (event) => event.type === "budget.raised",
+    );
+    expect(raised).toHaveLength(1);
+    expect(raised[0]?.data).toMatchObject({ limit: "cost", previousCap: 0.005 });
+  });
+
   test("scenario: Raising the wrong limit still refuses", async () => {
     writeFileSync(
       join(fx.root, "factory.config.jsonc"),

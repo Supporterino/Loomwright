@@ -466,13 +466,13 @@ function createFactory(
         const first = blocking[0];
         if (first !== undefined) throw new PreconditionError(budgetPauseMessage(runId, first));
       }
-      const configured = cfg.tokens.budgets.change;
+      const effective = resolveCaps(cfg, run).change;
       const previousCap =
         raise === undefined
-          ? undefined
+          ? 0
           : raise === "cost"
-            ? (configured?.maxCost ?? 0)
-            : (configured?.maxTokens ?? 0);
+            ? (effective?.maxCost ?? 0)
+            : (effective?.maxTokens ?? 0);
       return withPipeline(root, config(), options, runId, async (p) => {
         if (commandOptions?.rewords === true) {
           await p.update(runId, (d) => {
