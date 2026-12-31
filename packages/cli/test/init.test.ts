@@ -398,7 +398,7 @@ describe("init: single repo", () => {
     expect((await cli(fx.root, "init", "--no-graph")).code).toBe(ExitCode.Ok);
     const text = read(fx.root, "factory.config.jsonc");
     const config = loadConfig(fx.root).config;
-    expect(config.schemaVersion).toBe(4);
+    expect(config.schemaVersion).toBe(5);
     expect(config.crossRepoArtifacts).toEqual([]);
     expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
     expect(config.models.roles).toEqual({});

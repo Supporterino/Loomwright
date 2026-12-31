@@ -1,7 +1,10 @@
 import { ROLES, type Role } from "../config/schema.ts";
 import type { Usage } from "../runtime/types.ts";
+import { priceFor, priceUsage } from "../usage/pricing.ts";
 import { formatTokens } from "../usage/usage.ts";
 import { type BenchConfig, modelForRole } from "./config.ts";
+
+export { priceUsage };
 
 export interface RoleEstimate {
   readonly role: Role;
@@ -45,7 +48,7 @@ export function estimateCost(
     if (share <= 0) continue;
     const model = modelForRole(config, role);
     const roleTokens = tokens * share;
-    const price = config.prices[model];
+    const price = priceFor(model, config.prices);
     let roleUsd: number | null = null;
     if (price === undefined) {
       unpriced.add(model);
@@ -67,7 +70,9 @@ export function estimateCost(
     byRole,
     usd,
     unpriced: [...unpriced].sort(),
-    unpricedPinned: [...pinned].filter((model) => config.prices[model] === undefined).sort(),
+    unpricedPinned: [...pinned]
+      .filter((model) => priceFor(model, config.prices) === undefined)
+      .sort(),
   };
 }
 
@@ -90,16 +95,6 @@ export interface ActualCost {
   readonly costSource: "reported" | "priced" | "unpriced";
 }
 
-/**
- * USD for one model's usage. Decision: no cache discount (cache reads/writes bill as input) and
- * reasoning tokens bill as output.
- */
-export function priceUsage(usage: Usage, price: { input: number; output: number }): number {
-  const input = usage.input + usage.cacheRead + usage.cacheWrite;
-  const output = usage.output + usage.reasoning;
-  return (input * price.input + output * price.output) / 1e6;
-}
-
 /** The ledger's reported cost when positive, else priced from the bench prices. */
 export function actualCost(
   byModel: Readonly<Record<string, Usage>>,
@@ -112,7 +107,7 @@ export function actualCost(
   let costUsd = 0;
   let costSource: ActualCost["costSource"] = "priced";
   for (const [model, usage] of usages) {
-    const price = prices[model];
+    const price = priceFor(model, prices);
     if (price !== undefined) {
       costUsd += priceUsage(usage, price);
     } else if (

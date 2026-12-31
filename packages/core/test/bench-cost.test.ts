@@ -172,4 +172,24 @@ describe("actualCost", () => {
     });
     expect(priceUsage(u, { input: 3, output: 15 })).toBeCloseTo(6 + 15 + 3 / 1e6, 10);
   });
+
+  test("cache rates apply when set and model variants use the base price", () => {
+    const u = usage({
+      input: 1000,
+      output: 100,
+      reasoning: 50,
+      cacheRead: 2000,
+      cacheWrite: 500,
+    });
+    expect(priceUsage(u, { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 0.25 })).toBeCloseTo(
+      (1000 * 1 + 2000 * 0.5 + 500 * 0.25 + 150 * 2) / 1e6,
+      12,
+    );
+    const r = actualCost(
+      { "p/i#fast": usage({ input: 1_000_000 }) },
+      { "p/i": { input: 3, output: 15 } },
+    );
+    expect(r.costSource).toBe("priced");
+    expect(r.costUsd).toBeCloseTo(3, 10);
+  });
 });

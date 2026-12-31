@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { parseConfigText } from "../src/config/load.ts";
 import type { FactoryConfig } from "../src/config/schema.ts";
 import { ConfigError } from "../src/errors.ts";
+import type { Usage } from "../src/runtime/types.ts";
 import { newRun, RunState } from "../src/state/run.ts";
+import { effectivePrices, priceFor, priceUsage } from "../src/usage/pricing.ts";
 
 const M = "anthropic/claude-sonnet-5-5";
 
@@ -182,6 +184,111 @@ describe("defaults", () => {
   test("openspec.nonBlockingWarnings is read", () => {
     const config = load({ openspec: { nonBlockingWarnings: ["no scenarios"] } });
     expect(config.openspec.nonBlockingWarnings).toEqual(["no scenarios"]);
+  });
+});
+
+describe("token budgets", () => {
+  test("scenario: Defaults keep report mode", () => {
+    for (const config of [load(), load({ tokens: { contextPackMaxTokens: 4000 } })]) {
+      expect(config.tokens.mode).toBe("report");
+      expect(config.tokens.budgets).toEqual({ warnAt: 0.8 });
+      expect(config.tokens.budgets.change).toBeUndefined();
+      expect(config.tokens.budgets.task).toBeUndefined();
+      expect(config.tokens.budgets.quick).toBeUndefined();
+      expect(config.tokens.prices).toEqual({});
+    }
+    expect(load({ tokens: { contextPackMaxTokens: 4000 } }).tokens.contextPackMaxTokens).toBe(4000);
+  });
+
+  test("scenario: Invalid budget values are rejected", () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ budgets: { task: { maxTokens: 0 } } }, "tokens.budgets.task.maxTokens"],
+      [{ budgets: { task: { maxCost: -1 } } }, "tokens.budgets.task.maxCost"],
+      [{ budgets: { warnAt: 1.5 } }, "tokens.budgets.warnAt"],
+      [{ mode: "block" }, "tokens.mode"],
+    ];
+    for (const [tokens, path] of cases) {
+      const issues = issuesOf({ tokens });
+      expect(issues.some((issue) => issue.startsWith(`${path}:`))).toBe(true);
+    }
+  });
+
+  test("scenario: Caps parse per scope", () => {
+    const config = load({
+      tokens: {
+        budgets: {
+          change: { maxTokens: 100000 },
+          task: { maxCost: 2.5 },
+          quick: { maxTokens: 50000 },
+        },
+      },
+    });
+    expect(config.tokens.budgets.change).toEqual({ maxTokens: 100000 });
+    expect(config.tokens.budgets.change?.maxCost).toBeUndefined();
+    expect(config.tokens.budgets.task?.maxTokens).toBeUndefined();
+    expect(config.tokens.budgets.task).toEqual({ maxCost: 2.5 });
+    expect(config.tokens.budgets.quick).toEqual({ maxTokens: 50000 });
+    expect(config.tokens.budgets.quick?.maxCost).toBeUndefined();
+    expect(config.tokens.budgets.warnAt).toBe(0.8);
+  });
+
+  test("scenario: Default models are priced", () => {
+    const prices = effectivePrices(load().tokens.prices);
+    const price = priceFor("anthropic/claude-opus-5-5", prices);
+    if (price === undefined) throw new Error("expected the default opus model to be priced");
+    expect(price.input).toBeGreaterThan(0);
+    expect(price.output).toBeGreaterThan(0);
+    expect(price.cacheRead ?? 0).toBeGreaterThan(0);
+    expect(price.cacheWrite ?? 0).toBeGreaterThan(0);
+  });
+
+  test("scenario: A config override wins", () => {
+    const config = load({
+      tokens: { prices: { "anthropic/claude-sonnet-5-5": { input: 1, output: 2 } } },
+    });
+    const price = priceFor("anthropic/claude-sonnet-5-5", effectivePrices(config.tokens.prices));
+    if (price === undefined) throw new Error("expected sonnet to be priced");
+    expect(price.input).toBe(1);
+    expect(price.output).toBe(2);
+    const usage: Usage = {
+      input: 1_000_000,
+      output: 1_000_000,
+      reasoning: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cost: 0,
+    };
+    expect(priceUsage(usage, price)).toBeCloseTo(3, 10);
+  });
+
+  test("scenario: Variant suffix is stripped", () => {
+    const prices = effectivePrices({});
+    expect(priceFor("anthropic/claude-sonnet-5-5#fast", prices)).toEqual(
+      priceFor("anthropic/claude-sonnet-5-5", prices),
+    );
+    const override = effectivePrices({
+      "anthropic/claude-sonnet-5-5": { input: 1, output: 2 },
+    });
+    expect(priceFor("anthropic/claude-sonnet-5-5#fast", override)).toEqual({
+      input: 1,
+      output: 2,
+    });
+  });
+
+  test("pricing uses cache rates when set and bills reasoning as output", () => {
+    const usage: Usage = {
+      input: 1000,
+      output: 100,
+      reasoning: 50,
+      cacheRead: 2000,
+      cacheWrite: 500,
+      cost: 0,
+    };
+    const price = { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 0.25 };
+    expect(priceUsage(usage, price)).toBeCloseTo(
+      (1000 * 1 + 2000 * 0.5 + 500 * 0.25 + 150 * 2) / 1e6,
+      12,
+    );
   });
 });
 

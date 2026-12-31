@@ -53,11 +53,12 @@ describe("security config", () => {
       network: "allow",
       container: { image: "loomwright/toolchains:latest" },
     });
-    expect(CONFIG_SCHEMA_VERSION).toBe(4);
+    expect(CONFIG_SCHEMA_VERSION).toBe(5);
     expect(MIGRATIONS.map((m) => [m.from, m.to])).toEqual([
       [1, 2],
       [2, 3],
       [3, 4],
+      [4, 5],
     ]);
   });
 

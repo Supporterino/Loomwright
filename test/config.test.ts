@@ -62,6 +62,8 @@ describe("FactoryConfig schema", () => {
       mode: "report",
       contextPackMaxTokens: 8000,
       gateOutputMaxLines: 80,
+      budgets: { warnAt: 0.8 },
+      prices: {},
     });
     expect(cfg.addons.ponytail).toEqual({
       enabled: true,
@@ -90,7 +92,7 @@ describe("FactoryConfig schema", () => {
 
   test("rejects unknown keys and bad values", () => {
     expect(issues({ ...submodules(), extra: 1 })).toEqual([': Unrecognized key: "extra"']);
-    expect(issues({ ...submodules(), schemaVersion: 5 })[0]).toStartWith("schemaVersion:");
+    expect(issues({ ...submodules(), schemaVersion: 6 })[0]).toStartWith("schemaVersion:");
     expect(issues({ ...submodules(), models: { ...MODELS, implementer: "sonnet" } })).toEqual([
       'models.implementer: expected "provider/model"',
     ]);
@@ -218,11 +220,12 @@ describe("codeMode config", () => {
   });
 
   test("no schema bump and no floor change", () => {
-    expect(CONFIG_SCHEMA_VERSION).toBe(4);
+    expect(CONFIG_SCHEMA_VERSION).toBe(5);
     expect(MIGRATIONS.map((m) => [m.from, m.to])).toEqual([
       [1, 2],
       [2, 3],
       [3, 4],
+      [4, 5],
     ]);
     expect(OPENCODE.min).toBe("2.1.2");
     expect(OPENCODE.maxExclusive).toBe("3.0.0");
@@ -255,7 +258,7 @@ describe("canonical full config rendering", () => {
     expect(text).toStartWith("// Loomwright workspace config.");
 
     const config = parseConfigText(text, "factory.config.jsonc");
-    expect(config.schemaVersion).toBe(4);
+    expect(config.schemaVersion).toBe(5);
     expect(config.crossRepoArtifacts).toEqual([]);
     expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
     expect(config.models.roles).toEqual({});
@@ -616,14 +619,15 @@ describe("config completion", () => {
 
   // scenario: schema version, migrations and editor schema
   test("schema version, migrations and editor schema", () => {
-    expect(CONFIG_SCHEMA_VERSION).toBe(4);
+    expect(CONFIG_SCHEMA_VERSION).toBe(5);
     expect(MIGRATIONS.map((m) => [m.from, m.to])).toEqual([
       [1, 2],
       [2, 3],
       [3, 4],
+      [4, 5],
     ]);
     const cfg = FactoryConfig.parse({
-      schemaVersion: 4,
+      schemaVersion: 5,
       layout: "single",
       repos: [{ name: "app", path: ".", languages: ["typescript"] }],
       models: MODELS,
@@ -674,11 +678,12 @@ describe("config completion", () => {
 
   // scenario: schema and migration list are unchanged
   test("schema and migration list are unchanged", () => {
-    expect(CONFIG_SCHEMA_VERSION).toBe(4);
+    expect(CONFIG_SCHEMA_VERSION).toBe(5);
     expect(MIGRATIONS.map((m) => [m.from, m.to])).toEqual([
       [1, 2],
       [2, 3],
       [3, 4],
+      [4, 5],
     ]);
   });
 
@@ -687,7 +692,7 @@ describe("config completion", () => {
     const out = completeConfigText(PARTIAL_CONFIG);
     const config = loadText(out);
     const defaults = FactoryConfig.parse({
-      schemaVersion: 4,
+      schemaVersion: 5,
       layout: "single",
       repos: [{ name: "app", path: ".", languages: ["typescript"] }],
       models: MODELS,

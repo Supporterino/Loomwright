@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { Price } from "../usage/pricing.ts";
 import { PONYTAIL } from "../versions.ts";
 
 /** Current `factory.config.jsonc` schema version. Bump only together with a migration. */
-export const CONFIG_SCHEMA_VERSION = 4;
+export const CONFIG_SCHEMA_VERSION = 5;
 
 export const CONFIG_FILE = "factory.config.jsonc";
 
@@ -263,10 +264,24 @@ const RuntimeConfig = z.strictObject({
     .default(60),
 });
 
+const BudgetScope = z.strictObject({
+  maxTokens: z.int().min(1).optional(),
+  maxCost: z.number().positive().optional(),
+});
+
+const TokenBudgets = z.strictObject({
+  change: BudgetScope.optional(),
+  task: BudgetScope.optional(),
+  quick: BudgetScope.optional(),
+  warnAt: z.number().min(0).max(1).default(0.8),
+});
+
 const TokensConfig = z.strictObject({
-  mode: z.literal("report").default("report"),
+  mode: z.enum(["report", "warn", "enforce"]).default("report"),
   contextPackMaxTokens: z.int().min(500).default(8000),
   gateOutputMaxLines: z.int().min(10).default(80),
+  budgets: TokenBudgets.prefault({}),
+  prices: z.record(z.string(), Price).default({}),
 });
 
 export const PONYTAIL_ROLES = ["implementer", "reviewer"] as const;

@@ -100,8 +100,13 @@ describe("config migrations", () => {
   test("the runner applies pending migrations in order and refuses newer configs", () => {
     expect(migrateConfigText(v1)).toMatchObject({
       from: 1,
-      to: 4,
-      applied: ["001-graph-exclude-defaults", "002-config-v3", "003-artifacts"],
+      to: 5,
+      applied: [
+        "001-graph-exclude-defaults",
+        "002-config-v3",
+        "003-artifacts",
+        "004-token-budgets",
+      ],
     });
     const current = migrateConfigText(migrateConfigText(v1).text);
     expect(current.applied).toEqual([]);
@@ -139,7 +144,7 @@ describe(`update from a ${SNAPSHOT.version} install`, () => {
   }
 
   test("the old config is refused until update migrates it", async () => {
-    expect(() => loadConfig(root)).toThrow("uses config schemaVersion 1; this factory needs 4");
+    expect(() => loadConfig(root)).toThrow("uses config schemaVersion 1; this factory needs 5");
     const res = await cli(root, "detect");
     expect(res.err).toContain("run `loomwright update` to migrate it");
   });
@@ -195,7 +200,7 @@ describe(`update from a ${SNAPSHOT.version} install`, () => {
     // Config migrated with comments intact; lock rewritten for this version.
     expect(read("factory.config.jsonc")).toContain("// team note: models agreed on 2026-10-01");
     const config = loadConfig(root).config;
-    expect(config.schemaVersion).toBe(4);
+    expect(config.schemaVersion).toBe(5);
     expect(config.graph.exclude).toContain("**/vendor/**");
     const lock = readLock(root);
     expect(lock?.factoryVersion).toBe(FACTORY_VERSION);
@@ -236,7 +241,7 @@ describe(`update from a ${SNAPSHOT.version} install`, () => {
 
     const text = read("factory.config.jsonc");
     const config = loadConfig(root).config;
-    expect(config.schemaVersion).toBe(4);
+    expect(config.schemaVersion).toBe(5);
     expect(config.crossRepoArtifacts).toEqual([]);
     expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
     expect(config.models.roles).toEqual({});
@@ -696,12 +701,12 @@ describe("update completes the migrated config", () => {
   }
 
   // scenario: update completes a current config with no migration
-  test("update completes a current config with no migration", async () => {
+  test("update migrates and completes a v4 config", async () => {
     const fixture = await partialConfigWorkspace();
     const run = await cli(fixture.root, "update");
     expect(run.err).toBe("");
     expect(run.code).toBe(ExitCode.Ok);
-    expect(run.out).toContain("config migrations: none");
+    expect(run.out).toContain("config migrations: 004-token-budgets");
     expect(run.out).toContain("update: factory.config.jsonc");
     expect(await gitOut(fixture.root, "log", "-1", "--format=%s")).toBe(
       `chore(factory): update to v${FACTORY_VERSION}`,
@@ -713,7 +718,7 @@ describe("update completes the migrated config", () => {
 
     const text = readFileSync(join(fixture.root, "factory.config.jsonc"), "utf8");
     const config = loadConfig(fixture.root).config;
-    expect(config.schemaVersion).toBe(4);
+    expect(config.schemaVersion).toBe(5);
     expect(config.crossRepoArtifacts).toEqual([]);
     expect(config.openspec).toEqual({ nonBlockingWarnings: [] });
     expect(config.models.roles).toEqual({});
@@ -735,7 +740,7 @@ describe("update completes the migrated config", () => {
     expect(text).toContain("// Build outputs one repo produces that other repos consume.");
     expect(text).toContain("// `openspec validate` warnings that must not block a run.");
     expect(text).toContain('"languages": ["typescript", "react"]');
-    expect(text).toContain('"unmanaged": ["custom/file.txt"]');
+    expect(text).toContain('"custom/file.txt"');
   });
 
   // scenario: dry-run reports the config update without writing

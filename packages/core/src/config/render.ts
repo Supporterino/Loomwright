@@ -163,11 +163,34 @@ const CANONICAL_CONFIG: readonly CanonicalBlock[] = [
   },
   {
     key: "tokens",
-    comment: ['// Context and gate output limits; "report" records token usage.'],
+    comment: [
+      '// Context and gate output limits; "report" records token usage.',
+      '// mode: "report", "warn" or "enforce"; budgets cap tokens/cost per change, task and quick.',
+    ],
     children: [
       { key: "mode", defaultValue: "report" },
       { key: "contextPackMaxTokens", defaultValue: 8000 },
       { key: "gateOutputMaxLines", defaultValue: 80 },
+      {
+        key: "budgets",
+        defaultValue: { warnAt: 0.8 },
+        children: [
+          {
+            key: "change",
+            children: [{ key: "maxTokens" }, { key: "maxCost" }],
+          },
+          {
+            key: "task",
+            children: [{ key: "maxTokens" }, { key: "maxCost" }],
+          },
+          {
+            key: "quick",
+            children: [{ key: "maxTokens" }, { key: "maxCost" }],
+          },
+          { key: "warnAt", defaultValue: 0.8 },
+        ],
+      },
+      { key: "prices", defaultValue: {} },
     ],
   },
   {

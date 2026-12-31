@@ -3,7 +3,10 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { parseConfigText } from "../src/config/load.ts";
+import { renderInitialConfig } from "../src/config/render.ts";
 import { FactoryConfig, LANGUAGES, type Role } from "../src/config/schema.ts";
+import type { Detection } from "../src/detect/workspace.ts";
 import { Handoff } from "../src/handoff/schema.ts";
 import type { LockEntry } from "../src/lock/lock.ts";
 import { planSync, sha256 } from "../src/managed/sync.ts";
@@ -125,6 +128,52 @@ describe("sub-path languages (audit G9)", () => {
     );
     const context = files.find((f) => f.content.includes("Active language standards"));
     expect(context?.content).toContain(`${PROFILES.typescript.title}:`);
+  });
+});
+
+describe("token budget config", () => {
+  const detection: Detection = {
+    layout: "single",
+    repos: [{ name: "app", path: ".", role: "code", languages: ["typescript"], initialized: true }],
+    contracts: [],
+    instructions: { workspace: [], repos: {} },
+    e2e: [],
+    tasks: [],
+    notes: [],
+  };
+
+  test("scenario: Rendered config and schema expose budgets", () => {
+    const text = renderInitialConfig(detection);
+    const tokensLine =
+      text.split("\n").find((line) => line.trimStart().startsWith('"tokens":')) ?? "";
+    expect(tokensLine).toContain('"mode": "report"');
+    expect(tokensLine).toContain('"budgets"');
+    expect(tokensLine).toContain('"prices"');
+    const rendered = parseConfigText(text, "factory.config.jsonc");
+    expect(rendered.tokens.budgets).toEqual({ warnAt: 0.8 });
+    expect(rendered.tokens.prices).toEqual({});
+
+    const raw =
+      renderWorkspace(rendered).find(
+        (f) => f.path === ".opencode/schemas/factory.config.schema.json",
+      )?.content ?? "";
+    const schema = JSON.parse(raw) as {
+      properties: {
+        tokens: {
+          properties: {
+            mode: { enum: string[] };
+            budgets: { properties: Record<string, unknown> };
+            prices: unknown;
+          };
+        };
+      };
+    };
+    const tokens = schema.properties.tokens.properties;
+    expect(tokens.mode.enum).toEqual(["report", "warn", "enforce"]);
+    expect(Object.keys(tokens.budgets.properties)).toEqual(
+      expect.arrayContaining(["change", "task", "quick", "warnAt"]),
+    );
+    expect(tokens.prices).toBeDefined();
   });
 });
 
