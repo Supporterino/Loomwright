@@ -945,7 +945,7 @@ describe("toolchains image script", () => {
       expect(argv).not.toContain("$HOME");
       expect(argv.join(" ")).not.toContain("$HOME");
       const mount = argv[argv.indexOf("-v") + 1] ?? "";
-      expect(mount).toMatch(/\/docker\/toolchains\/smoke\.sh:\/smoke\.sh:ro$/);
+      expect(mount).toMatch(/\/docker\/toolchains\/smoke\.sh:\/smoke\.sh:ro,z$/);
     }
   });
 
@@ -968,7 +968,7 @@ describe("toolchains image script", () => {
       "--network",
       "none",
       "-v",
-      "/repo/docker/toolchains/smoke.sh:/smoke.sh:ro",
+      "/repo/docker/toolchains/smoke.sh:/smoke.sh:ro,z",
       "loomwright/toolchains:test",
       "sh",
       "/smoke.sh",
@@ -979,7 +979,7 @@ describe("toolchains image script", () => {
 
     const defaultMount = checkArgv("podman")[argv.indexOf("-v") + 1] ?? "";
     expect(defaultMount.startsWith("/")).toBe(true);
-    expect(defaultMount.endsWith("docker/toolchains/smoke.sh:/smoke.sh:ro")).toBe(true);
+    expect(defaultMount.endsWith("docker/toolchains/smoke.sh:/smoke.sh:ro,z")).toBe(true);
 
     const binDir = mkdtempSync(join(tmpdir(), "loomwright-image-check-"));
     try {

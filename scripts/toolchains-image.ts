@@ -99,7 +99,7 @@ export function checkArgv(
     "--network",
     "none",
     "-v",
-    `${smokeScriptPath}:/smoke.sh:ro`,
+    `${smokeScriptPath}:/smoke.sh:ro,z`,
     tag,
     "sh",
     "/smoke.sh",
