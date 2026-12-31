@@ -484,6 +484,109 @@ describe("budget enforcement", () => {
     }
   }, 120_000);
 
+  test("intake step-done usage warns and aborts when it crosses the change cap", async () => {
+    const root = tempRoot();
+    const lines: string[] = [];
+    const sink = new MemorySink();
+    const runtime = new ScriptedRuntime(() => ({
+      handoff: { task: "x" },
+      activity: [
+        { kind: "step-done", usage: usage({ input: 80 }) },
+        { kind: "step-done", usage: usage({ input: 30 }) },
+      ],
+    }));
+    const p = pipeline(
+      root,
+      makeConfig({ mode: "enforce", maxTokens: 100, warnAt: 0.8 }),
+      runtime,
+      lines,
+      sink,
+    );
+    await expect(
+      p.call({
+        changeId: "intake",
+        agent: "orchestrator",
+        role: "orchestrator",
+        modelRole: "orchestrator",
+        context: { directory: p.root, workspace: p.root },
+        title: "intake",
+        step: "intake",
+        prompt: "intake",
+      }),
+    ).rejects.toThrow(BudgetExceededError);
+    p.progress.stop();
+
+    expect(runtime.calls).toHaveLength(1);
+    expect(sink.ofType("budget.warning")).toHaveLength(1);
+    expect(sink.ofType("budget.exceeded")).toHaveLength(1);
+    expect(lines.filter((line) => line.includes("budget warning"))).toHaveLength(1);
+  });
+
+  test("intake budget warnings replay when the run stream binds", async () => {
+    const root = tempRoot();
+    const sink = new MemorySink();
+    const runtime = new ScriptedRuntime(() => ({
+      handoff: { task: "x" },
+      activity: { kind: "step-done", usage: usage({ input: 800 }) },
+    }));
+    const p = new Pipeline(root, makeConfig({ mode: "warn", maxTokens: 1000, warnAt: 0.8 }), {
+      runtime,
+      out: () => {},
+      signal: new AbortController().signal,
+      events: { sink },
+      heartbeatMs: 0,
+    });
+    const result = await p.call({
+      changeId: "intake",
+      agent: "orchestrator",
+      role: "orchestrator",
+      modelRole: "orchestrator",
+      context: { directory: p.root, workspace: p.root },
+      title: "intake",
+      step: "intake",
+      prompt: "intake",
+    });
+    expect(result.outcome).toBe("succeeded");
+    expect(sink.ofType("budget.warning")).toHaveLength(0);
+    p.bindRun(ID);
+    p.flushBudgetWarnings();
+    expect(sink.ofType("budget.warning")).toHaveLength(1);
+    p.progress.stop();
+  });
+
+  test("run --max-cost aborts a runaway intake turn", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      const base = factoryScript({
+        changeId: ID,
+        summary: "Math helpers",
+        repos: ["app"],
+        tasks: TASKS,
+      });
+      const runtime = new ScriptedRuntime(async (call) => {
+        const step = await base(call);
+        if (call.agent !== "orchestrator") return step;
+        return {
+          ...step,
+          activity: { kind: "step-done" as const, usage: usage({ cost: 0.02 }) },
+        };
+      });
+      const result = await cliWith(
+        runtime,
+        fx.root,
+        "run",
+        "Add math helpers",
+        "--max-cost",
+        "0.005",
+      );
+      expect(result.code).toBe(ExitCode.Paused);
+      expect(runtime.calls.filter((call) => call.agent !== "orchestrator")).toHaveLength(0);
+      expect(loadRun(fx.root, ID)).toBeUndefined();
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
   test("scenario: Task cap pauses the change once", async () => {
     const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
     try {

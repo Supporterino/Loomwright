@@ -219,6 +219,7 @@ export async function intake(p: Pipeline, request: string): Promise<string> {
   // banner, its questions and the orchestrator session) stays terminal-only.
   p.bindRun(id);
   if (p.events.lastSeq === 0) p.events.emit("run.started", { phase: "design" });
+  p.flushBudgetWarnings();
   // Intake asked before the run file (and its stream) existed: replay its questions the way
   // `backfillIntakeUsage` replays the intake usage entry, so `reduce` sees them.
   for (const record of run.clarifications) emitQuestion(p, record);

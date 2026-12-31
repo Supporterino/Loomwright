@@ -12,6 +12,7 @@ import {
   budgetWarningLine,
   checkBudget,
   type EffectiveCaps,
+  type OneOffBudget,
   resolveCaps,
   spendOfUsage,
 } from "../budget/enforce.ts";
@@ -72,6 +73,8 @@ export interface PipelineDeps {
   readonly events?: { readonly sink?: EventSink };
   /** Tests: the shared rate limiter; defaults to one with real backoff sleeps. */
   readonly limiter?: RateLimiter;
+  /** One-off caps from the command (e.g. `run --max-cost`) before run state exists. */
+  readonly oneOffBudget?: OneOffBudget;
 }
 
 export interface AgentCall {
@@ -168,6 +171,7 @@ export class Pipeline {
   #waiting = false;
   #interruptedWait = false;
   #budgetWarnings = new Set<string>();
+  #pendingBudgetWarnings: BudgetWarning[] = [];
   #budgetExceeded: BudgetExceeded | undefined;
   #budgetExceededEmitted = false;
 
@@ -241,11 +245,7 @@ export class Pipeline {
     });
   }
 
-  /** Emits one `budget.warning` per scope and limit and prints one matching line. */
-  warnBudget(warning: BudgetWarning): void {
-    const key = `${warning.scope}:${warning.limit}:${warning.task ?? ""}`;
-    if (this.#budgetWarnings.has(key)) return;
-    this.#budgetWarnings.add(key);
+  #emitBudgetWarning(warning: BudgetWarning): void {
     this.emit("budget.warning", {
       scope: warning.scope,
       limit: warning.limit,
@@ -255,16 +255,33 @@ export class Pipeline {
       ...(warning.step === undefined ? {} : { step: warning.step }),
       ...(warning.task === undefined ? {} : { task: warning.task }),
     });
+  }
+
+  /** Emits one `budget.warning` per scope and limit and prints one matching line. */
+  warnBudget(warning: BudgetWarning): void {
+    const key = `${warning.scope}:${warning.limit}:${warning.task ?? ""}`;
+    if (this.#budgetWarnings.has(key)) return;
+    this.#budgetWarnings.add(key);
+    if (this.bound) this.#emitBudgetWarning(warning);
+    else this.#pendingBudgetWarnings.push(warning);
     this.out(budgetWarningLine(warning));
   }
 
-  #budgetSnapshot(call: AgentCall): BudgetSnapshot | undefined {
-    if (call.changeId === "intake") return undefined;
+  /** Emits warnings raised before the stream was bound, e.g. during intake. */
+  flushBudgetWarnings(): void {
+    if (!this.bound) return;
+    for (const warning of this.#pendingBudgetWarnings.splice(0)) this.#emitBudgetWarning(warning);
+  }
+
+  #budgetSnapshot(call: AgentCall): BudgetSnapshot {
     const scope: BudgetScope = call.budgetScope ?? "change";
-    const run = scope === "quick" ? undefined : loadRun(this.root, call.changeId);
+    const run =
+      scope === "quick" || call.changeId === "intake"
+        ? undefined
+        : loadRun(this.root, call.changeId);
     return {
       scope,
-      caps: resolveCaps(this.config, run),
+      caps: resolveCaps(this.config, run, this.deps.oneOffBudget),
       accounting: accountUsage(
         this.root,
         call.changeId,
@@ -273,8 +290,7 @@ export class Pipeline {
     };
   }
 
-  #checkBudget(snapshot: BudgetSnapshot | undefined, pending?: Spend): BudgetExceeded | undefined {
-    if (snapshot === undefined) return undefined;
+  #checkBudget(snapshot: BudgetSnapshot, pending?: Spend): BudgetExceeded | undefined {
     const result = checkBudget({
       scope: snapshot.scope,
       accounting: snapshot.accounting,

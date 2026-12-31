@@ -7,7 +7,7 @@ import {
   type RunBudgetStatus,
   runBudgetStatus,
 } from "./budget/accounting.ts";
-import { budgetAmount, resolveCaps } from "./budget/enforce.ts";
+import { budgetAmount, type OneOffBudget, resolveCaps } from "./budget/enforce.ts";
 import { findWorkspaceRoot, loadConfig } from "./config/load.ts";
 import type { FactoryConfig } from "./config/schema.ts";
 import { PreconditionError, UsageError } from "./errors.ts";
@@ -210,6 +210,7 @@ function worktreesOf(root: string, id: string): string[] {
 
 interface PipelineCommandOptions {
   readonly clarify?: boolean;
+  readonly oneOffBudget?: OneOffBudget;
 }
 
 /**
@@ -261,6 +262,9 @@ async function withPipeline<T>(
     ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(commandOptions.clarify === undefined ? {} : { clarify: commandOptions.clarify }),
+    ...(commandOptions.oneOffBudget === undefined
+      ? {}
+      : { oneOffBudget: commandOptions.oneOffBudget }),
   });
   const onSignal = (): void => {
     err(interruptMessage(p));
@@ -442,7 +446,10 @@ function createFactory(
           );
           return { id, phase: "awaiting-approval" };
         },
-        { clarify: commandOptions?.clarify ?? true },
+        {
+          clarify: commandOptions?.clarify ?? true,
+          ...(maxCost === undefined ? {} : { oneOffBudget: { maxCost } }),
+        },
       );
     },
 
