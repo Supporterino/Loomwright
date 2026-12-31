@@ -680,6 +680,61 @@ describe("budget enforcement", () => {
     }
   }, 120_000);
 
+  test("scenario: Retry and resume start a new attempt after raising the task cap", async () => {
+    const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
+    try {
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { task: { maxTokens: 100 } },
+      });
+      const first = TASKS[0];
+      const second = TASKS[1];
+      if (first === undefined || second === undefined) throw new Error("missing fixture tasks");
+      const tasks: ScriptedTask[] = [first, { ...second, deps: ["1.1"] }];
+      let implementerTurns = 0;
+      const runtime = new UsageRuntime(
+        new ScriptedRuntime(
+          factoryScript({ changeId: ID, summary: "Math helpers", repos: ["app"], tasks }),
+        ),
+        (c) => {
+          if (!c.agent.startsWith("implementer-")) return usage({ input: 10 });
+          implementerTurns += 1;
+          return usage({ input: implementerTurns === 1 ? 120 : 10 });
+        },
+      );
+      expect((await cliWith(runtime, fx.root, "run", "Add math helpers")).code).toBe(ExitCode.Ok);
+      const approve = await cliWith(runtime, fx.root, "approve", ID);
+      expect(approve.code).toBe(ExitCode.Paused);
+      const paused = loadRun(fx.root, ID);
+      expect(paused?.pausedReason).toBe("budget");
+      expect(paused?.tasks.find((task) => task.id === "1.1")).toMatchObject({
+        status: "failed",
+        failures: 1,
+      });
+      const attemptsBefore = readEvents(fx.root, ID).events.filter(
+        (event) => event.type === "agent.started" && event.data.step === "1.1",
+      ).length;
+      expect(attemptsBefore).toBe(1);
+
+      await configureFixture(fx.root, {
+        mode: "enforce",
+        budgets: { task: { maxTokens: 200 } },
+      });
+      const retry = await cliWith(runtime, fx.root, "retry", ID, "--task", "1.1");
+      expect(retry.code).toBe(ExitCode.Ok);
+      expect(loadRun(fx.root, ID)?.tasks.find((task) => task.id === "1.1")?.status).toBe("pending");
+
+      const resumed = await cliWith(runtime, fx.root, "resume", ID);
+      expect(resumed.code).toBe(ExitCode.Ok);
+      const attemptsAfter = readEvents(fx.root, ID).events.filter(
+        (event) => event.type === "agent.started" && event.data.step === "1.1",
+      );
+      expect(attemptsAfter.length).toBeGreaterThan(attemptsBefore);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+
   test("scenario: Task cap pauses the change once on a pre-turn resume", async () => {
     const fx: Fixture = await createInitialisedSingleRepoFixture(["init"]);
     try {
@@ -904,6 +959,7 @@ describe("budget enforcement", () => {
     p.progress.stop();
     const report = readFileSync(file, "utf8");
 
+    expect(report).toContain("task tokens cap exceeded: 120 tokens spent of 100 tokens");
     const next = report.slice(report.indexOf("## Next steps"));
     const raise = next.indexOf("tokens.budgets.task.maxTokens");
     const retry = next.indexOf(`loomwright retry ${ID} --task 1.1`);
