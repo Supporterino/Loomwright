@@ -713,6 +713,14 @@ describe("budget enforcement", () => {
       expect(dependent?.status).toBe("cancelled");
       const report = readFileSync(join(fx.root, ".factory/reports", `${ID}-paused.md`), "utf8");
       expect(report).toContain(`loomwright retry ${ID} --task 1.1`);
+      const refused = await cliWith(runtime, fx.root, "resume", ID);
+      expect(refused.code).toBe(ExitCode.Precondition);
+      expect(refused.err).toContain("tokens.budgets.task.maxTokens");
+      expect(refused.err).toContain(`loomwright retry ${ID} --task 1.1`);
+      expect(loadRun(fx.root, ID)?.pausedReason).toBe("budget");
+      expect(readFileSync(join(fx.root, ".factory/reports", `${ID}-paused.md`), "utf8")).toBe(
+        report,
+      );
       const events = readEvents(fx.root, ID).events;
       const attempts = events.filter(
         (event) =>

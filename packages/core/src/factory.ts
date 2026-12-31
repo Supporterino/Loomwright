@@ -188,10 +188,35 @@ function exceededChangeCaps(
   return exceeded;
 }
 
+interface ExceededTaskCap extends ExceededCap {
+  readonly task: string;
+}
+
+function exceededTaskCaps(
+  byTask: Readonly<Record<string, { readonly tokens: number; readonly cost: number }>>,
+  tasks: readonly { readonly id: string; readonly status: string }[],
+  caps: { readonly maxTokens?: number; readonly maxCost?: number } | undefined,
+): ExceededTaskCap | undefined {
+  if (caps === undefined) return undefined;
+  for (const task of tasks) {
+    if (task.status !== "failed") continue;
+    const spend = byTask[task.id];
+    if (spend === undefined) continue;
+    const [first] = exceededChangeCaps(spend, caps);
+    if (first !== undefined) return { ...first, task: task.id };
+  }
+  return undefined;
+}
+
 function budgetPauseMessage(id: string, exceeded: ExceededCap, oneOffCost: boolean): string {
   const key = exceeded.limit === "cost" ? "maxCost" : "maxTokens";
   const cap = oneOffCost ? "its one-off --max-cost cap" : `tokens.budgets.change.${key}`;
   return `change ${id} is over ${cap} (${budgetAmount(exceeded.limit, exceeded.spent)} > ${budgetAmount(exceeded.limit, exceeded.cap)}); run \`loomwright resume ${id} --raise-budget ${exceeded.limit}\` to lift it for this run`;
+}
+
+function taskCapPauseMessage(id: string, exceeded: ExceededTaskCap): string {
+  const key = exceeded.limit === "cost" ? "maxCost" : "maxTokens";
+  return `task ${exceeded.task} of change ${id} is over \`tokens.budgets.task.${key}\` (${budgetAmount(exceeded.limit, exceeded.spent)} > ${budgetAmount(exceeded.limit, exceeded.cap)}); raise it in factory.config.jsonc, then run \`loomwright retry ${id} --task ${exceeded.task}\` and \`loomwright resume ${id}\``;
 }
 
 export function report(out: (line: string) => void, outcome: RunOutcome): void {
@@ -480,9 +505,10 @@ function createFactory(
       const run = requireRun(root, runId);
       const raise = commandOptions?.raiseBudget;
       const cfg = config();
+      const caps = resolveCaps(cfg, run);
       if (run.pausedReason === "budget") {
         const accounting = accountUsage(root, runId, effectivePrices(cfg.tokens.prices));
-        const exceeded = exceededChangeCaps(accounting.change, resolveCaps(cfg, run).change);
+        const exceeded = exceededChangeCaps(accounting.change, caps.change);
         const blocking =
           raise === undefined ? exceeded : exceeded.filter((entry) => entry.limit !== raise);
         const first = blocking[0];
@@ -492,8 +518,10 @@ function createFactory(
           !run.budgetOverride.raiseCost;
         if (first !== undefined)
           throw new PreconditionError(budgetPauseMessage(runId, first, oneOffCost));
+        const taskCap = exceededTaskCaps(accounting.byTask, run.tasks, caps.task);
+        if (taskCap !== undefined) throw new PreconditionError(taskCapPauseMessage(runId, taskCap));
       }
-      const effective = resolveCaps(cfg, run).change;
+      const effective = caps.change;
       const previousCap =
         raise === undefined
           ? 0

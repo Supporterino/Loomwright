@@ -923,6 +923,77 @@ describe("token budgets API", () => {
     expect(run?.budgetOverride).toBeUndefined();
   });
 
+  test("scenario: Plain resume still over the task cap refuses", async () => {
+    writeFileSync(
+      join(fx.root, "factory.config.jsonc"),
+      `${JSON.stringify(
+        configWithTokens({
+          mode: "enforce",
+          budgets: { task: { maxTokens: 100 }, warnAt: 0.8 },
+        }),
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(join(fx.root, "factory.lock.json"), "{}\n");
+    const seeded = newRun("h1", "Budgeted", "paused");
+    seeded.pausedReason = "budget";
+    seeded.tasks = [
+      TaskState.parse({
+        id: "1.1",
+        title: "Add a multiply helper",
+        repo: "app",
+        deps: [],
+        touches: ["src/mul.ts"],
+        status: "failed",
+      }),
+    ];
+    saveRun(fx.root, seeded);
+    await recordUsage(
+      fx.root,
+      "h1",
+      ledgerEntry({
+        agent: "implementer-app",
+        role: "implementer",
+        step: "1.1",
+        kind: "attempt",
+        usage: usage({ input: 120 }),
+      }),
+    );
+
+    const runtime = new ScriptedRuntime(script());
+    const factory = await open(fx.root, { runtime: () => runtime });
+    let caught: unknown;
+    try {
+      await factory.resume("h1");
+    } catch (err: unknown) {
+      caught = err;
+    }
+    if (!(caught instanceof PreconditionError))
+      throw new Error(`expected PreconditionError, got ${String(caught)}`);
+    expect(caught.message).toContain("tokens.budgets.task.maxTokens");
+    expect(caught.message).toContain("loomwright retry h1 --task 1.1");
+    expect(caught.message).toContain("loomwright resume h1");
+    expect(caught.exitCode).toBe(ExitCode.Precondition);
+    expect(runtime.calls).toHaveLength(0);
+    const run = loadRun(fx.root, "h1");
+    expect(run?.phase).toBe("paused");
+    expect(run?.pausedReason).toBe("budget");
+    expect(run?.tasks[0]?.status).toBe("failed");
+    expect(run?.budgetOverride).toBeUndefined();
+
+    let raised: unknown;
+    try {
+      await factory.resume("h1", { raiseBudget: "tokens" });
+    } catch (err: unknown) {
+      raised = err;
+    }
+    if (!(raised instanceof PreconditionError))
+      throw new Error(`expected PreconditionError, got ${String(raised)}`);
+    expect(raised.message).toContain("tokens.budgets.task.maxTokens");
+    expect(runtime.calls).toHaveLength(0);
+  });
+
   test("scenario: Raising the cost cap resumes a cost pause", async () => {
     await initWorkspace();
     await setTokens({ mode: "enforce", budgets: { change: { maxCost: 0.005 } } });
