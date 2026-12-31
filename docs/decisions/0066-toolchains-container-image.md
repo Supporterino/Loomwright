@@ -18,8 +18,8 @@ nothing verified that an image carried them.
 - **Image location.** The image is built from `docker/toolchains/Dockerfile`. The
   operator build path is `bun run image:build` and the verification path is
   `bun run image:check`, both backed by `scripts/toolchains-image.ts`. `image:check` runs
-  `docker/toolchains/smoke.sh` inside the image with `--pull=never --read-only --tmpfs /tmp
-  --user 1000:1000 --network none` and no host home mount.
+  `docker/toolchains/smoke.sh` inside the image with `--pull=never --read-only --tmpfs
+  /tmp:rw,exec --user 1000:1000 --network none` and no host home mount.
 - **Image contents.** The Linux image installs Node 24.24.0 with npm, Bun 1.4.4, pnpm
   12.31.0, Yarn 4.19.0, python3 with uv 0.14.0, ruff 0.17.8, pyright 1.1.414, mypy 2.5.0,
   pytest 9.2.0 and yamllint 1.38.0, Go 1.27.5 with gofmt, golangci-lint 2.16.0, rustup

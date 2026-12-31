@@ -937,7 +937,7 @@ describe("toolchains image script", () => {
       "--user",
       "1000:1000",
       "--tmpfs",
-      "/tmp",
+      "/tmp:rw,exec",
       "--network",
       "none",
       "-v",

@@ -95,7 +95,7 @@ export function checkArgv(
     "--user",
     "1000:1000",
     "--tmpfs",
-    "/tmp",
+    "/tmp:rw,exec",
     "--network",
     "none",
     "-v",
