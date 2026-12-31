@@ -272,6 +272,51 @@ describe("toolchains Dockerfile", () => {
     expect(envValue("HOME")).toBe("/tmp");
     expect(envValue("TMPDIR")).toBe("/tmp");
   });
+
+  test("scenario: architecture resolves from TARGETARCH or the host uname", () => {
+    expect(code).not.toMatch(/TARGETARCH:-amd64/);
+    const resolutions = code.match(/arch="\$\{TARGETARCH:-\$\(uname -m\)\}"/g) ?? [];
+    expect(resolutions.length).toBe(8);
+    const mappings = code.match(
+      /case "\$arch" in x86_64\|amd64\) arch=amd64 ;; aarch64\|arm64\) arch=arm64 ;; esac;/g,
+    );
+    expect(mappings?.length).toBe(8);
+
+    const script = `
+set -eu
+resolve() {
+  arch="\${TARGETARCH:-$(uname -m)}"
+  case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac
+  printf '%s' "$arch"
+}
+`;
+    for (const [target, uname, expected] of [
+      ["amd64", "aarch64", "amd64"],
+      ["arm64", "x86_64", "arm64"],
+      ["", "x86_64", "amd64"],
+      ["", "aarch64", "arm64"],
+    ] as const) {
+      const scriptDir = mkdtempSync(join(tmpdir(), "toolchains-arch-"));
+      try {
+        const binDir = join(scriptDir, "bin");
+        mkdirSync(binDir);
+        const stub = join(binDir, "uname");
+        writeFileSync(stub, `#!/bin/sh\nprintf '%s\\n' '${uname}'\n`);
+        chmodSync(stub, 0o755);
+        const run = spawnSync("sh", ["-c", `${script}\nresolve`], {
+          env: {
+            PATH: `${binDir}:/usr/bin:/bin`,
+            ...(target === "" ? {} : { TARGETARCH: target }),
+          },
+          encoding: "utf8",
+        });
+        expect(run.status, run.stderr).toBe(0);
+        expect(run.stdout).toBe(expected);
+      } finally {
+        rmSync(scriptDir, { recursive: true, force: true });
+      }
+    }
+  });
 });
 
 describe("toolchains smoke script", () => {

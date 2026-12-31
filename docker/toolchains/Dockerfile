@@ -109,7 +109,8 @@ ENV PATH=/opt/node/bin:/opt/bun/bin:/opt/npm-tools/bin:/opt/uv:/opt/pyvenv/bin:/
     HELM_PLUGINS=/opt/helm/plugins
 
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac; \
     case "$arch" in \
       amd64) node_arch=x64; node_sha="${NODE_SHA256_AMD64}" ;; \
       arm64) node_arch=arm64; node_sha="${NODE_SHA256_ARM64}" ;; \
@@ -125,7 +126,8 @@ RUN set -eux; \
     rm -f /tmp/node.tar.xz
 
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac; \
     case "$arch" in \
       amd64) bun_arch=x64; bun_sha="${BUN_SHA256_AMD64}" ;; \
       arm64) bun_arch=aarch64; bun_sha="${BUN_SHA256_ARM64}" ;; \
@@ -157,7 +159,8 @@ RUN set -eux; \
     rm -rf /tmp/.npm /tmp/.cache
 
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac; \
     case "$arch" in \
       amd64) uv_arch=x86_64; uv_sha="${UV_SHA256_AMD64}" ;; \
       arm64) uv_arch=aarch64; uv_sha="${UV_SHA256_ARM64}" ;; \
@@ -185,7 +188,8 @@ RUN set -eux; \
     rm -rf /tmp/.uv-cache /tmp/.cache
 
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac; \
     case "$arch" in \
       amd64) go_arch=amd64; go_sha="${GO_SHA256_AMD64}" ;; \
       arm64) go_arch=arm64; go_sha="${GO_SHA256_ARM64}" ;; \
@@ -200,7 +204,8 @@ RUN set -eux; \
     rm -f /tmp/go.tar.gz
 
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac; \
     case "$arch" in \
       amd64) go_arch=amd64; golangci_sha="${GOLANGCI_LINT_SHA256_AMD64}" ;; \
       arm64) go_arch=arm64; golangci_sha="${GOLANGCI_LINT_SHA256_ARM64}" ;; \
@@ -214,7 +219,8 @@ RUN set -eux; \
     rm -f /tmp/golangci-lint.tar.gz
 
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac; \
     case "$arch" in \
       amd64) rustup_triple=x86_64-unknown-linux-gnu; rustup_sha="${RUSTUP_SHA256_AMD64}" ;; \
       arm64) rustup_triple=aarch64-unknown-linux-gnu; rustup_sha="${RUSTUP_SHA256_ARM64}" ;; \
@@ -233,7 +239,8 @@ RUN set -eux; \
     rm -f /tmp/rustup-init
 
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac; \
     case "$arch" in \
       amd64) go_arch=amd64; helm_sha="${HELM_SHA256_AMD64}"; helm_unittest_sha="${HELM_UNITTEST_SHA256_AMD64}" ;; \
       arm64) go_arch=arm64; helm_sha="${HELM_SHA256_ARM64}"; helm_unittest_sha="${HELM_UNITTEST_SHA256_ARM64}" ;; \
@@ -252,7 +259,8 @@ RUN set -eux; \
     rm -rf /tmp/helm.tar.gz "/tmp/linux-${go_arch}" /tmp/helm-unittest.tgz
 
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac; \
     case "$arch" in \
       amd64) go_arch=amd64; kubeconform_sha="${KUBECONFORM_SHA256_AMD64}" ;; \
       arm64) go_arch=arm64; kubeconform_sha="${KUBECONFORM_SHA256_ARM64}" ;; \
