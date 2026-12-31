@@ -4,6 +4,7 @@ import { addUsage, type Usage, ZERO_USAGE } from "../runtime/types.ts";
 import { loadRun, type RunState } from "../state/run.ts";
 import { effectivePrices, type Price, priceFor, priceUsage } from "../usage/pricing.ts";
 import { loadUsageOrArtifact, totalTokens, type UsageEntry } from "../usage/usage.ts";
+import { resolveChangeCaps } from "./enforce.ts";
 
 /**
  * Token and cost accounting over the append-only usage ledger. It keeps no cached totals:
@@ -147,31 +148,9 @@ export function accountUsage(
   };
 }
 
-interface MutableCaps {
-  maxTokens?: number;
-  maxCost?: number;
-}
-
 interface CapsInput {
   readonly maxTokens?: number | undefined;
   readonly maxCost?: number | undefined;
-}
-
-function copyCaps(source?: CapsInput): MutableCaps {
-  const caps: MutableCaps = {};
-  if (source?.maxTokens !== undefined) caps.maxTokens = source.maxTokens;
-  if (source?.maxCost !== undefined) caps.maxCost = source.maxCost;
-  return caps;
-}
-
-/** Effective change caps: config plus the run's one-off max-cost and raised limits. */
-function changeCaps(config: BudgetConfig, run?: RunState): MutableCaps {
-  const caps = copyCaps(config.tokens.budgets.change);
-  const override = run?.budgetOverride;
-  if (override?.maxCost !== undefined && !override.raiseCost) caps.maxCost = override.maxCost;
-  if (override?.raiseTokens) delete caps.maxTokens;
-  if (override?.raiseCost) delete caps.maxCost;
-  return caps;
 }
 
 function budgetFigures(
@@ -180,9 +159,6 @@ function budgetFigures(
   warnAt: number,
   pausedReason: "budget" | null,
 ): BudgetFigures {
-  const cap: MutableCaps = {};
-  if (caps?.maxTokens !== undefined) cap.maxTokens = caps.maxTokens;
-  if (caps?.maxCost !== undefined) cap.maxCost = caps.maxCost;
   const percent: { tokens?: number; cost?: number } = {};
   if (caps?.maxTokens !== undefined)
     percent.tokens = Math.round((spend.tokens / caps.maxTokens) * 100);
@@ -193,8 +169,8 @@ function budgetFigures(
   return {
     spent: { tokens: spend.tokens, cost: spend.cost },
     cap: {
-      ...(cap.maxTokens === undefined ? {} : { maxTokens: cap.maxTokens }),
-      ...(cap.maxCost === undefined ? {} : { maxCost: cap.maxCost }),
+      ...(caps?.maxTokens === undefined ? {} : { maxTokens: caps.maxTokens }),
+      ...(caps?.maxCost === undefined ? {} : { maxCost: caps.maxCost }),
     },
     percent,
     warning,
@@ -225,7 +201,7 @@ export function runBudgetStatus(
   return {
     change: budgetFigures(
       accounting.change,
-      changeCaps(effective, state),
+      resolveChangeCaps(effective, state),
       warnAt,
       state?.pausedReason === "budget" ? "budget" : null,
     ),

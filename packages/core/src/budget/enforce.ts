@@ -8,6 +8,7 @@ import { totalTokens } from "../usage/usage.ts";
 import {
   type Accounting,
   accountUsage,
+  type BudgetConfig,
   type BudgetLimit,
   type BudgetScope,
   type Spend,
@@ -80,6 +81,16 @@ function copyCaps(source?: {
   return caps;
 }
 
+/** Effective change caps: config plus the run's one-off max-cost and raised limits. */
+export function resolveChangeCaps(config: BudgetConfig, run?: RunState): ScopeCaps {
+  const change = copyCaps(config.tokens.budgets.change);
+  const override = run?.budgetOverride;
+  if (override?.maxCost !== undefined && !override.raiseCost) change.maxCost = override.maxCost;
+  if (override?.raiseTokens) delete change.maxTokens;
+  if (override?.raiseCost) delete change.maxCost;
+  return change;
+}
+
 /**
  * Merges config caps, run-state overrides/raises and one-off flags. A one-off max-cost enables
  * cost enforcement for its scope even when the workspace mode is `"report"`.
@@ -90,14 +101,13 @@ export function resolveCaps(
   oneOff?: OneOffBudget,
 ): EffectiveCaps {
   const budgets = config.tokens.budgets;
-  const change = copyCaps(budgets.change);
+  const resolvedChange = resolveChangeCaps(config, run);
+  const change =
+    oneOff?.maxCost !== undefined && (oneOff.scope ?? "change") === "change"
+      ? { ...resolvedChange, maxCost: oneOff.maxCost }
+      : resolvedChange;
   const quick = copyCaps(budgets.quick);
   const override = run?.budgetOverride;
-  if (override?.maxCost !== undefined && !override.raiseCost) change.maxCost = override.maxCost;
-  if (override?.raiseTokens) delete change.maxTokens;
-  if (override?.raiseCost) delete change.maxCost;
-  if (oneOff?.maxCost !== undefined && (oneOff.scope ?? "change") === "change")
-    change.maxCost = oneOff.maxCost;
   if (oneOff?.maxCost !== undefined && oneOff.scope === "quick") quick.maxCost = oneOff.maxCost;
   const overrideQuickCost = oneOff?.scope === "quick" && oneOff.maxCost !== undefined;
   const task = copyCaps(budgets.task);

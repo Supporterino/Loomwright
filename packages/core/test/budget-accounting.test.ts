@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Accounting, accountUsage, runBudgetStatus } from "../src/budget/accounting.ts";
+import { resolveCaps } from "../src/budget/enforce.ts";
+import { FactoryConfig } from "../src/config/schema.ts";
 import type { Usage } from "../src/runtime/types.ts";
-import { newRun, saveRun, TaskState } from "../src/state/run.ts";
+import { newRun, RunState, saveRun, TaskState } from "../src/state/run.ts";
 import { recordUsage, type UsageEntry } from "../src/usage/usage.ts";
 
 const usage = (parts: Partial<Usage> = {}): Usage => ({
@@ -287,5 +289,47 @@ describe("token budget accounting", () => {
     const accounting = accountUsage(dir, "c");
     expect(accounting.change.cost).toBeCloseTo(6, 10);
     expect(accounting.unpriced).toEqual([]);
+  });
+
+  test("scenario: Budget visibility in status, usage, JSON and TUI matches enforced change caps", async () => {
+    await recordUsage(
+      dir,
+      "c",
+      entry({ role: "implementer", usage: usage({ input: 400, cost: 0.4 }) }),
+    );
+    const model = "anthropic/claude-sonnet-5-5";
+    const config = FactoryConfig.parse({
+      schemaVersion: 5,
+      layout: "single",
+      repos: [{ name: "app", path: ".", languages: [] }],
+      models: {
+        orchestrator: model,
+        architect: model,
+        reviewer: model,
+        implementer: model,
+        tester: model,
+        explorer: model,
+      },
+      tokens: {
+        mode: "enforce",
+        budgets: { change: { maxTokens: 1000, maxCost: 2 }, warnAt: 0.8 },
+      },
+    });
+    const base = newRun("c", "Budgeted", "implementing");
+    const overrides = [
+      undefined,
+      { maxCost: 0.5, raiseTokens: false, raiseCost: false },
+      { raiseTokens: true, raiseCost: false },
+      { raiseTokens: false, raiseCost: true },
+      { maxCost: 0.5, raiseTokens: true, raiseCost: true },
+    ];
+    for (const budgetOverride of overrides) {
+      const run = RunState.parse({
+        ...base,
+        ...(budgetOverride === undefined ? {} : { budgetOverride }),
+      });
+      const status = runBudgetStatus(dir, "c", config, run);
+      expect(status.change.cap).toEqual(resolveCaps(config, run).change ?? {});
+    }
   });
 });
