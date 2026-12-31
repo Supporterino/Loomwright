@@ -126,6 +126,78 @@ describe("quick task", () => {
     expect(paragraphs.at(-1)).toStartWith("Change-Id: quick-");
   });
 
+  test("scenario: quick --max-cost pauses the quick task", async () => {
+    const headBefore = await gitOut(fx.root, "rev-parse", "HEAD");
+    const runtime = new ScriptedRuntime((call) =>
+      call.agent === "reviewer"
+        ? { handoff: { task: "quick-review", findings: [] } }
+        : { edits: { "src/quick.ts": "export const quick = 1;\n" }, handoff: { task: "quick" } },
+    );
+    const res = await cliWith(
+      runtime,
+      fx.root,
+      "quick",
+      "fix typo",
+      "--repo",
+      "app",
+      "--max-cost",
+      "0.01",
+    );
+    expect(res.code).toBe(ExitCode.Paused);
+    expect(res.out).toContain("over budget");
+    expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
+  });
+
+  test("scenario: Invalid --max-cost is rejected (quick)", async () => {
+    const runtime = new ScriptedRuntime(() => ({}));
+    for (const cost of ["0", "abc"]) {
+      const res = await cliWith(
+        runtime,
+        fx.root,
+        "quick",
+        "fix typo",
+        "--repo",
+        "app",
+        "--max-cost",
+        cost,
+      );
+      expect(res.code).toBe(ExitCode.Usage);
+      expect(res.err).toContain("--max-cost");
+    }
+    expect(runtime.calls).toHaveLength(0);
+  });
+
+  test("report-mode quick without --max-cost is unchanged", async () => {
+    const config = JSON.parse(readFileSync(join(fx.root, "factory.config.jsonc"), "utf8"));
+    writeFileSync(
+      join(fx.root, "factory.config.jsonc"),
+      JSON.stringify({
+        ...config,
+        schemaVersion: 5,
+        tokens: { mode: "report", budgets: { quick: { maxCost: 0.001 } } },
+      }),
+    );
+    await fixtureGit(fx.root, "add", "-A");
+    await fixtureGit(fx.root, "commit", "-q", "-m", "chore: report mode");
+
+    const runtime = new ScriptedRuntime((call) =>
+      call.agent === "reviewer"
+        ? { handoff: { task: "quick-review", findings: [] } }
+        : { edits: { "src/quick.ts": "export const quick = 1;\n" }, handoff: { task: "quick" } },
+    );
+    const res = await cliWith(
+      runtime,
+      fx.root,
+      "quick",
+      "add quick file",
+      "--repo",
+      "app",
+      "--no-review",
+    );
+    expect(res.code).toBe(ExitCode.Ok);
+    expect(res.out).not.toContain("over budget");
+  });
+
   test("artifacts.mode: git commits the quick task's usage ledger", async () => {
     const config = JSON.parse(readFileSync(join(fx.root, "factory.config.jsonc"), "utf8"));
     writeFileSync(

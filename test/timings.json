@@ -34,6 +34,7 @@
     "packages/cli/test/cross-repo-drift.test.ts": 26506,
     "packages/cli/test/reword-queued-cli.test.ts": 26407,
     "packages/cli/test/commit-signing-pause.test.ts": 24143,
+    "packages/cli/test/budget-cli.test.ts": 24045,
     "packages/cli/test/full-suite.test.ts": 23401,
     "test/fixtures-initialised.test.ts": 22818,
     "packages/cli/test/pipeline-submodules.test.ts": 22595,
