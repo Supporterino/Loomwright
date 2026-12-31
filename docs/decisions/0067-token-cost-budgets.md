@@ -53,8 +53,10 @@ and `bench run --max-cost` stopped between runs only.
   and `--raise-budget` when still over. `resume --raise-budget <tokens|cost>` lifts that
   selected change-level cap for that run only, stores it in run state and emits `budget.raised`
   carrying the limit and previous cap; the configured value is untouched. The flag is literal
-  `tokens` or `cost`; another value is a usage error (exit 2). A task cap resumes by retrying
-  the task and then resuming. _Rejected:_ a numeric raise amount was not specified and would
+  `tokens` or `cost`; another value is a usage error (exit 2). A task cap recovers by raising
+  the exceeded `tokens.budgets.task` cap above the task's cumulative spend, then retrying the
+  task (`loomwright retry <id> --task <n>`), then resuming (`loomwright resume <id>`).
+  _Rejected:_ a numeric raise amount was not specified and would
   widen the flag; lifting the selected cap is the narrowest reading and can be extended later.
 - **Events.** `budget.warning`, `budget.exceeded` and `budget.raised` are added additively to
   protocol v1, with optional `role` on `usage.delta`. Payloads are non-strict and bounded;
