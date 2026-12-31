@@ -773,6 +773,28 @@ describe("budget enforcement", () => {
       ).length;
       expect(attemptsBefore).toBe(1);
 
+      // Retry keeps the 120 tokens of cumulative task spend: with the cap still at 100 the next
+      // attempt fails the pre-turn check and opens no session.
+      const retryAtCap = await cliWith(runtime, fx.root, "retry", ID, "--task", "1.1");
+      expect(retryAtCap.code).toBe(ExitCode.Ok);
+      expect(loadRun(fx.root, ID)?.tasks.find((task) => task.id === "1.1")?.status).toBe("pending");
+      const stillOver = await cliWith(runtime, fx.root, "resume", ID);
+      expect(stillOver.code).toBe(ExitCode.Paused);
+      const stillPaused = loadRun(fx.root, ID);
+      expect(stillPaused?.pausedReason).toBe("budget");
+      expect(stillPaused?.tasks.find((task) => task.id === "1.1")).toMatchObject({
+        status: "failed",
+        failures: 1,
+      });
+      expect(stillPaused?.tasks.find((task) => task.id === "1.1")?.lastError).toContain(
+        "budgets.task.maxTokens",
+      );
+      expect(stillPaused?.tasks.find((task) => task.id === "1.1")?.lastError).toContain("120");
+      const attemptsStill = readEvents(fx.root, ID).events.filter(
+        (event) => event.type === "agent.started" && event.data.step === "1.1",
+      );
+      expect(attemptsStill).toHaveLength(attemptsBefore);
+
       await configureFixture(fx.root, {
         mode: "enforce",
         budgets: { task: { maxTokens: 200 } },
