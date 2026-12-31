@@ -856,6 +856,55 @@ describe("toolchains image script", () => {
     expect(() => parseArgs(["build", "--tag", "--runtime"])).toThrow();
   });
 
+  test("scenario: tags and runtimes can be overridden through the CLI", () => {
+    const binDir = mkdtempSync(join(tmpdir(), "loomwright-image-runtime-"));
+    try {
+      const logPath = join(binDir, "stub.log");
+      for (const runtime of ["docker", "podman"]) {
+        writeFileSync(
+          join(binDir, runtime),
+          ["#!/bin/sh", `printf "%s\\n" "${runtime}" "$@" >> "$STUB_LOG"`, "exit 0", ""].join("\n"),
+        );
+        chmodSync(join(binDir, runtime), 0o755);
+      }
+
+      const tag = "repo/toolchains:test";
+      const result = spawnSync(
+        process.execPath,
+        [
+          join(repoRoot, "scripts/toolchains-image.ts"),
+          "build",
+          "--tag",
+          tag,
+          "--runtime",
+          "podman",
+        ],
+        {
+          env: {
+            ...process.env,
+            PATH: `${binDir}:${process.env.PATH ?? ""}`,
+            STUB_LOG: logPath,
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).toBe(0);
+      const invoked = readFileSync(logPath, "utf8").trim().split("\n");
+      expect(invoked).toEqual(["podman", ...buildArgv("podman", tag).slice(1)]);
+
+      const missing = spawnSync(
+        process.execPath,
+        [join(repoRoot, "scripts/toolchains-image.ts"), "build"],
+        { env: { ...process.env, PATH: "" }, encoding: "utf8" },
+      );
+      expect(missing.status).toBe(1);
+      expect(missing.stderr).toContain("docker");
+      expect(missing.stderr).toContain("podman");
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
   test("scenario: check argv uses the hardened flags", () => {
     for (const runtime of ["docker", "podman"] as const) {
       const argv = checkArgv(runtime, "loomwright/toolchains:test");
