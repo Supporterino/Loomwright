@@ -83,7 +83,7 @@ Every image and tool version in `docker/toolchains/Dockerfile` SHALL be pinned: 
 #### Scenario: build argv names the Dockerfile and tag
 
 - **WHEN** the pure build argv builder runs for docker and podman with no `--tag`
-- **THEN** the argv starts with the runtime, `build`, the default tag and `-f docker/toolchains/Dockerfile`
+- **THEN** the argv starts with the runtime, `build`, `-t`, the default tag and `-f docker/toolchains/Dockerfile`
 - **AND** the default tag equals `DEFAULT_CONTAINER_IMAGE`
 
 #### Scenario: tags and runtimes can be overridden
