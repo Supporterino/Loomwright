@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { readEvents } from "@loomwright/core/events/reader";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { ScriptedRuntime } from "../../../test/fixtures/scripted-runtime.ts";
 import {
@@ -146,6 +147,48 @@ describe("quick task", () => {
     expect(res.code).toBe(ExitCode.Paused);
     expect(res.out).toContain("over budget");
     expect(await gitOut(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
+    const events = readEvents(fx.root, "quick-fix-typo").events;
+    expect(
+      events.some(
+        (event) =>
+          event.type === "budget.exceeded" &&
+          event.data.scope === "quick" &&
+          event.data.limit === "cost",
+      ),
+    ).toBe(true);
+  });
+
+  test("scenario: Crossing the warn threshold warns once (quick)", async () => {
+    const config = JSON.parse(readFileSync(join(fx.root, "factory.config.jsonc"), "utf8"));
+    writeFileSync(
+      join(fx.root, "factory.config.jsonc"),
+      JSON.stringify({
+        ...config,
+        schemaVersion: 5,
+        tokens: { mode: "warn", budgets: { quick: { maxCost: 0.012 }, warnAt: 0.8 } },
+      }),
+    );
+    await fixtureGit(fx.root, "add", "-A");
+    await fixtureGit(fx.root, "commit", "-q", "-m", "chore: warn mode");
+    const runtime = new ScriptedRuntime(() => ({
+      edits: { "src/quick.ts": "export const quick = 1;\n" },
+      handoff: { task: "quick" },
+    }));
+    const res = await cliWith(
+      runtime,
+      fx.root,
+      "quick",
+      "warn quickly",
+      "--repo",
+      "app",
+      "--no-review",
+    );
+    expect(res.code).toBe(ExitCode.Ok);
+    expect(res.out).toContain("83%");
+    const warnings = readEvents(fx.root, "quick-warn-quickly").events.filter(
+      (event) => event.type === "budget.warning" && event.data.scope === "quick",
+    );
+    expect(warnings).toHaveLength(1);
   });
 
   test("scenario: Invalid --max-cost is rejected (quick)", async () => {

@@ -87,6 +87,7 @@ export async function quickTask(
   await ensureClean(dir, repo.name);
   const slug = requestSlug(input.task);
   const changeId = quickChangeId(input.task);
+  p.bindRun(changeId);
   const branch = `${p.config.workflow.quick.branchPrefix}${slug}`;
   if ((await currentBranch(dir)) === branch) {
     throw new PreconditionError(`already on ${branch}`);
