@@ -61,6 +61,10 @@ type Pull = z.infer<typeof PullSchema>;
 
 const PullListSchema = z.array(PullSchema);
 
+interface GitHubChangeRef extends ForgeChangeRef {
+  readonly descriptionChanged?: boolean;
+}
+
 function stateOf(pull: PullStateFields): ForgeChangeState {
   if (pull.merged === true || (pull.merged_at !== null && pull.merged_at !== undefined)) {
     return "merged";
@@ -209,7 +213,13 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
     );
     const existing = await parse(lookup, PullListSchema, "pull request lookup");
     const current = existing.find((pull) => stateOf(pull) !== "merged") ?? existing[0];
-    if (current !== undefined) return toRef(input.repo, current, input.draft);
+    if (current !== undefined) {
+      const ref: GitHubChangeRef = {
+        ...toRef(input.repo, current, input.draft),
+        descriptionChanged: current.title !== input.title || (current.body ?? "") !== input.body,
+      };
+      return ref;
+    }
     const createdResponse = await send(tokenValue, "POST", apiPath(owner, repo, "/pulls"), {
       title: input.title,
       body: input.body,

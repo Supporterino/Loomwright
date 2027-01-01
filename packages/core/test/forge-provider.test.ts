@@ -11,7 +11,7 @@ import {
   DEFAULT_GITHUB_API_URL,
   type GitHubTransport,
 } from "../src/forge/github.ts";
-import type { ForgeProvider } from "../src/forge/provider.ts";
+import type { ForgeChangeRef, ForgeProvider } from "../src/forge/provider.ts";
 import { parseGitHubRemote, remoteUrl } from "../src/forge/remote.ts";
 
 const GH_STUB = join(import.meta.dir, "../../../test/fixtures/bin/gh");
@@ -460,6 +460,8 @@ describe("github provider", () => {
       labels: [],
       reviewers: [],
     });
+    const described: ForgeChangeRef & { readonly descriptionChanged?: boolean } = ref;
+    expect(described.descriptionChanged).toBe(false);
     expect(ref.number).toBe(5);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url.pathname).toBe("/repos/acme/app/pulls");
@@ -487,6 +489,8 @@ describe("github provider", () => {
       labels: [],
       reviewers: [],
     });
+    const described: ForgeChangeRef & { readonly descriptionChanged?: boolean } = ref;
+    expect(described.descriptionChanged).toBe(true);
     expect(ref.number).toBe(5);
     expect(requests.map((request) => request.method)).toEqual(["GET"]);
   });
