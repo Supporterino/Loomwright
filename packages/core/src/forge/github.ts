@@ -212,8 +212,18 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
       apiPath(owner, repo, `/pulls?head=${head}&state=all`),
     );
     const existing = await parse(lookup, PullListSchema, "pull request lookup");
-    const current = existing.find((pull) => stateOf(pull) !== "merged") ?? existing[0];
-    if (current !== undefined) {
+    const current = existing.find((pull) => stateOf(pull) !== "merged");
+    if (current === undefined) {
+      const merged = existing.find((pull) => stateOf(pull) === "merged");
+      if (merged !== undefined) {
+        throw new PreconditionError(
+          `pull request ${input.repo} #${merged.number} (${merged.html_url}) is already merged`,
+          [
+            "run `loomwright forge sync` to refresh state, or `loomwright repoint` for the pointer bump",
+          ],
+        );
+      }
+    } else {
       const ref: GitHubChangeRef = {
         ...toRef(input.repo, current, input.draft),
         descriptionChanged: current.title !== input.title || (current.body ?? "") !== input.body,

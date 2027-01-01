@@ -495,6 +495,79 @@ describe("github provider", () => {
     expect(requests.map((request) => request.method)).toEqual(["GET"]);
   });
 
+  test("openChange refuses when the only PR for the head branch is merged", async () => {
+    const { transport, requests } = fakeTransport((request) => {
+      if (request.method === "GET") {
+        return jsonResponse([
+          pullPayload({
+            number: 5,
+            state: "closed",
+            merged_at: "2027-01-02T00:00:00Z",
+            draft: false,
+          }),
+        ]);
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+    const provider = providerFor(transport);
+    let caught: unknown;
+    try {
+      await provider.openChange({
+        repo: "api",
+        dir: repoDir,
+        remote: "origin",
+        branch: "change/h1",
+        base: "main",
+        title: "Add health check",
+        body: "body",
+        draft: true,
+        labels: [],
+        reviewers: [],
+      });
+    } catch (err) {
+      caught = err;
+    }
+    if (!(caught instanceof PreconditionError)) throw new Error("expected PreconditionError");
+    expect(caught.exitCode).toBe(ExitCode.Precondition);
+    expect(caught.message).toContain("api #5");
+    expect(caught.message).toContain("https://github.com/acme/app/pull/5");
+    expect(caught.message).toContain("merged");
+    expect(requests.map((request) => request.method)).toEqual(["GET"]);
+  });
+
+  test("openChange picks the non-merged PR when a merged one shares the head branch", async () => {
+    const { transport, requests } = fakeTransport((request) => {
+      if (request.method === "GET") {
+        return jsonResponse([
+          pullPayload({
+            number: 4,
+            state: "closed",
+            merged_at: "2027-01-01T00:00:00Z",
+            draft: false,
+          }),
+          pullPayload({ number: 5, title: "Same", body: "Same body" }),
+        ]);
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+    const provider = providerFor(transport);
+    const ref = await provider.openChange({
+      repo: "api",
+      dir: repoDir,
+      remote: "origin",
+      branch: "change/h1",
+      base: "main",
+      title: "Same",
+      body: "Same body",
+      draft: true,
+      labels: [],
+      reviewers: [],
+    });
+    expect(ref.number).toBe(5);
+    expect(ref.state).toBe("open");
+    expect(requests.map((request) => request.method)).toEqual(["GET"]);
+  });
+
   test("gh-cli resolves the token from gh", async () => {
     const server = startFakeServer(() => jsonResponse(pullPayload({ number: 7 })));
     try {
