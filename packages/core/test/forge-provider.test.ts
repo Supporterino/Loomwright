@@ -599,6 +599,27 @@ describe("github provider", () => {
     }
   });
 
+  test("A stalled GitHub request times out as a precondition error", async () => {
+    let seen: AbortSignal | undefined;
+    const transport: GitHubTransport = (_input, init) => {
+      seen = init?.signal ?? undefined;
+      return Promise.reject(
+        new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+      );
+    };
+    const provider = providerFor(transport);
+    let caught: unknown;
+    try {
+      await provider.getChangeState({ repo: "api", dir: repoDir, remote: "origin", number: 12 });
+    } catch (err) {
+      caught = err;
+    }
+    expect(seen).toBeInstanceOf(AbortSignal);
+    if (!(caught instanceof PreconditionError)) throw new Error("expected PreconditionError");
+    expect(caught.exitCode).toBe(ExitCode.Precondition);
+    expect(caught.message).toMatch(/timeout/i);
+  });
+
   test("Tests never reach the real API", async () => {
     const { transport, requests } = fakeTransport(() => jsonResponse(pullPayload()));
     const provider = providerFor(transport);

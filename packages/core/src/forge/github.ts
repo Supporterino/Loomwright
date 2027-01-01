@@ -17,6 +17,9 @@ import { parseGitHubRemote, remoteUrl } from "./remote.ts";
 /** Default REST base URL; a client option, not a config key. */
 export const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 
+/** Per-request timeout for the GitHub REST transport. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 export type GitHubTransport = (
   input: string | URL | Request,
   init?: RequestInit,
@@ -126,6 +129,7 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
       response = await transport(`${baseUrl}${path}`, {
         method,
         headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch (err: unknown) {
