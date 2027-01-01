@@ -28,6 +28,8 @@ export type {
   ForgePushInput,
 } from "./provider.ts";
 export {
+  defaultForgeProvider,
+  type ForgeProviderOptions,
   type ForgeTransport,
   type PublishAction,
   type PublishOptions,

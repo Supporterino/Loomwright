@@ -2,25 +2,16 @@ import { join } from "node:path";
 import { type FactoryConfig, forgeSettings } from "../config/schema.ts";
 import { PreconditionError } from "../errors.ts";
 import { openStandaloneEvents } from "../events/standalone.ts";
-import type { ExecOptions, ExecResult } from "../exec.ts";
 import { findProvisionalBump, type RepointOutcome, repoint } from "../git/pointers.ts";
-import { createGitHubProvider, type ForgeTransport } from "./index.ts";
 import type { ForgeChangeState, ForgeProvider } from "./provider.ts";
+import { defaultForgeProvider, type ForgeProviderOptions } from "./publish.ts";
 import { type ForgeRepoState, type ForgeState, loadForgeState, saveForgeState } from "./state.ts";
 
-export interface SyncOptions {
+export interface SyncOptions extends ForgeProviderOptions {
   /** Report PR states without running repoint. */
   readonly noRepoint?: boolean;
-  /** Provider to use; defaults to the configured provider. */
+  /** Provider to use; defaults to the factory registered by `index.ts`. */
   readonly provider?: ForgeProvider;
-  /** Environment read for the agent markers and auth; defaults to `process.env`. */
-  readonly env?: Readonly<Record<string, string | undefined>>;
-  /** Default-provider options (used only when `provider` is absent). */
-  readonly transport?: ForgeTransport;
-  readonly baseUrl?: string;
-  readonly token?: string | (() => string | Promise<string>);
-  readonly ghBin?: string;
-  readonly exec?: (command: readonly string[], options: ExecOptions) => Promise<ExecResult>;
 }
 
 export interface SyncRepoResult {
@@ -39,16 +30,7 @@ export interface SyncOutcome {
 }
 
 function providerFor(config: FactoryConfig, options: SyncOptions): ForgeProvider {
-  if (options.provider !== undefined) return options.provider;
-  return createGitHubProvider({
-    auth: config.forge.auth ?? "gh-cli",
-    ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
-    ...(options.transport === undefined ? {} : { transport: options.transport }),
-    ...(options.token === undefined ? {} : { token: options.token }),
-    ...(options.env === undefined ? {} : { env: options.env }),
-    ...(options.ghBin === undefined ? {} : { ghBin: options.ghBin }),
-    ...(options.exec === undefined ? {} : { exec: options.exec }),
-  });
+  return options.provider ?? defaultForgeProvider(config, options);
 }
 
 function repoDir(root: string, config: FactoryConfig, id: string, name: string): string {

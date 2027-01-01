@@ -29,13 +29,8 @@ export type ForgeTransport = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-export interface PublishOptions {
-  /** Print the plan only: no push, API call, state write or event. */
-  readonly dryRun?: boolean;
-  /** Overrides the per-repo `forge.draft` setting when set (`--no-draft` passes false). */
-  readonly draft?: boolean;
-  /** Provider to use; defaults to the factory registered by `index.ts`. */
-  readonly provider?: ForgeProvider;
+/** Options shared by publish and sync for the default forge provider. */
+export interface ForgeProviderOptions {
   /** Environment read for the agent markers and auth; defaults to `process.env`. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Default-provider options (used only when `provider` is absent). */
@@ -45,6 +40,15 @@ export interface PublishOptions {
   readonly ghBin?: string;
   /** Command runner for the default provider's `pushBranch`; tests capture the argv. */
   readonly exec?: (command: readonly string[], options: ExecOptions) => Promise<ExecResult>;
+}
+
+export interface PublishOptions extends ForgeProviderOptions {
+  /** Print the plan only: no push, API call, state write or event. */
+  readonly dryRun?: boolean;
+  /** Overrides the per-repo `forge.draft` setting when set (`--no-draft` passes false). */
+  readonly draft?: boolean;
+  /** Provider to use; defaults to the factory registered by `index.ts`. */
+  readonly provider?: ForgeProvider;
 }
 
 export type PublishAction = "create" | "update" | "up-to-date";
@@ -70,13 +74,27 @@ export interface PublishOutcome {
   readonly upToDate: boolean;
 }
 
-type ProviderFactory = (config: FactoryConfig, options: PublishOptions) => ForgeProvider;
+type ProviderFactory = (config: FactoryConfig, options: ForgeProviderOptions) => ForgeProvider;
 
 let defaultProviderFactory: ProviderFactory | undefined;
 
 /** Wiring seam: `index.ts` registers the configured provider factory. */
 export function setDefaultForgeProvider(factory: ProviderFactory): void {
   defaultProviderFactory = factory;
+}
+
+/** Resolves the registered default provider, throwing when no factory is wired. */
+export function defaultForgeProvider(
+  config: FactoryConfig,
+  options: ForgeProviderOptions,
+): ForgeProvider {
+  const provider = defaultProviderFactory?.(config, options);
+  if (provider === undefined) {
+    throw new PreconditionError("no forge provider is available", [
+      "import @loomwright/core/forge/index, or pass a provider",
+    ]);
+  }
+  return provider;
 }
 
 const PublishedHashes = z.strictObject({
@@ -369,14 +387,7 @@ export async function publishForge(
     };
   }
 
-  const provider =
-    options.provider ??
-    (defaultProviderFactory === undefined ? undefined : defaultProviderFactory(config, options));
-  if (provider === undefined) {
-    throw new PreconditionError("no forge provider is available", [
-      "import @loomwright/core/forge/index, or pass a provider",
-    ]);
-  }
+  const provider = options.provider ?? defaultForgeProvider(config, options);
 
   for (const plan of plans) {
     try {
