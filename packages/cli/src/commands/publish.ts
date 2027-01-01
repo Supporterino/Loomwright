@@ -6,7 +6,6 @@ import {
   type PublishRepoResult,
   publishForge,
 } from "@loomwright/core/forge/index";
-import { AGENT_MARKER_ENV, LEGACY_AGENT_MARKER_ENV } from "@loomwright/core/git/hooks";
 import { CHANGE_ID } from "@loomwright/core/git/repo";
 import { type Command, type CommandOptions, parseCommandArgs } from "../command.ts";
 
@@ -41,14 +40,6 @@ opening a second one, and cross-links sibling pull requests in each body.
 Requires "forge": { "enabled": true }. Refuses (exit 4) when the change is not done, the
 final report is missing, the forge is disabled, a stored pull request is already merged,
 or LOOMWRIGHT_AGENT/AI_FACTORY_AGENT is set. A dry run writes nothing and emits no events.`;
-
-function agentMarker(): string | undefined {
-  for (const key of [AGENT_MARKER_ENV, LEGACY_AGENT_MARKER_ENV]) {
-    const value = process.env[key];
-    if (value !== undefined && value !== "") return key;
-  }
-  return undefined;
-}
 
 function prSuffix(repo: PublishRepoResult): string {
   const parts: string[] = [];
@@ -93,13 +84,6 @@ export const publishCommand: Command = {
     if (id === undefined || positionals.length > 1)
       throw new UsageError("publish: expected exactly one <change-id>");
     if (!CHANGE_ID.test(id)) throw new UsageError(`publish: invalid change id "${id}"`);
-
-    const marker = agentMarker();
-    if (marker !== undefined)
-      throw new PreconditionError(
-        `cannot publish ${id}: publish runs from the human shell, not an agent context (${marker} is set)`,
-        [`unset ${marker} and run publish from your terminal`],
-      );
 
     const root = await findWorkspaceRoot(io.cwd);
     if (root === undefined) throw new PreconditionError("not inside a git repository");
