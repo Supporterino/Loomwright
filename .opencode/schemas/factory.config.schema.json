@@ -9,7 +9,7 @@
     "schemaVersion": {
       "type": "integer",
       "minimum": 2,
-      "maximum": 4
+      "maximum": 5
     },
     "layout": {
       "type": "string",
@@ -860,7 +860,11 @@
         "mode": {
           "default": "report",
           "type": "string",
-          "const": "report"
+          "enum": [
+            "report",
+            "warn",
+            "enforce"
+          ]
         },
         "contextPackMaxTokens": {
           "default": 8000,
@@ -873,6 +877,97 @@
           "type": "integer",
           "minimum": 10,
           "maximum": 9007199254740991
+        },
+        "budgets": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "object",
+              "properties": {
+                "maxTokens": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "maxCost": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "task": {
+              "type": "object",
+              "properties": {
+                "maxTokens": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "maxCost": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "quick": {
+              "type": "object",
+              "properties": {
+                "maxTokens": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "maxCost": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "warnAt": {
+              "default": 0.8,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "prices": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "number",
+                "minimum": 0
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cacheRead": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cacheWrite": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "input",
+              "output"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -1012,8 +1107,33 @@
           "type": "string",
           "enum": [
             "auto",
+            "bubblewrap",
+            "docker",
+            "podman",
+            "macos",
             "off"
           ]
+        },
+        "network": {
+          "default": "allow",
+          "type": "string",
+          "enum": [
+            "allow",
+            "install-only",
+            "deny"
+          ]
+        },
+        "container": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "image": {
+              "default": "loomwright/toolchains:latest",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

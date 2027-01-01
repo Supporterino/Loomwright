@@ -2,7 +2,7 @@
 // Detection only proposes values: edit freely, and use `ai-factory detect` to see drift.
 {
   "$schema": "./.opencode/schemas/factory.config.schema.json",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "layout": "single",
 
   // Repos are matched by path. "languages" selects the stacked standards per implementer.
@@ -70,7 +70,16 @@
   // Agent runtime adapter ("opencode") and per agent turn wall-clock limit in minutes.
   "runtime": { "turnTimeoutMinutes": 120, "kind": "opencode" },
   // Context and gate output limits; "report" records token usage.
-  "tokens": { "mode": "report", "contextPackMaxTokens": 32000, "gateOutputMaxLines": 160 },
+  // mode: "report", "warn" or "enforce"; budgets cap tokens/cost per change, task and quick.
+  "tokens": {
+    "mode": "report",
+    "contextPackMaxTokens": 32000,
+    "gateOutputMaxLines": 160,
+    "budgets": {
+      "warnAt": 0.8
+    },
+    "prices": {}
+  },
   // Opt-in add-ons such as Ponytail; disable or adjust roles as needed.
   "addons": {
     "ponytail": {
@@ -92,7 +101,9 @@
   // profile that has deny rules, so gates and shells run unsandboxed here. Re-enable once the
   // factory refuses to nest (nested runs skip the wrapper). See ADR-0041
   // (docs/decisions/0041-unsandboxed-workspace.md).
-  "security": { "sandbox": "off" },
+  // Agent shells and gates run in an OS sandbox: "auto" picks macOS sandbox-exec, then Linux bwrap, else none.
+  // Explicit backends: "bubblewrap", "docker", "podman", "macos", or "off". Network: "allow", "install-only", "deny".
+  "security": { "sandbox": "off", "network": "allow", "container": { "image": "loomwright/toolchains:latest" } },
   // Web search provider for agents ("random" reuses an available provider) or false to disable it.
   "websearch": { "provider": "random" },
   // Task commits: "conventional" or "gitmoji"; scopes prefixes the repo name.
