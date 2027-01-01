@@ -2752,6 +2752,9 @@ describe("guide change flow", () => {
     expect(page).not.toContain("Start the implementation");
     expect(page).toContain("commits stay local");
     expect(page).toContain("nothing is pushed");
+    expect(page).toContain("forge.enabled");
+    expect(page).toContain("loomwright publish <id>");
+    expect(page).toContain("../forge.md");
     expect(page).toContain("loomwright land <id>");
   });
 
@@ -2768,6 +2771,8 @@ describe("guide change flow", () => {
       "loomwright abort <id>",
       "loomwright gate <id>",
       "loomwright repoint <id>",
+      "loomwright publish <id>",
+      "loomwright forge sync <id>",
       "loomwright land <id>",
       "loomwright artifacts sync <id>",
     ])
