@@ -192,13 +192,28 @@ describe("publish", () => {
     markDone(fx.root);
     const run = await cli(fx.root, "publish", ID, "--dry-run", "--no-draft", "--json");
     expect(run.code).toBe(ExitCode.Ok);
-    const parsed: unknown = JSON.parse(run.out);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
-      throw new Error("expected one JSON object");
-    const repos: unknown = Reflect.get(parsed, "repos");
-    if (!Array.isArray(repos)) throw new Error("expected repos");
-    const first: unknown = repos[0];
-    if (typeof first !== "object" || first === null) throw new Error("expected a repo result");
-    expect(Reflect.get(first, "draft")).toBe(false);
+    expect(repoDrafts(run.out)).toEqual([false]);
+  });
+
+  test("scenario: forge.draft false is not overridden by the CLI", async () => {
+    await enableForge(fx);
+    const file = join(fx.root, "factory.config.jsonc");
+    writeFileSync(file, setJsonc(readFileSync(file, "utf8"), ["forge", "draft"], false));
+    markDone(fx.root);
+    const run = await cli(fx.root, "publish", ID, "--dry-run", "--json");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(repoDrafts(run.out)).toEqual([false]);
   });
 });
+
+function repoDrafts(out: string): unknown[] {
+  const parsed: unknown = JSON.parse(out);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    throw new Error("expected one JSON object");
+  const repos: unknown = Reflect.get(parsed, "repos");
+  if (!Array.isArray(repos)) throw new Error("expected repos");
+  return repos.map((repo: unknown) => {
+    if (typeof repo !== "object" || repo === null) throw new Error("expected a repo result");
+    return Reflect.get(repo, "draft");
+  });
+}

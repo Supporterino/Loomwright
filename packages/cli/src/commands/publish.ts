@@ -107,7 +107,7 @@ export const publishCommand: Command = {
 
     const outcome = await publishForge(root, config, id, {
       dryRun: values["dry-run"],
-      draft: !values["no-draft"],
+      ...(values["no-draft"] ? { draft: false } : {}),
     });
     if (values.json) {
       io.out(JSON.stringify(outcome, null, 2));
