@@ -61,8 +61,11 @@ function fakeForge(options: { rejectPush?: (input: ForgePushInput) => boolean } 
       opens.push(input);
       const existing = prs.get(input.repo);
       if (existing !== undefined) {
-        const descriptionChanged = existing.title !== input.title || existing.body !== input.body;
-        return Object.assign({}, existing.ref, { descriptionChanged });
+        const ref: ForgeChangeRef = {
+          ...existing.ref,
+          descriptionChanged: existing.title !== input.title || existing.body !== input.body,
+        };
+        return ref;
       }
       const number = next;
       next += 1;
@@ -514,6 +517,24 @@ describe("publish orchestration", () => {
     expect(fake.prs.get("app")?.body).toContain("New report.");
     expect(outcome.repos[0]?.action).toBe("update");
     expect(outcome.repos.filter((repo) => repo.action === "update")).toHaveLength(1);
+  });
+
+  test("a title-only change reported through descriptionChanged updates the PR", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    markDone(fx.root, ["app"], report);
+    const fake = fakeForge();
+    await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    const before = fake.updates.length;
+    const existing = fake.prs.get("app");
+    if (existing === undefined) throw new Error("expected the PR to exist");
+    existing.title = "Stale title";
+    const outcome = await publishForge(fx.root, config, ID, {
+      provider: fake.provider,
+      env: {},
+    });
+    expect(fake.updates.length).toBe(before + 1);
+    expect(outcome.repos[0]?.action).toBe("update");
   });
 
   test("scenario: An unchanged re-publish writes nothing", async () => {

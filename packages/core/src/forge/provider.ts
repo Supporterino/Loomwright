@@ -11,6 +11,11 @@ export interface ForgeChangeRef {
   readonly url: string;
   readonly state: ForgeChangeState;
   readonly draft?: boolean;
+  /**
+   * Set on an existing change returned by `openChange` when its title or description differs
+   * from the requested ones; publish then calls `updateDescription`. Omit when not checked.
+   */
+  readonly descriptionChanged?: boolean;
 }
 
 export interface ForgePushInput {
@@ -58,7 +63,10 @@ export interface ForgeMergedSinceInput {
 export interface ForgeProvider {
   /** Pushes `branch` to `remote` with a plain `git push` (no bypass flags, no token). */
   pushBranch(input: ForgePushInput): Promise<void>;
-  /** Creates one pull/merge request for `branch`, or returns the existing one. */
+  /**
+   * Creates one pull/merge request for `branch`, or returns the existing one. For an existing
+   * change, set `descriptionChanged` when its title or description differs from `input`.
+   */
   openChange(input: ForgeChangeInput): Promise<ForgeChangeRef>;
   /** Reads the state of one stored pull/merge request. */
   getChangeState(input: ForgeChangeStateInput): Promise<ForgeChangeState>;
