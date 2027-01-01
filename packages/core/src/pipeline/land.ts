@@ -4,6 +4,7 @@ import { maybeExport } from "../artifacts/export.ts";
 import type { FactoryConfig, RepoConfig } from "../config/schema.ts";
 import { CommitTimeoutError, PreconditionError } from "../errors.ts";
 import { git, gitOk } from "../exec.ts";
+import { forgeStateFile, loadForgeState } from "../forge/state.ts";
 import { baseBranch, reposFor, targetRef } from "../git/change-repos.ts";
 import { commitPaths, describeCommitTimeout } from "../git/commit.ts";
 import {
@@ -52,6 +53,8 @@ export interface LandOptions {
   readonly dryRun?: boolean;
   /** Commit matching submodule pointer bumps without asking. */
   readonly yes?: boolean;
+  /** Land locally even while stored pull requests are open. */
+  readonly local?: boolean;
   /** Asks the operator; absent when there is no TTY. */
   readonly confirm?: (question: string) => Promise<boolean>;
 }
@@ -60,6 +63,43 @@ const refs = {
   local: (branch: string): string => `refs/heads/${branch}`,
   remote: (branch: string): string => `refs/remotes/origin/${branch}`,
 };
+
+/** Reads `forge.enabled` from the loaded config; absent means off. */
+function forgeEnabled(config: FactoryConfig): boolean {
+  const forge: unknown = Reflect.get(config, "forge");
+  if (typeof forge !== "object" || forge === null) return false;
+  return Reflect.get(forge, "enabled") === true;
+}
+
+/**
+ * Refuses to land while stored forge pull requests are open. Uses the stored state only:
+ * no network call and no git fetch (design D8).
+ */
+function assertForgeLanded(
+  root: string,
+  config: FactoryConfig,
+  id: string,
+  options: LandOptions,
+): void {
+  if (!forgeEnabled(config) || options.local === true) return;
+  const state = loadForgeState(root, id);
+  if (state === undefined) return;
+  const open = Object.entries(state.repos)
+    .filter(([, pr]) => pr.state !== "merged")
+    .map(([repo, pr]) => `${repo} #${pr.number} (${pr.state})`);
+  if (open.length === 0) return;
+  throw new PreconditionError(
+    `cannot land ${id}: pull requests are not merged: ${open.join(", ")}`,
+    [
+      `run \`loomwright forge sync ${id}\` to refresh their state, or re-run with --local to land anyway`,
+    ],
+  );
+}
+
+/** The forge state file to list under `kept`, if one exists. */
+function forgeKept(root: string, id: string): string[] {
+  return existsSync(forgeStateFile(root, id)) ? [`.factory/forge/${id}.json`] : [];
+}
 
 const isAncestor = async (dir: string, ancestor: string, descendant: string): Promise<boolean> =>
   (await git(["merge-base", "--is-ancestor", ancestor, descendant], { cwd: dir })).code === 0;
@@ -392,6 +432,8 @@ async function landChangeUnsigned(
   if (active !== undefined && driverAlive(active))
     throw new PreconditionError(`${id} is still being driven by pid ${active.pid}; cannot land`);
 
+  assertForgeLanded(root, config, id, options);
+
   const repos = reposFor(config, run);
   if (repos.length === 0) throw new PreconditionError(`no repos found for ${id}`);
   const pointerBump =
@@ -501,6 +543,7 @@ async function landChangeUnsigned(
         `.factory/usage/${id}.json`,
         `.factory/logs/${id}`,
         `.factory/events/${id}.jsonl`,
+        ...forgeKept(root, id),
       ],
       ...(recorded === undefined || recorded.written.length === 0
         ? {}
@@ -551,6 +594,7 @@ async function landChangeUnsigned(
       `.factory/usage/${id}.json`,
       `.factory/logs/${id}`,
       `.factory/events/${id}.jsonl`,
+      ...forgeKept(root, id),
       ...worktrees.kept,
       ...(incomplete ? [`.factory/runs/${id}.json`, `.factory/approvals/${id}.json`] : []),
     ],

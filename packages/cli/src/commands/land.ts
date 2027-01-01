@@ -1,5 +1,9 @@
-import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
-import { PreconditionError, UsageError } from "@loomwright/core/errors";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseJsonc } from "@loomwright/core/config/jsonc";
+import { findWorkspaceRoot, loadConfig, parseConfigText } from "@loomwright/core/config/load";
+import { CONFIG_FILE, type FactoryConfig } from "@loomwright/core/config/schema";
+import { ConfigError, PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { CHANGE_ID } from "@loomwright/core/git/repo";
 import { landChange } from "@loomwright/core/pipeline/land";
@@ -11,6 +15,11 @@ const OPTIONS = {
     default: false,
     description: "Show the merges and cleanup without changing anything",
   },
+  local: {
+    type: "boolean",
+    default: false,
+    description: "Land locally even while stored pull requests are open",
+  },
   json: { type: "boolean", default: false, description: "Print the result as JSON" },
   yes: {
     type: "boolean",
@@ -19,7 +28,7 @@ const OPTIONS = {
   },
 } satisfies CommandOptions;
 
-const HELP = `Usage: loomwright land <change-id> [--dry-run] [--yes] [--json]
+const HELP = `Usage: loomwright land <change-id> [--dry-run] [--local] [--yes] [--json]
 
 Merges a finished change back into its base branches and removes what it no longer needs.
 The factory still never pushes: every merge stays local.
@@ -35,13 +44,52 @@ under factory-records/ before cleanup; otherwise a successful land hints how to 
 them later with \`loomwright artifacts sync <id>\`.
 
   --dry-run   Print the plan only; merge and delete nothing
+  --local     Land locally even while stored pull requests are open
   --yes       Commit submodule pointer bumps that match the change branches' heads without asking
   --json      Machine-readable result
 
 The change must be done. The workspace and the change's worktrees must be clean; a merge
 conflict aborts that merge and leaves the change branches in place. The one exception: when
 the AI repo is dirty only in submodule pointers that each equal the head of that submodule's
-\`change/<id>\`, land offers to commit them first (refused without a TTY or --yes).`;
+\`change/<id>\`, land offers to commit them first (refused without a TTY or --yes).
+When forge integration is enabled and .factory/forge/<id>.json records a pull request that is
+not merged, land refuses (exit 4) until the pull requests are merged; run
+\`loomwright forge sync <id>\` to refresh their state, or re-run with --local to land anyway.`;
+
+function forgeEnabledOf(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const forge: unknown = Reflect.get(value, "forge");
+  if (typeof forge !== "object" || forge === null) return false;
+  return Reflect.get(forge, "enabled") === true;
+}
+
+function withoutForge(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "forge"));
+}
+
+/**
+ * Loads the workspace config. Until the `forge` schema block lands (task 1.2), its key would
+ * fail validation; tolerate it here so an opt-in forge config still reaches `land`.
+ */
+function loadLandConfig(root: string): FactoryConfig {
+  try {
+    return loadConfig(root).config;
+  } catch (err: unknown) {
+    // shortcut: remove this fallback once the forge config schema block is merged.
+    if (
+      !(err instanceof ConfigError) ||
+      err.details.length !== 1 ||
+      err.details[0] !== '(root): Unrecognized key: "forge"'
+    )
+      throw err;
+    const raw = parseJsonc(readFileSync(join(root, CONFIG_FILE), "utf8")).value;
+    const config = parseConfigText(JSON.stringify(withoutForge(raw)), CONFIG_FILE);
+    if (!forgeEnabledOf(raw)) return config;
+    const withForge = { ...config, forge: { enabled: true } };
+    return withForge;
+  }
+}
 
 export const landCommand: Command = {
   name: "land",
@@ -57,11 +105,12 @@ export const landCommand: Command = {
     if (!CHANGE_ID.test(id)) throw new UsageError(`land: invalid change id "${id}"`);
     const root = await findWorkspaceRoot(io.cwd);
     if (root === undefined) throw new PreconditionError("not inside a git repository");
-    const { config } = loadConfig(root);
+    const config = loadLandConfig(root);
 
     const outcome = await landChange(root, config, id, {
       dryRun: values["dry-run"],
       yes: values.yes,
+      local: values.local,
       ...(io.confirm ? { confirm: io.confirm } : {}),
     });
     if (values.json) {

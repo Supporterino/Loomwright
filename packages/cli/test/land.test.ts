@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setJsonc } from "@loomwright/core/config/jsonc";
 import { loadConfig } from "@loomwright/core/config/load";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { FORGE_STATE_VERSION, type ForgeState, saveForgeState } from "@loomwright/core/forge/state";
 import { branchAiRepo, branchSubmodule } from "@loomwright/core/git/branching";
 import { bumpPointers } from "@loomwright/core/git/pointers";
 import { changeBranch } from "@loomwright/core/git/repo";
@@ -66,6 +68,32 @@ async function singleRepoChange(fx: Fixture): Promise<string> {
     }),
   });
   return base;
+}
+
+async function enableForge(fx: Fixture): Promise<void> {
+  const file = join(fx.root, "factory.config.jsonc");
+  writeFileSync(file, setJsonc(readFileSync(file, "utf8"), ["forge"], { enabled: true }));
+  await fixtureGit(fx.root, "commit", "-q", "-am", "chore: enable forge");
+}
+
+function saveOpenPr(root: string): void {
+  const state: ForgeState = {
+    version: FORGE_STATE_VERSION,
+    change: ID,
+    provider: "github",
+    repos: {
+      server: {
+        remote: "origin",
+        branch: `change/${ID}`,
+        base: "main",
+        number: 12,
+        url: "https://github.com/o/server/pull/12",
+        state: "open",
+        draft: true,
+      },
+    },
+  };
+  saveForgeState(root, state);
 }
 
 describe("land", () => {
@@ -245,6 +273,56 @@ describe("land", () => {
     const run = await cli(fx.root, "land", ID);
     expect(run.code).toBe(ExitCode.Precondition);
     expect(run.err).toContain("not done");
+  });
+
+  test("An open pull request refuses land", async () => {
+    await singleRepoChange(fx);
+    await enableForge(fx);
+    saveOpenPr(fx.root);
+    const run = await cli(fx.root, "land", ID);
+    expect(run.code).toBe(ExitCode.Precondition);
+    expect(run.err).toContain("#12");
+    expect(run.err).toContain("server");
+    expect(run.err).toContain("forge sync");
+    expect(run.err).toContain("--local");
+    expect(existsSync(join(fx.root, "src/landed.ts"))).toBe(false);
+    expect(
+      await gitOut(fx.root, "rev-parse", "--verify", "--quiet", `refs/heads/${changeBranch(ID)}`),
+    ).not.toBe("");
+    expect(existsSync(join(fx.root, `.factory/runs/${ID}.json`))).toBe(true);
+  });
+
+  test("--local merges anyway", async () => {
+    await singleRepoChange(fx);
+    await enableForge(fx);
+    saveOpenPr(fx.root);
+    const run = await cli(fx.root, "land", ID, "--local", "--json");
+    expect(run.code).toBe(ExitCode.Ok);
+    const outcome = JSON.parse(run.out) as { kept: string[]; cleaned: string[] };
+    expect(outcome.kept).toContain(`.factory/forge/${ID}.json`);
+    expect(outcome.cleaned).not.toContain(`.factory/forge/${ID}.json`);
+    expect(existsSync(join(fx.root, "src/landed.ts"))).toBe(true);
+    expect(existsSync(join(fx.root, `.factory/runs/${ID}.json`))).toBe(false);
+    expect(existsSync(join(fx.root, `.factory/forge/${ID}.json`))).toBe(true);
+  });
+
+  test("A dry run reports the refusal too", async () => {
+    await singleRepoChange(fx);
+    await enableForge(fx);
+    saveOpenPr(fx.root);
+    const run = await cli(fx.root, "land", ID, "--dry-run");
+    expect(run.code).toBe(ExitCode.Precondition);
+    expect(run.err).toContain("--local");
+    expect(run.out).not.toContain("land plan");
+    expect(existsSync(join(fx.root, "src/landed.ts"))).toBe(false);
+  });
+
+  test("Land help documents the flag", async () => {
+    const help = await cli(fx.root, "land", "--help");
+    expect(help.code).toBe(ExitCode.Ok);
+    expect(help.out).toContain("--local");
+    expect(help.out).toContain("forge sync");
+    expect(help.out).toContain("not merged");
   });
 });
 

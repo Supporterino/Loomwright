@@ -26,6 +26,7 @@ import { assertRunId, Command, type RunEvent } from "./events/protocol.ts";
 import { readEventLines, type SkipReason } from "./events/reader.ts";
 import { openStandaloneEvents } from "./events/standalone.ts";
 import { tailEvents } from "./events/tailer.ts";
+import { loadForgeState } from "./forge/state.ts";
 import { LOCK_FILE } from "./lock/lock.ts";
 import { pruneLogs } from "./logs/log.ts";
 import { applyAnswerCommand } from "./pipeline/answer.ts";
@@ -84,6 +85,18 @@ export interface FactoryOptions {
   readonly now?: () => number;
 }
 
+export interface StatusForgeRepo {
+  readonly repo: string;
+  readonly number: number;
+  readonly state: "open" | "merged" | "closed";
+  readonly url: string;
+}
+
+export interface StatusForge {
+  readonly provider: string;
+  readonly repos: readonly StatusForgeRepo[];
+}
+
 export interface StatusDocument {
   readonly active: ActiveLock | null;
   readonly driverAlive: boolean;
@@ -93,6 +106,8 @@ export interface StatusDocument {
     usage: ReturnType<typeof summarizeUsage>;
     /** Budget figures; always set by `Factory.status`. */
     budget?: RunBudgetStatus;
+    /** Stored pull request state from `.factory/forge/<id>.json`; absent when never published. */
+    forge?: StatusForge;
   })[];
   readonly corrupt: { file?: string; id?: string; error: string }[];
 }
@@ -378,11 +393,27 @@ function createFactory(
         driverAlive: active === undefined ? false : driverAlive(active),
         queue,
         ...(changeId === undefined ? { workspaceUsage: summarizeWorkspaceUsage(root) } : {}),
-        runs: scan.runs.map((run) => ({
-          ...run,
-          usage: summarizeUsage(root, run.id),
-          budget: runBudgetStatus(root, run.id, budgetConfig, run),
-        })),
+        runs: scan.runs.map((run) => {
+          const forgeState = readOrCorrupt(() => loadForgeState(root, run.id)).value;
+          return {
+            ...run,
+            usage: summarizeUsage(root, run.id),
+            budget: runBudgetStatus(root, run.id, budgetConfig, run),
+            ...(forgeState === undefined
+              ? {}
+              : {
+                  forge: {
+                    provider: forgeState.provider,
+                    repos: Object.entries(forgeState.repos).map(([repo, pr]) => ({
+                      repo,
+                      number: pr.number,
+                      state: pr.state,
+                      url: pr.url,
+                    })),
+                  },
+                }),
+          };
+        }),
         corrupt,
       };
     },

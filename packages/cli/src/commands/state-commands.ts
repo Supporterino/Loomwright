@@ -11,6 +11,7 @@ import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { eventLogPath, lastCompleteSeq } from "@loomwright/core/events/jsonl";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import { loadForgeState } from "@loomwright/core/forge/state";
 import { CHANGE_ID } from "@loomwright/core/git/repo";
 import { type ActiveLock, driverAlive, readActive, readQueue } from "@loomwright/core/state/active";
 import { factoryDir, readOrCorrupt } from "@loomwright/core/state/files";
@@ -185,6 +186,14 @@ function printRun(
     ([repo, b]) => `${repo} ${b.branch} @${b.base.slice(0, 12)}`,
   );
   if (branches.length > 0) io.out(`  branches: ${branches.join(" · ")}`);
+  try {
+    const forge = loadForgeState(root, run.id);
+    if (forge !== undefined)
+      for (const [repo, pr] of Object.entries(forge.repos))
+        io.out(`  pr: ${repo} #${pr.number} ${pr.state} ${pr.url}`);
+  } catch {
+    // A corrupt forge state only hides the PR lines; the rest of status stays readable (P15).
+  }
   if (run.reviewRound > 0)
     io.out(
       `  review round: ${run.reviewRound}${run.reReview.length > 0 ? ` (${run.reReview.join(", ")} queued for another pass)` : ""}`,

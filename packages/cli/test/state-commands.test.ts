@@ -15,6 +15,7 @@ import { eventLogPath } from "@loomwright/core/events/jsonl";
 import { RunEvent } from "@loomwright/core/events/protocol";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { open } from "@loomwright/core/factory";
+import { FORGE_STATE_VERSION, type ForgeState, saveForgeState } from "@loomwright/core/forge/state";
 import { claimActive, enqueue, readActive, readQueue } from "@loomwright/core/state/active";
 import { loadRun, newRun, runFile, saveRun, TaskState } from "@loomwright/core/state/run";
 import { FACTORY_VERSION } from "@loomwright/core/version";
@@ -34,6 +35,35 @@ async function waitFor(predicate: () => boolean, ms = 20_000): Promise<void> {
     if (Date.now() - started > ms) throw new Error("timed out waiting for output");
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+}
+
+function saveStatusForge(root: string): void {
+  const state: ForgeState = {
+    version: FORGE_STATE_VERSION,
+    change: "add-x",
+    provider: "github",
+    repos: {
+      server: {
+        remote: "origin",
+        branch: "change/add-x",
+        base: "main",
+        number: 12,
+        url: "https://github.com/o/server/pull/12",
+        state: "open",
+        draft: true,
+      },
+      web: {
+        remote: "origin",
+        branch: "change/add-x",
+        base: "main",
+        number: 3,
+        url: "https://github.com/o/web/pull/3",
+        state: "merged",
+        draft: false,
+      },
+    },
+  };
+  saveForgeState(root, state);
 }
 
 function heartbeat(seq: number): string {
@@ -187,6 +217,94 @@ describe("status, retry and abort", () => {
     expect(one).toEqual(await factory.status("add-x"));
     expect("workspaceUsage" in one).toBe(false);
     expect((await cli(fx.root, "status", "nope", "--json")).code).toBe(ExitCode.Precondition);
+  });
+
+  test("Status text lists the PRs", async () => {
+    saveStatusForge(fx.root);
+    const result = await cli(fx.root, "status", "add-x");
+    expect(result.code).toBe(ExitCode.Ok);
+    expect(result.out).toContain("  pr: server #12 open https://github.com/o/server/pull/12");
+    expect(result.out).toContain("  pr: web #3 merged https://github.com/o/web/pull/3");
+    expect(result.out).toContain("#12");
+    expect(result.out).toContain("open");
+    const all = await cli(fx.root, "status");
+    expect(all.code).toBe(ExitCode.Ok);
+    expect(all.out).toContain("  pr: server #12 open https://github.com/o/server/pull/12");
+  });
+
+  test("Status JSON stays compatible", async () => {
+    saveStatusForge(fx.root);
+    const result = await cli(fx.root, "status", "--json");
+    expect(result.code).toBe(ExitCode.Ok);
+    const json = JSON.parse(result.out) as {
+      runs: {
+        id: string;
+        forge?: {
+          provider: string;
+          repos: { repo: string; number: number; state: string; url: string }[];
+        };
+      }[];
+    };
+    expect(Object.keys(json)).toEqual([
+      "active",
+      "driverAlive",
+      "queue",
+      "workspaceUsage",
+      "runs",
+      "corrupt",
+    ]);
+    const entry = json.runs.find((run) => run.id === "add-x");
+    expect(entry?.forge).toEqual({
+      provider: "github",
+      repos: [
+        { repo: "server", number: 12, state: "open", url: "https://github.com/o/server/pull/12" },
+        { repo: "web", number: 3, state: "merged", url: "https://github.com/o/web/pull/3" },
+      ],
+    });
+    const other = json.runs.find((run) => run.id === "next-thing");
+    expect(other?.forge).toBeUndefined();
+  });
+
+  test("Status works offline", async () => {
+    saveStatusForge(fx.root);
+    const originalFetch = Reflect.get(globalThis, "fetch");
+    Reflect.set(globalThis, "fetch", () => {
+      throw new Error("status must not call the network");
+    });
+    try {
+      const text = await cli(fx.root, "status", "add-x");
+      expect(text.code).toBe(ExitCode.Ok);
+      expect(text.out).toContain("server #12 open");
+      const json = await cli(fx.root, "status", "add-x", "--json");
+      expect(json.code).toBe(ExitCode.Ok);
+      expect(json.out).toContain("https://github.com/o/server/pull/12");
+    } finally {
+      Reflect.set(globalThis, "fetch", originalFetch);
+    }
+  });
+
+  test("status without forge state has no forge field or PR lines", async () => {
+    const text = await cli(fx.root, "status", "add-x");
+    expect(text.code).toBe(ExitCode.Ok);
+    expect(text.out).not.toContain("pr:");
+    const json = JSON.parse((await cli(fx.root, "status", "--json")).out) as {
+      runs: { id: string }[];
+    };
+    for (const run of json.runs) expect("forge" in run).toBe(false);
+  });
+
+  test("a corrupt forge state leaves status readable", async () => {
+    const forgeDir = join(fx.root, ".factory", "forge");
+    mkdirSync(forgeDir, { recursive: true });
+    writeFileSync(join(forgeDir, "add-x.json"), "{not json");
+    const text = await cli(fx.root, "status", "add-x");
+    expect(text.code).toBe(ExitCode.Ok);
+    expect(text.out).toContain("change add-x — paused");
+    expect(text.out).not.toContain("pr:");
+    const json = JSON.parse((await cli(fx.root, "status", "add-x", "--json")).out) as {
+      runs: { id: string; forge?: unknown }[];
+    };
+    expect(json.runs[0]?.forge).toBeUndefined();
   });
 
   test("status --json resolves the workspace root from a subdirectory", async () => {
