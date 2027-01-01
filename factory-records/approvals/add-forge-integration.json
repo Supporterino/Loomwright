@@ -1,0 +1,21 @@
+{
+  "changeId": "add-forge-integration",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "b42113b9fa9fbcff902e8c172a3046f8ba40645e",
+  "hash": "ea25d6cb29e3d351900895c46d9f76ece1cec1caca03e5bcd619e604e06fcfdf",
+  "approvedAt": "2027-01-01T20:32:08.933Z",
+  "history": [
+    {
+      "hash": "828d3c24186d72b6bc82d4e3823ba456c53e3d4ecd6aba294c3e0078c1cae41c",
+      "specCommit": "0292bba47aec0ed52bad7108e09682b162c3e9d3",
+      "at": "2027-01-01T16:10:51.921Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "bdd401bf1ccaea10f1b35d31fb25b1d64bbbd69245b29ebb9dfe164abf1912fb",
+      "specCommit": "b6e9aa9b09a78514c9ffd481ede011d5a45d2c20",
+      "at": "2027-01-01T18:18:11.922Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
