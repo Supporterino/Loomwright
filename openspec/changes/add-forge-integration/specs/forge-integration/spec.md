@@ -214,21 +214,33 @@ In the submodules layout, when every submodule PR is merged and a provisional po
 - **WHEN** all submodule PRs are merged and `loomwright forge sync h1 --no-repoint` runs
 - **THEN** no repoint commit is made and the output names the skipped repoint
 
-### Requirement: Status shows pull request links and states
+### Requirement: Status text lists every published change's pull requests
 
-`loomwright status [<id>]` and `status --json` SHALL include each published change's stored PRs: per repo the number, state and URL, read from `.factory/forge/<id>.json` with no network call. The text output SHALL print one line per PR with its link. `status --json` SHALL add an optional `forge` field to the matching run entry and MUST NOT change any existing top-level key.
+`loomwright status` SHALL print one line per stored PR (repo, number, state and link) for every `.factory/forge/<id>.json`, with no network call. A forge file whose run record is gone, because the change landed or was cleaned up, MUST get its own published entry listing its PRs, and `loomwright status <id>` MUST print that entry instead of reporting no change. An unreadable or unknown-version forge file SHALL be reported as corrupt state, not fatal.
 
 #### Scenario: Status text lists the PRs
 - **WHEN** `h1` is published and `loomwright status h1` runs
 - **THEN** the output contains `#12`, `open` and the PR URL for each published repo
 
-#### Scenario: Status JSON stays compatible
-- **WHEN** `loomwright status --json` runs on a workspace with a published change
-- **THEN** the top-level keys are `active`, `driverAlive`, `queue`, `workspaceUsage`, `runs` and `corrupt`, and the run entry's `forge` lists the repos with URL and state
+#### Scenario: Status text lists a landed change's PRs
+- **WHEN** `h1` was published and then landed with `--local`, so `.factory/forge/h1.json` exists and `.factory/runs/h1.json` does not, and `loomwright status` and `loomwright status h1` run
+- **THEN** both print a published `h1` entry containing `#12`, `open` and the PR URL for each published repo, and neither fails
 
 #### Scenario: Status works offline
 - **WHEN** no network is available
-- **THEN** `status` still prints the stored PR state and makes no API call
+- **THEN** `status` still prints the stored PR state, including for a landed change, and makes no API call
+
+### Requirement: Status JSON adds forge state without changing existing keys
+
+`status --json` SHALL add an optional `forge` field (`provider`, `repos` with `repo`, `number`, `state`, `url`) to each run entry that has stored forge state, and an optional top-level `published` list of `{ id, provider, repos }` for forge state whose run record is gone. Existing top-level keys (`active`, `driverAlive`, `queue`, `workspaceUsage`, `runs`, `corrupt`) MUST stay unchanged, and both additions are omitted when empty.
+
+#### Scenario: Status JSON stays compatible
+- **WHEN** `loomwright status --json` runs on a workspace with a published change that still has run state
+- **THEN** the top-level keys are `active`, `driverAlive`, `queue`, `workspaceUsage`, `runs` and `corrupt`, and the run entry's `forge` lists the repos with URL and state
+
+#### Scenario: Status JSON lists forge state without a run record
+- **WHEN** `loomwright status --json` runs after a published change has landed and its run record is gone
+- **THEN** `runs` has no entry for it, `published` has one entry with its `id`, `provider` and repos carrying number, state and URL, and the other top-level keys are unchanged
 
 ### Requirement: Publish keeps the hook and pushes with human credentials
 
