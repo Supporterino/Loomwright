@@ -35,7 +35,7 @@
 - **THEN** `pushBranch`, `openChange`, `getChangeState`, `updateDescription` and `listMergedSince` are present and behave as specified
 
 #### Scenario: Commands do not import the client
-- **WHEN** every file outside `packages/core/src/forge/github.ts` is scanned for imports
+- **WHEN** every file in `packages/cli/src` and `packages/tui/src`, plus every forge module other than `github.ts` and the `index.ts` wiring seam, is scanned for imports
 - **THEN** none imports the GitHub client or an `api.github.com` URL
 
 #### Scenario: The extension point is documented
