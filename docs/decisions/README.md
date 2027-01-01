@@ -72,3 +72,4 @@ Short ADRs for every choice the build prompt did not lock. Format: Context / Dec
 | [0066](0066-toolchains-container-image.md)           | Pinned toolchains container image for docker and podman              |
 | [0067](0067-token-cost-budgets.md)                   | Token and cost budgets                                               |
 | [0068](0068-finding-scoped-fix-touches.md)           | Finding-scoped fix touches                                           |
+| [0069](0069-opt-in-forge-integration.md)             | Opt-in forge integration: publish, sync and land interaction         |

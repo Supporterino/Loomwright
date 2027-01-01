@@ -56,6 +56,10 @@ the pause reason when paused for budget (`paused — budget cap exceeded`). The 
 of left padding and titles its two sections `Tasks` and `Activity`. The task graph follows
 `tasks.md` order. It shows each task's status glyph and label, repo and attempt.
 
+When a run is published, the run view shows one line per repo from the status document's
+`forge` field: `<repo> #number state url`. The state is `open`, `merged` or `closed`. The UI
+reads the stored state and never calls the forge API.
+
 Select a task to show the task detail. Below 100 columns, use `Enter` to drill into the task. The
 detail shows the agent role and model, retries, a `budget` row with task spent, cap, percentage and
 warning marker when a task budget exists, the gates that fit with their step, status and duration,
@@ -164,6 +168,7 @@ the detail to the graph, then out of the run to the list.
 | `t`             | Retry the selected failed task                                                          | Only when the selected task is failed                  |
 | `d`             | Show the change diff against each touched repo's land base                              | A `done` run                                           |
 | `l`             | Land: merge the change branches into their base branches locally                        | A `done` run                                           |
+| `p`             | Publish a done run: push branches and open pull requests (detached)                     | A `done` run                                           |
 | `L`             | Open the activity log in the current scope                                              | Run view                                               |
 | `Q`             | Open the questions pane (selects the first pending record)                              | Only when the run has questions                        |
 | `Ctrl-J`        | Insert a newline                                                                        | Intake text, answer composer, reword prompt            |
@@ -173,7 +178,7 @@ the detail to the graph, then out of the run to the list.
 The approval keys are conditional. `a`, `A` and `R` act on the overlay or its collapsed banner.
 `R` only appears after the factory records an approval. `w` appears only when the CLI accepts a
 reword. `M` appears only when the phase is not `done`. `t` appears only for a failed task. `Q` appears only
-when questions exist. `d` and `l` appear only for a `done` run. The footer lists the keys valid in
+when questions exist. `d`, `l` and `p` appear only for a `done` run. The footer lists the keys valid in
 the current state with the same labels. Both the footer and this table name the keys above.
 
 ## Starting a change
@@ -232,7 +237,13 @@ To land a `done` run:
 
 A failed land shows the exit code and the spawn log tail and leaves the run selected with its
 branches intact. On success, the run leaves the screen and the list comes back with a notice. The
-`--dry-run` flag stays a CLI flag, and the UI does not offer it; see [docs/cli.md](cli.md#land).
+`--dry-run` and `--local` flags stay CLI flags, and the UI does not offer them. Publish (`p`) is
+offered only for a `done` run, so the TUI does not need `land --local`; see
+[docs/cli.md](cli.md#land).
+
+To publish a `done` run, press `p`. The UI confirms that the change branches are pushed and pull
+requests are opened, then starts one detached `loomwright publish <id>` child. Publishing needs
+`forge.enabled`; without it the child exits 4 and the UI shows the log tail.
 
 ## Questions and answers
 

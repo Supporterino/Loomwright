@@ -2162,6 +2162,7 @@ describe("docs site", () => {
         "deprecations.md",
         "events.md",
         "fleet-update.sh",
+        "forge.md",
         "tui.md",
       ],
       "docs/tui.md": ["#approving", "cli.md#land"],
@@ -3115,5 +3116,108 @@ describe("guide change flow", () => {
     const minor = section.split("### Patch Changes")[0] ?? "";
     expect(minor).toContain("### Minor Changes");
     expect(minor).toContain("findingTouches");
+  });
+});
+
+describe("forge integration documentation", () => {
+  // scenario: docs/forge.md names the operational facts
+  test("docs/forge.md names the operational facts", () => {
+    const forge = read("docs/forge.md");
+    for (const term of [
+      "forge.enabled",
+      "gh-cli",
+      "GITHUB_TOKEN",
+      "loomwright publish",
+      "loomwright forge sync",
+      "loomwright land --local",
+      "repoint",
+      "agent push block",
+      "GitLab",
+    ])
+      expect(forge, term).toContain(term);
+  });
+
+  // scenario: The extension point is documented
+  test("The extension point is documented", () => {
+    const forge = read("docs/forge.md");
+    for (const method of [
+      "ForgeProvider",
+      "pushBranch",
+      "openChange",
+      "getChangeState",
+      "updateDescription",
+      "listMergedSince",
+    ])
+      expect(forge, method).toContain(method);
+    expect(forge).toContain(
+      "A GitLab implementation is a new provider module plus a new `forge.provider` value",
+    );
+  });
+
+  // scenario: Docs guards cover the new page
+  test("Docs guards cover the new page", () => {
+    expect(read("docs/index.md")).toContain("](forge.md)");
+    const cli = read("docs/cli.md");
+    for (const term of ["publish", "forge sync", "--local"]) expect(cli, term).toContain(term);
+    const events = read("docs/events.md");
+    expect(events).toContain("### forge");
+  });
+
+  // scenario: The event docs list the family
+  test("The event docs list the family", () => {
+    const events = read("docs/events.md");
+    const family = events.split("### forge")[1]?.split("\n### ")[0] ?? "";
+    for (const term of [
+      "forge.published",
+      "forge.pr.opened",
+      "forge.pr.merged",
+      "provider",
+      "remote",
+      "branch",
+      "number",
+      "url",
+      "draft",
+      "base",
+      "commit",
+      "redacted",
+    ])
+      expect(family, term).toContain(term);
+  });
+
+  // scenario: The ADR is indexed
+  test("The ADR is indexed", () => {
+    const adr = read("docs/decisions/0069-opt-in-forge-integration.md");
+    expect(adr.startsWith("# 0069 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of [
+      "forge.enabled",
+      "gh-cli",
+      "GITHUB_TOKEN",
+      "ForgeProvider",
+      ".factory/forge/<id>.json",
+      "git push",
+    ])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain(
+      "| [0069](0069-opt-in-forge-integration.md)",
+    );
+  });
+
+  // scenario: Land help documents the flag
+  test("Land help documents the flag", () => {
+    const cli = read("docs/cli.md");
+    const landing = cli.split("## land")[1]?.split("\n## ")[0] ?? "";
+    expect(landing).toContain("--local");
+    expect(landing).toContain("forge sync");
+    expect(landing).toContain("not merged");
+  });
+
+  test("the forge release is a minor changeset", () => {
+    const changeset = read(".changeset/add-forge-integration.md");
+    expect(changeset).toContain('"@loomwright/cli": minor');
+    for (const term of ["publish", "forge sync", "land --local", "ForgeProvider"])
+      expect(changeset, term).toContain(term);
   });
 });

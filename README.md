@@ -14,7 +14,7 @@ for the mark, colour and voice.
 
 Loomwright is a repo-local AI software factory. You describe a change; the factory writes an [OpenSpec](https://github.com/Fission-AI/OpenSpec) spec, waits for your approval, then has [opencode](https://opencode.ai) agents implement, test and review it across your repos, guided by one [Graphify](https://pypi.org/project/graphifyy/) knowledge graph of the workspace.
 - **One human gate:** the spec approval. Everything after it runs on its own, and pauses with a report when it cannot finish.
-- **Local commits only.** Nothing is pushed and no merge request is opened. You review the `change/<id>` branches and push them yourself. When a change is done, `loomwright land <id>` merges it into the local base branches and cleans up.
+- **Local commits only by default.** Nothing is pushed and no merge request is opened unless you opt in with `forge.enabled`. You review the `change/<id>` branches and push them yourself. When a change is done, `loomwright land <id>` merges it into the local base branches and cleans up. Opt-in forge integration pushes a finished change and opens one pull request per repo; see [docs/forge.md](docs/forge.md).
 - **Two layouts:** a single repo, or an "AI repo" that holds your code repos as git submodules.
 - **Language profiles** (stackable per repo): TypeScript/JavaScript, React, Python, Go, Rust, Swift, Helm, Tauri v2.
 - **Opt-in Code Mode:** opencode Code Mode (the `execute` tool) is off by default; set `codeMode.enabled` to `true` in `factory.config.jsonc` (default `false`) to allow it for safe built-in roles and `web: true` custom agents. See the [configuration guide](docs/guide/configuration.md).
@@ -52,6 +52,7 @@ bunx @loomwright/cli@<new> rollback
 | ------------- | -------------------------------------------- |
 | User guide    | [docs/guide/index.md](docs/guide/index.md)   |
 | CLI reference | [docs/cli.md](docs/cli.md)                   |
+| Forge         | [docs/forge.md](docs/forge.md)               |
 | Architecture  | [docs/architecture.md](docs/architecture.md) |
 | Decisions     | [docs/decisions/](docs/decisions/)           |
 | Changelog     | [CHANGELOG.md](CHANGELOG.md)                 |

@@ -223,6 +223,18 @@ instead of under `running N`. The heartbeat excludes the waiting session from th
 
 The renderer collapses whitespace in the question's first line and caps it so the line stays within its 220-character limit. It repeats on every heartbeat so the question stays visible after earlier output has scrolled away. Waiting time pauses the session's elapsed time, and `agent.finished.durationMs` excludes it, so only actual agent work accumulates as agent duration.
 
+### forge
+
+| Event             | Payload                                                          |
+| ----------------- | ---------------------------------------------------------------- |
+| `forge.published` | `{ provider, repos: [{ repo, remote, branch, number?, url? }] }` |
+| `forge.pr.opened` | `{ repo, number, url, draft, base? }`                            |
+| `forge.pr.merged` | `{ repo, number, url, commit? }`                                 |
+
+`publish` appends one `forge.published` with every published repo and one `forge.pr.opened` per pull request it created. A re-publish that only updates appends `forge.published` and no new `forge.pr.opened`. `forge sync` appends one `forge.pr.merged` per pull request newly seen merged. A dry run appends nothing.
+
+`provider` is the configured `forge.provider`. The payloads carry no token. PR URLs are redacted like any other payload, so a URL that contains a secret is scrubbed before it is stored. The three types are additive: `PROTOCOL_VERSION` stays `1`, and an older reader skips them and continues.
+
 ## The 8 KiB cap and truncation references
 
 The emitter serialises and measures a payload before it writes it. It does not store one over 8 KiB (8192 bytes) inline. It appends the full, already-redacted value to `.factory/logs/<runId>/`, and the event carries
@@ -318,6 +330,8 @@ The protocol evolves additively. A release may, without a version bump:
 - add an optional field to an existing event;
 - add an optional field to an existing payload;
 - add an enum value to a payload, as `pending` did for the question status, when older readers skip a payload they cannot validate and the new value adds no meaning to an existing one.
+
+`forge.published`, `forge.pr.opened` and `forge.pr.merged` are additive event types. They do not bump `PROTOCOL_VERSION`.
 
 A release must bump `PROTOCOL_VERSION` and the envelope `v` to:
 - remove or rename an event type or a field;

@@ -250,6 +250,36 @@ Run this after the submodule MRs of a change have merged upstream.
 
 If an MR has not merged, its pointers stay provisional and the command exits with 4. Run it again later. Nothing is ever pushed.
 
+`loomwright repoint` uses the `origin` remote. `loomwright forge sync <id>` runs `repoint` with the forge remote once every submodule pull request is merged (see [forge](forge.md)).
+
+## publish
+
+```
+loomwright publish <change-id> [--dry-run] [--no-draft] [--json]
+```
+
+Pushes a finished change's branches and opens or updates one pull request per touched repo. It requires `"forge": { "enabled": true }` in `factory.config.jsonc` and a `done` change with its final report. It refuses with exit 4 when the forge is disabled, the change is not `done`, the report is missing, a stored pull request is already merged, or `LOOMWRIGHT_AGENT`/`AI_FACTORY_AGENT` is set. See [forge](forge.md).
+- It pushes each touched repo's `change/<id>` to the repo's configured `forge.remote` with a plain `git push`. It passes no bypass flag, and the installed pre-push hook stays in place.
+- It opens one pull request per repo in dependency order from `config.contracts`, with the AI repo last. It cross-links sibling pull requests in every body. The body is the final report followed by an invisible `<!-- loomwright-forge: ... -->` footer.
+- A re-run updates the existing pull request instead of opening a second one. A draft pull request stays draft, because draft is creation-time only.
+- It writes `.factory/forge/<id>.json` with each repo's remote, branch, base, number, URL, state and draft flag. It emits `forge.published` and one `forge.pr.opened` per created pull request.
+- `--dry-run` prints every branch push and every pull request it would create or update. It pushes nothing, calls the API, writes no state and emits no event.
+- `--no-draft` opens ready pull requests instead of drafts. `--json` prints the outcome as one JSON object.
+
+Exit codes: 0 ok, 4 refused or a failed push or API call.
+
+## forge
+
+```
+loomwright forge sync <change-id> [--no-repoint] [--json]
+```
+
+Refreshes the stored pull request states in `.factory/forge/<id>.json` from the provider, rewrites the file and prints each repo's number, state and link. It emits one `forge.pr.merged` per pull request newly seen merged.
+
+In the submodules layout, once every submodule pull request is merged and a provisional pointer bump exists, it runs `repoint` with the forge remote. `--no-repoint` reports the state only and commits nothing. `--json` prints one JSON object with the repos, their states and any repoint outcome.
+
+Exit codes: 0 when every stored pull request is merged, 4 when no forge state exists (run `loomwright publish <id>`) or any stored pull request is not merged.
+
 ## diff
 
 ```
@@ -266,7 +296,7 @@ Exit codes: 0 ok, including a repo with no `change/<id>` branch (it prints `no c
 ## land
 
 ```
-loomwright land <change-id> [--dry-run] [--yes] [--json]
+loomwright land <change-id> [--dry-run] [--local] [--yes] [--json]
 ```
 
 Merges a finished (`done`) change back into its base branches and removes what it no longer needs. It never pushes.
@@ -280,9 +310,11 @@ The command keeps these files as the record: `.factory/reports/<id>.md`, `.facto
 
 This is the local-only path. If the submodule MRs already merged upstream, use `repoint` instead. `land` merges the local change branches into the local base branches.
 
+When `forge.enabled` is true and `.factory/forge/<id>.json` records a pull request that is not merged, `land` refuses with exit 4 and names `loomwright forge sync <id>`. It reads the stored state only and makes no network call. `--local` bypasses the refusal and lands locally anyway. `land` keeps `.factory/forge/<id>.json` in its kept list.
+
 The command requires a `done` change, clean repo checkouts and clean change worktrees. If a merge conflict occurs, it aborts that repo's merge and leaves all change branches in place. If a branch cannot be deleted (for example because it is checked out), the command reports it and keeps the run/approval so `land` can be retried; it then exits with 4. In the submodule layout, a conflict after earlier submodules merged leaves those submodules landed on their local base branches.
 
-`--dry-run` prints the planned merges and cleanup paths without changing anything. `--json` prints the same outcome as JSON.
+`--dry-run` prints the planned merges and cleanup paths without changing anything. `--local` lands locally even while stored pull requests are open. `--json` prints the same outcome as JSON.
 
 **Pointer bumps.** In a submodule workspace, the AI repo is dirty after you commit inside `repos/<repo>`: its submodule pointer moved. That normally blocks `land`.
 

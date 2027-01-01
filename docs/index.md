@@ -10,6 +10,7 @@ Loomwright is a local software factory. It writes a spec, waits for approval, im
 - [CLI reference](cli.md)
 - [Terminal UI](tui.md)
 - [Event stream](events.md)
+- [Forge integration](forge.md)
 - [Deprecations](deprecations.md)
 - [Runtime adapters](runtime-adapters.md)
 - [Writing style](writing-style.md)
