@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./forge": "./src/forge/index.ts",
     "./*": "./src/*.ts"
   }
 }
