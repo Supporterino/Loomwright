@@ -130,7 +130,8 @@ push block has these layers:
 - the pre-push hook blocks pushes while an agent marker is set;
 - `publish` refuses an agent context itself, outside the sandbox.
 
-The plugin bundle does not change.
+The guard rules do not change; the plugin bundle is rebuilt only to carry the new config schema
+and matches a fresh build.
 
 ## Add another forge provider
 
