@@ -632,7 +632,9 @@ describe("github provider", () => {
   test("Commands do not import the client", () => {
     const packagesRoot = join(import.meta.dir, "../..");
     const githubFile = join(packagesRoot, "core", "src", "forge", "github.ts");
-    const files = packageSourceFiles().filter((file) => file !== githubFile);
+    // `forge/index.ts` is the single wiring seam that re-exports the provider for commands.
+    const indexFile = join(packagesRoot, "core", "src", "forge", "index.ts");
+    const files = packageSourceFiles().filter((file) => file !== githubFile && file !== indexFile);
     expect(files.length).toBeGreaterThan(0);
     const forbiddenHost = ["api", "github", "com"].join(".");
     for (const file of files) {
