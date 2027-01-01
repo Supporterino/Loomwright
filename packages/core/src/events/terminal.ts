@@ -298,6 +298,9 @@ export class TerminalSink implements EventSink {
       case "artifact.synced":
       case "artifact.failed":
       case "artifact.drift":
+      case "forge.published":
+      case "forge.pr.opened":
+      case "forge.pr.merged":
         return;
       case "heartbeat":
         this.#progress.line(event.data.text);

@@ -186,6 +186,9 @@ export const EVENT_TYPES = [
   "budget.raised",
   "progress.line",
   "heartbeat",
+  "forge.published",
+  "forge.pr.opened",
+  "forge.pr.merged",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
@@ -450,5 +453,39 @@ export const RunEvent = z.discriminatedUnion("type", [
     }),
   ),
   event("heartbeat", z.object({ text: z.string(), ...Bounded })),
+  event(
+    "forge.published",
+    z.object({
+      provider: z.string(),
+      repos: z.array(
+        z.object({
+          repo: z.string(),
+          remote: z.string(),
+          branch: z.string(),
+          number: z.int().min(1).optional(),
+          url: z.string().min(1).optional(),
+        }),
+      ),
+    }),
+  ),
+  event(
+    "forge.pr.opened",
+    z.object({
+      repo: z.string(),
+      number: z.int().min(1),
+      url: z.string().min(1),
+      draft: z.boolean(),
+      base: z.string().optional(),
+    }),
+  ),
+  event(
+    "forge.pr.merged",
+    z.object({
+      repo: z.string(),
+      number: z.int().min(1),
+      url: z.string().min(1),
+      commit: z.string().optional(),
+    }),
+  ),
 ]);
 export type RunEvent = z.infer<typeof RunEvent>;

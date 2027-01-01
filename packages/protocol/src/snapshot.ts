@@ -266,6 +266,9 @@ export function reduce(events: readonly RunEvent[], from?: RunSnapshot): RunSnap
       case "artifact.drift":
       case "progress.line":
       case "heartbeat":
+      case "forge.published":
+      case "forge.pr.opened":
+      case "forge.pr.merged":
         break;
       default: {
         const unhandled: never = event;

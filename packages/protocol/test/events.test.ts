@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EVENT_TYPES, EventEnvelope, PROTOCOL_VERSION, RunEvent } from "@loomwright/protocol";
+import {
+  EVENT_TYPES,
+  EventEnvelope,
+  PROTOCOL_VERSION,
+  RunEvent,
+  reduce,
+} from "@loomwright/protocol";
 
 const base = (seq: number) =>
   ({
@@ -122,6 +128,9 @@ describe("event families", () => {
       "budget.raised",
       "progress.line",
       "heartbeat",
+      "forge.published",
+      "forge.pr.opened",
+      "forge.pr.merged",
     ]);
   });
 
@@ -306,6 +315,109 @@ describe("event families", () => {
         data: { ...event.data, status: "deferred" },
       }).success,
     ).toBe(false);
+  });
+
+  test("scenario: Each forge event parses", () => {
+    const repos = [
+      { repo: "engine", remote: "origin", branch: "change/add-health" },
+      {
+        repo: "server",
+        remote: "origin",
+        branch: "change/add-health",
+        number: 12,
+        url: "http://127.0.0.1:8080/pr/12",
+      },
+    ];
+    const published = {
+      ...base(1),
+      type: "forge.published",
+      data: { provider: "github", repos },
+    } as const;
+    const opened = {
+      ...base(2),
+      type: "forge.pr.opened",
+      data: {
+        repo: "engine",
+        number: 12,
+        url: "http://127.0.0.1:8080/pr/12",
+        draft: true,
+        base: "main",
+      },
+    } as const;
+    const merged = {
+      ...base(3),
+      type: "forge.pr.merged",
+      data: {
+        repo: "engine",
+        number: 12,
+        url: "http://127.0.0.1:8080/pr/12",
+        commit: "abc123",
+      },
+    } as const;
+    for (const event of [published, opened, merged]) {
+      expect(RunEvent.parse(event)).toEqual(event);
+    }
+  });
+
+  test("scenario: Malformed forge payloads are rejected", () => {
+    expect(
+      RunEvent.safeParse({
+        ...base(1),
+        type: "forge.pr.opened",
+        data: { repo: "engine", number: 12, draft: false },
+      }).success,
+    ).toBe(false);
+    expect(
+      RunEvent.safeParse({
+        ...base(2),
+        type: "forge.pr.merged",
+        data: { repo: "engine", number: 0, url: "http://127.0.0.1:8080/pr/0" },
+      }).success,
+    ).toBe(false);
+  });
+
+  test("scenario: The protocol version stays 1", () => {
+    expect(PROTOCOL_VERSION).toBe(1);
+    const root = fileURLToPath(new URL("../../../", import.meta.url));
+    const dirs = [join(root, "packages/cli/test/fixtures/events"), join(root, "test/fixtures/tui")];
+    let parsed = 0;
+    for (const dir of dirs) {
+      for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".jsonl"))) {
+        for (const line of readFileSync(join(dir, name), "utf8").split("\n")) {
+          if (line.trim() === "") continue;
+          const event: unknown = JSON.parse(line);
+          const result = RunEvent.safeParse(event);
+          expect(result.success).toBe(true);
+          if (result.success) expect(event).toEqual(result.data);
+          parsed += 1;
+        }
+      }
+    }
+    expect(parsed).toBeGreaterThan(0);
+  });
+
+  test("scenario: Snapshots know the types", () => {
+    for (const type of ["forge.published", "forge.pr.opened", "forge.pr.merged"] as const) {
+      expect(EVENT_TYPES).toContain(type);
+    }
+    const published = {
+      ...base(1),
+      type: "forge.published",
+      data: { provider: "github", repos: [] },
+    } as const;
+    const opened = {
+      ...base(2),
+      type: "forge.pr.opened",
+      data: { repo: "engine", number: 1, url: "http://127.0.0.1:8080/pr/1", draft: false },
+    } as const;
+    const merged = {
+      ...base(3),
+      type: "forge.pr.merged",
+      data: { repo: "engine", number: 1, url: "http://127.0.0.1:8080/pr/1" },
+    } as const;
+    const events = [published, opened, merged].map((event) => RunEvent.parse(event));
+    // `lastSeq` only advances for types `KNOWN_TYPES` knows and `reduce` switches on.
+    expect(reduce(events).lastSeq).toBe(3);
   });
 });
 

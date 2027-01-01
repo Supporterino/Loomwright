@@ -556,6 +556,38 @@ export function appendFacts(prior: EventFacts, events: readonly RunEvent[]): Eve
         else activity.push(heartbeat);
         break;
       }
+      case "forge.published": {
+        const repos = event.data.repos.map((repo) => `${repo.repo} (${repo.branch})`);
+        activity.push(
+          line(
+            event,
+            "run",
+            "forge",
+            `published via ${event.data.provider}: ${repos.length === 0 ? "no repos" : repos.join(", ")}`,
+          ),
+        );
+        break;
+      }
+      case "forge.pr.opened":
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.repo),
+            "forge",
+            `PR #${event.data.number} opened${event.data.draft ? " (draft)" : ""}`,
+          ),
+        );
+        break;
+      case "forge.pr.merged":
+        activity.push(
+          line(
+            event,
+            sourceOf(event.data.repo),
+            "forge",
+            `PR #${event.data.number} merged${event.data.commit === undefined ? "" : ` ${event.data.commit}`}`,
+          ),
+        );
+        break;
       default: {
         const unhandled: never = event;
         throw new Error(`unhandled run event: ${String(unhandled)}`);

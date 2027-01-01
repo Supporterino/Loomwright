@@ -133,6 +133,31 @@ const PAYLOADS: Record<EventType, unknown> = {
   "budget.raised": { limit: "tokens", previousCap: 1000, cap: 2000 },
   "progress.line": { level: "normal", text: "rendering progress", ref: REF },
   heartbeat: { text: "still running", ref: REF },
+  "forge.published": {
+    provider: "github",
+    repos: [
+      {
+        repo: "engine",
+        remote: "origin",
+        branch: "change/add-health",
+        number: 12,
+        url: "https://example.test/pr/12",
+      },
+    ],
+  },
+  "forge.pr.opened": {
+    repo: "engine",
+    number: 12,
+    url: "https://example.test/pr/12",
+    draft: false,
+    base: "main",
+  },
+  "forge.pr.merged": {
+    repo: "engine",
+    number: 12,
+    url: "https://example.test/pr/12",
+    commit: "abc123",
+  },
 };
 
 const ZERO_USAGE = {
