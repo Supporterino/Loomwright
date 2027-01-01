@@ -100,8 +100,9 @@ loomwright forge sync <change-id> [--no-repoint] [--json]
 `forge.pr.merged` event for each pull request newly seen merged.
 
 In the submodules layout, when every submodule pull request is merged and a provisional
-pointer bump exists, it runs `repoint` with the forge remote. `--no-repoint` reports the
-state only and commits nothing. The command exits 0 only when every stored pull request is
+pointer bump exists, it runs `repoint`, fetching each repo from its own forge remote
+(stored on its pull request, with `forge.repos.<name>.remote` as the fallback).
+`--no-repoint` reports the state only and commits nothing. The command exits 0 only when every stored pull request is
 merged; otherwise it exits 4. With no forge state it exits 4 and names
 `loomwright publish <id>`.
 
@@ -114,8 +115,9 @@ bypasses the refusal and lands locally anyway. `land` keeps `.factory/forge/<id>
 kept list.
 
 `repoint` replaces the provisional submodule pointer bump after the submodule pull requests
-merge upstream. `loomwright forge sync <id>` runs `repoint` with the forge remote once every
-submodule pull request is merged; a direct `loomwright repoint <id>` uses `origin`.
+merge upstream. `loomwright forge sync <id>` runs `repoint`, fetching each repo from its own
+forge remote, once every submodule pull request is merged; a direct
+`loomwright repoint <id>` uses `origin`.
 
 ## The agent push block stays
 

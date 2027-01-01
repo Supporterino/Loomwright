@@ -250,7 +250,7 @@ Run this after the submodule MRs of a change have merged upstream.
 
 If an MR has not merged, its pointers stay provisional and the command exits with 4. Run it again later. Nothing is ever pushed.
 
-`loomwright repoint` uses the `origin` remote. `loomwright forge sync <id>` runs `repoint` with the forge remote once every submodule pull request is merged (see [forge](forge.md)).
+`loomwright repoint` uses the `origin` remote. `loomwright forge sync <id>` runs `repoint` with each repo's forge remote once every submodule pull request is merged (see [forge](forge.md)).
 
 ## publish
 
@@ -276,7 +276,7 @@ loomwright forge sync <change-id> [--no-repoint] [--json]
 
 Refreshes the stored pull request states in `.factory/forge/<id>.json` from the provider, rewrites the file and prints each repo's number, state and link. It emits one `forge.pr.merged` per pull request newly seen merged.
 
-In the submodules layout, once every submodule pull request is merged and a provisional pointer bump exists, it runs `repoint` with the forge remote. `--no-repoint` reports the state only and commits nothing. `--json` prints one JSON object with the repos, their states and any repoint outcome.
+In the submodules layout, once every submodule pull request is merged and a provisional pointer bump exists, it runs `repoint`, fetching each repo from its own forge remote. `--no-repoint` reports the state only and commits nothing. `--json` prints one JSON object with the repos, their states and any repoint outcome.
 
 Exit codes: 0 when every stored pull request is merged, 4 when no forge state exists (run `loomwright publish <id>`) or any stored pull request is not merged.
 

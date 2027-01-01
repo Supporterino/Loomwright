@@ -504,6 +504,25 @@ describe("repoint with an optional remote", () => {
     }
   });
 
+  test("repoint accepts a per-repo remote map", async () => {
+    const prepared = await prepare(true);
+    try {
+      // `remote` would fail (origin is empty here); the map entry wins for backend.
+      const outcome = await repoint(prepared.fx.root, prepared.config, ID, {
+        remote: "origin",
+        remotes: { backend: "upstream" },
+      });
+      expect(outcome.commit).toBeDefined();
+      expect(outcome.results.find((result) => result.repo === "backend")).toMatchObject({
+        status: "repointed",
+        method: "merge-commit",
+        to: prepared.merge,
+      });
+    } finally {
+      prepared.fx.cleanup();
+    }
+  });
+
   test("repoint still defaults to origin", async () => {
     const prepared = await prepare(false);
     try {

@@ -62,17 +62,18 @@ async function maybeRepoint(
     if (repo === undefined || repo.path === ".") continue;
     submodules.push([name, pr]);
   }
-  const first = submodules[0];
-  if (first === undefined) return {};
+  if (submodules.length === 0) return {};
   if (submodules.some(([, pr]) => pr.state !== "merged")) return {};
   if (options.noRepoint === true) return { repointSkipped: "--no-repoint" };
   const bump = await findProvisionalBump(root, id);
   if (bump === undefined) {
     return { repointSkipped: `no provisional pointer bump found for ${id}` };
   }
-  const [firstName, firstPr] = first;
-  const remote = firstPr.remote === "" ? forgeSettings(config, firstName).remote : firstPr.remote;
-  return { repoint: await repoint(root, config, id, { remote }) };
+  const remotes: Record<string, string> = {};
+  for (const [name, pr] of submodules) {
+    remotes[name] = pr.remote === "" ? forgeSettings(config, name).remote : pr.remote;
+  }
+  return { repoint: await repoint(root, config, id, { remotes }) };
 }
 
 /**

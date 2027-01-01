@@ -172,6 +172,8 @@ export interface RepointOutcome {
 export interface RepointOptions {
   /** Remote fetched in each submodule; defaults to `"origin"`. */
   readonly remote?: string;
+  /** Per-repo remotes keyed by repo name; overrides `remote` for those repos. */
+  readonly remotes?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -187,7 +189,7 @@ export async function repoint(
   if (config.layout === "single") {
     throw new PreconditionError("repoint only applies to the submodules layout");
   }
-  const remote = options.remote ?? "origin";
+  const defaultRemote = options.remote ?? "origin";
   const bump = await findProvisionalBump(root, id);
   if (bump === undefined)
     throw new PreconditionError(`no provisional pointer bump found for ${id}`);
@@ -199,6 +201,7 @@ export async function repoint(
     const repo = config.repos.find((r) => r.path === pointer.path);
     const name = repo?.name ?? pointer.path;
     const dir = join(root, pointer.path);
+    const remote = options.remotes?.[name] ?? defaultRemote;
     const base = { repo: name, path: pointer.path, from: pointer.to };
 
     const current = (await git(["rev-parse", `HEAD:${pointer.path}`], { cwd: root })).stdout.trim();

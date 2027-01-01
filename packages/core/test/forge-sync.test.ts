@@ -346,6 +346,50 @@ describe("forge sync", () => {
     expect(stored?.repos.ai?.state).toBe("open");
   });
 
+  test("repoint fetches each submodule from its own forge remote", async () => {
+    fx = await createInitialisedSubmoduleFixture(["init", "--no-graph"]);
+    const renames = new Map([
+      ["backend", "server"],
+      ["frontend", "web"],
+    ]);
+    const config = renamedConfig(loadConfig(fx.root).config, renames);
+    const submodules = config.repos.filter((repo) => repo.name === "server" || repo.name === "web");
+    const merged = new Map<string, string>();
+    for (const repo of submodules) {
+      merged.set(
+        repo.name,
+        await mergeSubmoduleUpstream(fx, repo, { breakOrigin: repo.name === "server" }),
+      );
+    }
+    // web's upstream is empty while its origin holds the merge: a shared remote would fail.
+    const web = submodules.find((repo) => repo.name === "web");
+    if (web === undefined) throw new Error("web repo missing");
+    const emptyUpstream = join(fx.base, "empty-web-upstream.git");
+    await fixtureGit(fx.base, "init", "-q", "--bare", emptyUpstream);
+    await fixtureGit(join(fx.root, web.path), "remote", "set-url", "upstream", emptyUpstream);
+    await bumpPointers(fx.root, ID, submodules);
+    saveStored(fx.root, {
+      server: storedPr("server", 11, "upstream"),
+      web: storedPr("web", 12, "origin"),
+    });
+    const fake = fakeProvider({ server: "merged", web: "merged" });
+
+    const outcome = await syncForge(fx.root, config, ID, {
+      provider: fake.provider,
+      env: {},
+    });
+
+    const repointOutcome = outcome.repoint;
+    if (repointOutcome === undefined) throw new Error("expected repoint to run");
+    for (const name of ["server", "web"]) {
+      expect(repointOutcome.results.find((entry) => entry.repo === name)).toMatchObject({
+        status: "repointed",
+        method: "merge-commit",
+        to: merged.get(name),
+      });
+    }
+  });
+
   test("scenario: --no-repoint only reports", async () => {
     fx = await createInitialisedSubmoduleFixture(["init", "--no-graph"]);
     const config = loadConfig(fx.root).config;
