@@ -1,0 +1,46 @@
+## 1. loomwright
+
+- [ ] 1.1 Add `forge.published`, `forge.pr.opened` and `forge.pr.merged` to the protocol event union, `EVENT_TYPES`, `KNOWN_TYPES` and the protocol event tests
+  - repo: loomwright
+  - deps: none
+  - touches: packages/protocol/src/events.ts, packages/protocol/src/snapshot.ts, packages/protocol/test/events.test.ts
+- [ ] 1.2 Add the opt-in `forge` config block with prefault defaults and per-repo overrides to the schema, and render it in the config template and JSON schema
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/config/schema.ts, packages/core/src/config/render.ts, packages/core/test/config-forge.test.ts, packages/core/test/config-security.test.ts, test/config.test.ts, test/fixtures/install-*.json
+- [ ] 1.3 Add the `ForgeProvider` interface, GitHub remote URL parsing, the GitHub REST client with `gh-cli`/`env` auth over an injectable transport, and the `.factory/forge/<id>.json` state store
+  - repo: loomwright
+  - deps: none
+  - touches: packages/core/src/forge/provider.ts, packages/core/src/forge/github.ts, packages/core/src/forge/auth.ts, packages/core/src/forge/remote.ts, packages/core/src/forge/state.ts, packages/core/test/forge-provider.test.ts, packages/core/test/forge-state.test.ts, test/fixtures/bin/gh
+- [ ] 1.4 Add publish orchestration: report body and link footer, dependency ordering from `contracts` with the AI repo last, idempotent create/update with a cross-link pass, dry-run plan and standalone forge events
+  - repo: loomwright
+  - deps: 1.1, 1.2, 1.3
+  - touches: packages/core/src/forge/publish.ts, packages/core/src/forge/order.ts, packages/core/src/forge/body.ts, packages/core/src/forge/index.ts, packages/core/test/forge-publish.test.ts
+- [ ] 1.5 Add the `publish` CLI command with `--dry-run`, `--no-draft`, `--json`, the agent-context refusal, and its registration in the command table, help and completion
+  - repo: loomwright
+  - deps: 1.4
+  - touches: packages/cli/src/commands/publish.ts, packages/cli/src/main.ts, packages/cli/test/publish.test.ts, packages/cli/test/completion.test.ts
+- [ ] 1.6 Add `forge sync`: state refresh and `forge.pr.merged` emission, `--no-repoint`, automatic `repoint` with the forge remote (extend `repoint` with an optional remote) and the `forge` CLI command
+  - repo: loomwright
+  - deps: 1.4
+  - touches: packages/core/src/forge/sync.ts, packages/core/src/git/pointers.ts, packages/core/test/forge-sync.test.ts, packages/core/test/crossrepo-sync.test.ts, packages/cli/src/commands/forge.ts, packages/cli/src/main.ts, packages/cli/test/forge-sync.test.ts
+- [ ] 1.7 Make `land` refuse while stored PRs are open with a `--local` bypass, keep `.factory/forge/<id>.json`, and show PR links and states in `status` (text and JSON)
+  - repo: loomwright
+  - deps: 1.3
+  - touches: packages/core/src/pipeline/land.ts, packages/core/src/factory.ts, packages/cli/src/commands/land.ts, packages/cli/src/commands/state-commands.ts, packages/core/test/land-forge.test.ts, packages/cli/test/land.test.ts, packages/cli/test/state-commands.test.ts
+- [ ] 1.8 Show PR state per repo on the TUI run view from the status document, fold the forge events, and launch `publish` detached on `p` with help and strings
+  - repo: loomwright
+  - deps: 1.1, 1.7
+  - touches: packages/tui/src/model/**, packages/tui/src/views/run-view.tsx, packages/tui/src/launch/launcher.ts, packages/tui/src/entry.tsx, packages/tui/src/controls/actions.ts, packages/tui/src/strings.ts, packages/tui/src/help.ts, packages/tui/test/**
+- [ ] 1.9 Add the forge guard proof tests: the hook allows the human push and still blocks agent pushes, and the shell guard, sandbox deny-list and env scrub stay unchanged with forge enabled
+  - repo: loomwright
+  - deps: 1.2, 1.3
+  - touches: packages/core/test/forge-guard.test.ts
+- [ ] 1.10 Document forge integration: `docs/forge.md`, its index and README links, `docs/cli.md`, `docs/guide/configuration.md`, `docs/tui.md`, `docs/events.md`, ADR-0069 with its index row, the docs test assertions and the minor changeset
+  - repo: loomwright
+  - deps: 1.5, 1.6, 1.7, 1.8
+  - touches: docs/forge.md, docs/index.md, README.md, docs/cli.md, docs/guide/configuration.md, docs/tui.md, docs/events.md, docs/decisions/0069-opt-in-forge-integration.md, docs/decisions/README.md, .changeset/add-forge-integration.md, test/docs.test.ts
+- [ ] 1.11 Refresh `test/timings.json` with `bun run test:timings` for the new unit test files and confirm the new suites run in the unit tier
+  - repo: loomwright
+  - deps: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10
+  - touches: test/timings.json
