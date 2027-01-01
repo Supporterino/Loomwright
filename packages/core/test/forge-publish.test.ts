@@ -170,7 +170,7 @@ describe("publish refusals", () => {
     markDone(fx.root, ["app"], report);
     const fake = fakeForge();
     const error = await refusal(
-      publishForge(fx.root, { ...config, forge: { enabled: false } }, ID, {
+      publishForge(fx.root, { ...config, forge: { ...config.forge, enabled: false } }, ID, {
         provider: fake.provider,
       }),
     );

@@ -49,7 +49,7 @@ export {
 
 setDefaultForgeProvider((config, options) =>
   createGitHubProvider({
-    auth: config.forge.auth ?? "gh-cli",
+    auth: config.forge.auth,
     ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
     ...(options.transport === undefined ? {} : { transport: options.transport }),
     ...(options.token === undefined ? {} : { token: options.token }),

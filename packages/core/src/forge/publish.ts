@@ -369,7 +369,7 @@ export async function publishForge(
   options: PublishOptions = {},
 ): Promise<PublishOutcome> {
   const { run, reportText, state } = validateContext(root, config, id, options);
-  const providerName = config.forge.provider ?? "github";
+  const providerName = config.forge.provider;
   const title = prTitle(reportText, id);
   const plans = await planRepos(root, config, id, run, state, options);
   const hashes = loadPublishedHashes(root, id);

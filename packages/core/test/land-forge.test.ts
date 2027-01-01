@@ -54,7 +54,7 @@ async function doneChange(fx: Fixture): Promise<string> {
 
 function withForge(fx: Fixture, enabled: boolean) {
   const { config } = loadConfig(fx.root);
-  return { ...config, forge: { enabled } };
+  return { ...config, forge: { ...config.forge, enabled } };
 }
 
 function forgeState(state: "open" | "merged" | "closed"): ForgeState {

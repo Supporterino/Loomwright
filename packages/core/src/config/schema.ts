@@ -661,13 +661,8 @@ export const FactoryConfig = FactoryConfigBase.superRefine((cfg, ctx) => {
   }
 });
 
-/**
- * Parsed config with all defaults applied. `forge` keeps only `enabled` required in the
- * type so a partial `{ enabled }` block still assigns; `forgeSettings` fills the defaults.
- */
-export type FactoryConfig = Omit<z.output<typeof FactoryConfigBase>, "forge"> & {
-  forge: Pick<ForgeConfigOutput, "enabled"> & Partial<ForgeConfigOutput>;
-};
+/** Parsed config with all defaults applied. */
+export type FactoryConfig = z.output<typeof FactoryConfigBase>;
 /** What a user may write (defaults optional). */
 export type FactoryConfigInput = z.input<typeof FactoryConfig>;
 
@@ -685,15 +680,15 @@ export interface ForgeSettings {
 /** Forge settings for one repo: its `forge.repos` override merged over the top-level values. */
 export function forgeSettings(config: FactoryConfig, repoName: string): ForgeSettings {
   const forge = config.forge;
-  const override = forge.repos?.[repoName];
+  const override = forge.repos[repoName];
   const settings: ForgeSettings = {
     enabled: forge.enabled,
-    provider: forge.provider ?? FORGE_DEFAULTS.provider,
-    auth: forge.auth ?? FORGE_DEFAULTS.auth,
-    remote: override?.remote ?? forge.remote ?? FORGE_DEFAULTS.remote,
-    draft: override?.draft ?? forge.draft ?? FORGE_DEFAULTS.draft,
-    labels: override?.labels ?? forge.labels ?? [],
-    reviewers: override?.reviewers ?? forge.reviewers ?? [],
+    provider: forge.provider,
+    auth: forge.auth,
+    remote: override?.remote ?? forge.remote,
+    draft: override?.draft ?? forge.draft,
+    labels: override?.labels ?? forge.labels,
+    reviewers: override?.reviewers ?? forge.reviewers,
   };
   return override?.baseBranch !== undefined
     ? { ...settings, baseBranch: override.baseBranch }
