@@ -179,6 +179,7 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
   }
 
   async function pushBranch(input: ForgePushInput): Promise<void> {
+    await token();
     const ref = `refs/heads/${input.branch}`;
     const result = await run(["git", "push", input.remote, `${ref}:${ref}`], {
       cwd: input.dir,

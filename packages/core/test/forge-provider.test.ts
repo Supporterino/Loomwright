@@ -522,34 +522,46 @@ describe("github provider", () => {
 
   test("env mode without a token", async () => {
     const { transport, requests } = fakeTransport(() => jsonResponse(pullPayload()));
+    const pushes: string[][] = [];
     const provider = createGitHubProvider({
       baseUrl: "http://127.0.0.1:1",
       auth: "env",
       env: {},
       transport,
+      exec: async (command) => {
+        pushes.push([...command]);
+        return { command, code: 0, stdout: "", stderr: "", timedOut: false, durationMs: 0 };
+      },
     });
-    let caught: unknown;
-    try {
-      await provider.openChange({
-        repo: "api",
-        dir: repoDir,
-        remote: "origin",
-        branch: "change/h1",
-        base: "main",
-        title: "Title",
-        body: "Body",
-        draft: true,
-        labels: [],
-        reviewers: [],
-      });
-    } catch (err) {
-      caught = err;
+    for (const call of [
+      () => provider.pushBranch({ dir: repoDir, remote: "origin", branch: "change/h1" }),
+      () =>
+        provider.openChange({
+          repo: "api",
+          dir: repoDir,
+          remote: "origin",
+          branch: "change/h1",
+          base: "main",
+          title: "Title",
+          body: "Body",
+          draft: true,
+          labels: [],
+          reviewers: [],
+        }),
+    ]) {
+      let caught: unknown;
+      try {
+        await call();
+      } catch (err) {
+        caught = err;
+      }
+      if (!(caught instanceof PreconditionError)) throw new Error("expected PreconditionError");
+      expect(caught.exitCode).toBe(ExitCode.Precondition);
+      const text = `${caught.message} ${caught.details.join(" ")}`;
+      expect(text).toContain("GITHUB_TOKEN");
+      expect(text).toContain("forge.auth");
     }
-    if (!(caught instanceof PreconditionError)) throw new Error("expected PreconditionError");
-    expect(caught.exitCode).toBe(ExitCode.Precondition);
-    const text = `${caught.message} ${caught.details.join(" ")}`;
-    expect(text).toContain("GITHUB_TOKEN");
-    expect(text).toContain("forge.auth");
+    expect(pushes).toHaveLength(0);
     expect(requests).toHaveLength(0);
   });
 
