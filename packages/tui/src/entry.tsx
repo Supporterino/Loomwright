@@ -840,8 +840,9 @@ function Interactive({
   /** Abort and retry return immediately; resume runs one guarded detached child per run. */
   const resumeGuard = useRef<ResumeGuard>(createResumeGuard());
   const rewordGuard = useRef<ResumeGuard>(createResumeGuard());
+  // Land and publish share one guard: the land child merges and deletes the branch the publish
+  // child would push, so the two must never run in the same checkout at once.
   const landGuard = useRef<LandGuard>(createLandGuard());
-  const publishGuard = useRef<LandGuard>(createLandGuard());
   const applyControl = useCallback(
     (action: ControlAction): void => {
       if (isReadOnly(viewRef.current)) return;
@@ -864,7 +865,7 @@ function Interactive({
         const deps = {
           factory,
           launcher,
-          guard: action.kind === "land" ? landGuard.current : publishGuard.current,
+          guard: landGuard.current,
           update: setData,
           refresh: refreshStatus,
           stopTail,
@@ -1191,7 +1192,7 @@ function Interactive({
         return;
       }
       case "publish":
-        requestPublish(current, setData);
+        if (!landGuard.current.has()) requestPublish(current, setData);
         return;
       case "toggle-rewords": {
         const run = current.run;

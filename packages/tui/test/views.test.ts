@@ -2045,6 +2045,47 @@ describe("the interactive entry", () => {
     expect(launches).toEqual([{ kind: "publish", id: RUN }]);
   });
 
+  test("p cannot open or start while a land child is in flight", async () => {
+    const run = runState({ phase: "done" });
+    const launches: LaunchAction[] = [];
+    const launcher: Launcher = {
+      launch: async (action) => {
+        launches.push(action);
+        return {
+          pid: 4242,
+          logPath: "/workspace/.factory/logs/tui-spawn-2026-11-18T10-00-00-000Z.log",
+          displayPath: ".factory/logs/tui-spawn-2026-11-18T10-00-00-000Z.log",
+          // The land child keeps running: its guard stays held for the rest of the test.
+          exited: new Promise<never>(() => {}),
+        };
+      },
+    };
+
+    const result = await driveTui(
+      listFactory(statusDoc([{ run, tokens: 0, cost: 0 }]), [run]),
+      async (input, output) => {
+        await until(() => output.text().includes(RUN), "the run row");
+        input.press("\r");
+        await until(() => output.text().includes("l land"), "the done run view");
+
+        input.press("l");
+        await until(() => output.text().includes(`Land ${RUN}?`), "the land confirmation");
+        input.press("\r");
+        await until(() => launches.length === 1, "the land launch");
+
+        input.press("p");
+        await pause();
+        expect(output.text()).not.toContain(`Publish ${RUN}?`);
+        expect(launches).toEqual([{ kind: "land", id: RUN }]);
+        input.press("q");
+      },
+      launcher,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+  });
+
   test("scenario: p is inert for other phases — an implementing run shows the notice and spawns nothing", async () => {
     const run = runState({ phase: "implementing" });
     let launches = 0;
