@@ -195,9 +195,10 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
   async function pushBranch(input: ForgePushInput): Promise<void> {
     const tokenValue = await token();
     const ref = `refs/heads/${input.branch}`;
+    // Publish runs in the human's terminal, so the push inherits their environment and a
+    // credential helper may prompt for input.
     const result = await run(["git", "push", input.remote, `${ref}:${ref}`], {
       cwd: input.dir,
-      env: { GIT_TERMINAL_PROMPT: "0" },
       timeoutMs: 120_000,
     });
     if (result.code !== 0) {

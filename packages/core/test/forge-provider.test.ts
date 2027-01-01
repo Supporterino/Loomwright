@@ -803,6 +803,19 @@ describe("github provider", () => {
     expect(DEFAULT_GITHUB_API_URL).toBe(["https://api", "github", "com"].join("."));
   });
 
+  test("pushBranch leaves terminal prompts enabled", async () => {
+    const envs: (Readonly<Record<string, string>> | undefined)[] = [];
+    const provider = createGitHubProvider({
+      token: "gho_test",
+      exec: async (command, options) => {
+        envs.push(options.env);
+        return { command, code: 0, stdout: "", stderr: "", timedOut: false, durationMs: 0 };
+      },
+    });
+    await provider.pushBranch({ dir: repoDir, remote: "upstream", branch: "change/h1" });
+    expect(envs).toEqual([undefined]);
+  });
+
   test("No bypass flag in the push argv", async () => {
     const captured: string[][] = [];
     const provider = createGitHubProvider({
