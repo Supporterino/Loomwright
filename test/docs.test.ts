@@ -1865,6 +1865,7 @@ describe("docs site", () => {
       "events.md",
       "deprecations.md",
       "runtime-adapters.md",
+      "forge.md",
       '"Development"',
       "writing-style.md",
       "development.md",
