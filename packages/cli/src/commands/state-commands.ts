@@ -11,10 +11,10 @@ import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { eventLogPath, lastCompleteSeq } from "@loomwright/core/events/jsonl";
 import { ExitCode } from "@loomwright/core/exit-codes";
-import { loadForgeState } from "@loomwright/core/forge/state";
+import { type ForgeState, loadForgeState } from "@loomwright/core/forge/state";
 import { CHANGE_ID } from "@loomwright/core/git/repo";
 import { type ActiveLock, driverAlive, readActive, readQueue } from "@loomwright/core/state/active";
-import { factoryDir, readOrCorrupt } from "@loomwright/core/state/files";
+import { type CorruptStateError, factoryDir, readOrCorrupt } from "@loomwright/core/state/files";
 import { loadRun, type RunState, scanRuns, type TaskState } from "@loomwright/core/state/run";
 import {
   formatTokens,
@@ -99,6 +99,36 @@ function hasCap(figures: BudgetFigures): boolean {
   return figures.cap.maxTokens !== undefined || figures.cap.maxCost !== undefined;
 }
 
+interface ForgeScan {
+  readonly entries: { readonly id: string; readonly state: ForgeState }[];
+  readonly corrupt: { readonly id: string; readonly error: CorruptStateError }[];
+}
+
+/** Every `.factory/forge/<id>.json`; unreadable files are listed, never fatal. */
+function scanForgeStates(root: string): ForgeScan {
+  const dir = factoryDir(root, "forge");
+  const entries: { id: string; state: ForgeState }[] = [];
+  const corrupt: { id: string; error: CorruptStateError }[] = [];
+  if (!existsSync(dir)) return { entries, corrupt };
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const id = f.slice(0, -".json".length);
+    const loaded = readOrCorrupt(() => loadForgeState(root, id));
+    if (loaded.corrupt !== undefined) corrupt.push({ id, error: loaded.corrupt });
+    else if (loaded.value !== undefined) entries.push({ id, state: loaded.value });
+  }
+  return { entries, corrupt };
+}
+
+function printForgePrs(io: Io, state: ForgeState): void {
+  for (const [repo, pr] of Object.entries(state.repos))
+    io.out(`  pr: ${repo} #${pr.number} ${pr.state} ${pr.url}`);
+}
+
+function printPublished(io: Io, id: string, state: ForgeState): void {
+  io.out(`published ${id}`);
+  printForgePrs(io, state);
+}
+
 /** One frame of `status`; `--watch` calls this with a collecting `Io`. */
 function renderStatus(io: Io, root: string, positionals: readonly string[]): void {
   // Corrupt state files are shown, not fatal: status is how they are found (audit P15).
@@ -107,10 +137,38 @@ function renderStatus(io: Io, root: string, positionals: readonly string[]): voi
   const queued = readOrCorrupt(() => readQueue(root));
   const queue = queued.value?.entries.map((e) => e.changeId) ?? [];
   const budgetConfig = loadBudgetConfig(root);
-  const { runs, corrupt } =
-    positionals.length > 0
-      ? { runs: [requireRun(root, changeId("status", positionals))], corrupt: [] }
-      : scanRuns(root);
+  let runs: RunState[];
+  let corrupt: { readonly id: string; readonly error: CorruptStateError }[];
+  let published: { readonly id: string; readonly state: ForgeState }[] = [];
+  let forgeCorrupt: { readonly id: string; readonly error: CorruptStateError }[] = [];
+  if (positionals.length > 0) {
+    const id = changeId("status", positionals);
+    const forge = readOrCorrupt(() => loadForgeState(root, id));
+    const run = loadRun(root, id);
+    if (run !== undefined) {
+      runs = [run];
+      corrupt = [];
+      if (forge.corrupt !== undefined) forgeCorrupt = [{ id, error: forge.corrupt }];
+    } else if (forge.value !== undefined) {
+      runs = [];
+      corrupt = [];
+      published = [{ id, state: forge.value }];
+    } else if (forge.corrupt !== undefined) {
+      runs = [];
+      corrupt = [];
+      forgeCorrupt = [{ id, error: forge.corrupt }];
+    } else {
+      throw new PreconditionError(`no change ${id} in this workspace`);
+    }
+  } else {
+    const scan = scanRuns(root);
+    runs = scan.runs;
+    corrupt = scan.corrupt;
+    const forgeScan = scanForgeStates(root);
+    forgeCorrupt = forgeScan.corrupt;
+    const runIds = new Set(runs.map((run) => run.id));
+    published = forgeScan.entries.filter((entry) => !runIds.has(entry.id));
+  }
 
   if (positionals.length === 0) {
     io.out(
@@ -130,12 +188,20 @@ function renderStatus(io: Io, root: string, positionals: readonly string[]): voi
       io.out(
         `usage: ${usageLine(workspaceUsage.total)} across ${workspaceUsage.changes} change${workspaceUsage.changes === 1 ? "" : "s"}, ${workspaceUsage.sessions} session${workspaceUsage.sessions === 1 ? "" : "s"}`,
       );
-    if (runs.length === 0 && corrupt.length === 0)
+    if (
+      runs.length === 0 &&
+      corrupt.length === 0 &&
+      published.length === 0 &&
+      forgeCorrupt.length === 0
+    )
       io.out('no changes yet (start one with `loomwright run "<request>"`)');
   }
   for (const run of runs) printRun(io, root, run, active, queue.indexOf(run.id), budgetConfig);
+  for (const entry of published) printPublished(io, entry.id, entry.state);
   for (const c of corrupt)
     io.out(`change ${c.id} — unreadable: ${c.error.message}\n  ${c.error.fix}`);
+  for (const c of forgeCorrupt)
+    io.out(`forge ${c.id} — unreadable: ${c.error.message}\n  ${c.error.fix}`);
 }
 
 function printRun(
@@ -188,9 +254,7 @@ function printRun(
   if (branches.length > 0) io.out(`  branches: ${branches.join(" · ")}`);
   try {
     const forge = loadForgeState(root, run.id);
-    if (forge !== undefined)
-      for (const [repo, pr] of Object.entries(forge.repos))
-        io.out(`  pr: ${repo} #${pr.number} ${pr.state} ${pr.url}`);
+    if (forge !== undefined) printForgePrs(io, forge);
   } catch {
     // A corrupt forge state only hides the PR lines; the rest of status stays readable (P15).
   }

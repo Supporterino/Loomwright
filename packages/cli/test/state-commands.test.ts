@@ -232,6 +232,23 @@ describe("status, retry and abort", () => {
     expect(all.out).toContain("  pr: server #12 open https://github.com/o/server/pull/12");
   });
 
+  test("Status text lists a landed change's PRs", async () => {
+    saveStatusForge(fx.root);
+    rmSync(runFile(fx.root, "add-x"));
+    const all = await cli(fx.root, "status");
+    expect(all.code).toBe(ExitCode.Ok);
+    expect(all.out).toContain("published add-x");
+    expect(all.out).toContain("  pr: server #12 open https://github.com/o/server/pull/12");
+    expect(all.out).toContain("  pr: web #3 merged https://github.com/o/web/pull/3");
+    expect(all.out).toContain("#12");
+    expect(all.out).toContain("open");
+    const one = await cli(fx.root, "status", "add-x");
+    expect(one.code).toBe(ExitCode.Ok);
+    expect(one.out).toContain("published add-x");
+    expect(one.out).toContain("  pr: server #12 open https://github.com/o/server/pull/12");
+    expect(one.out).toContain("  pr: web #3 merged https://github.com/o/web/pull/3");
+  });
+
   test("Status JSON stays compatible", async () => {
     saveStatusForge(fx.root);
     const result = await cli(fx.root, "status", "--json");
