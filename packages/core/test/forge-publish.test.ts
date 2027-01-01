@@ -60,7 +60,10 @@ function fakeForge(options: { rejectPush?: (input: ForgePushInput) => boolean } 
     async openChange(input) {
       opens.push(input);
       const existing = prs.get(input.repo);
-      if (existing !== undefined) return { ...existing.ref };
+      if (existing !== undefined) {
+        const descriptionChanged = existing.title !== input.title || existing.body !== input.body;
+        return Object.assign({}, existing.ref, { descriptionChanged });
+      }
       const number = next;
       next += 1;
       const ref: ForgeChangeRef = {
@@ -528,6 +531,26 @@ describe("publish orchestration", () => {
     expect(fake.prs.size).toBe(1);
     expect(outcome.upToDate).toBe(true);
     expect(outcome.repos[0]?.action).toBe("up-to-date");
+    expect(existsSync(join(fx.root, ".factory", "forge", `${ID}.published.json`))).toBe(false);
+  });
+
+  test("A legacy digest file is ignored and left untouched", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    markDone(fx.root, ["app"], report);
+    const fake = fakeForge();
+    await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    const legacyFile = join(fx.root, ".factory", "forge", `${ID}.published.json`);
+    const legacy = JSON.stringify({ version: 99, change: ID, repos: {} });
+    writeFiles(fx.root, { [`.factory/forge/${ID}.published.json`]: legacy });
+    const before = fake.updates.length;
+    const outcome = await publishForge(fx.root, config, ID, {
+      provider: fake.provider,
+      env: {},
+    });
+    expect(fake.updates.length).toBe(before);
+    expect(outcome.repos[0]?.action).toBe("up-to-date");
+    expect(readFileSync(legacyFile, "utf8")).toBe(legacy);
   });
 
   test("scenario: A draft PR stays draft", async () => {

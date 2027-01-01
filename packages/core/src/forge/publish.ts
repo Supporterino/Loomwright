@@ -1,7 +1,5 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { z } from "zod";
 import type { FactoryConfig, RepoConfig } from "../config/schema.ts";
 import { forgeSettings } from "../config/schema.ts";
 import { FactoryError, PreconditionError } from "../errors.ts";
@@ -10,7 +8,6 @@ import type { ExecOptions, ExecResult } from "../exec.ts";
 import { baseBranch } from "../git/change-repos.ts";
 import { AGENT_MARKER_ENV, LEGACY_AGENT_MARKER_ENV } from "../git/hooks.ts";
 import { changeBranch } from "../git/repo.ts";
-import { factoryDir, writeJsonAtomic } from "../state/files.ts";
 import { loadRun, type RunState } from "../state/run.ts";
 import { prBody, prTitle } from "./body.ts";
 import { orderRepos } from "./order.ts";
@@ -97,29 +94,22 @@ export function defaultForgeProvider(
   return provider;
 }
 
-const PublishedHashes = z.strictObject({
-  version: z.literal(1),
-  change: z.string(),
-  repos: z.record(z.string(), z.strictObject({ digest: z.string().regex(/^[0-9a-f]{64}$/) })),
-});
-type PublishedHashes = z.infer<typeof PublishedHashes>;
+interface DescribedChangeRef extends ForgeChangeRef {
+  readonly descriptionChanged?: boolean;
+  readonly title?: string;
+  readonly body?: string;
+}
 
-const publishedFile = (root: string, id: string): string =>
-  factoryDir(root, "forge", `${id}.published.json`);
-
-const digestOf = (title: string, body: string): string =>
-  createHash("sha256").update(`${title}\0${body}`, "utf8").digest("hex");
-
-function loadPublishedHashes(root: string, id: string): PublishedHashes | undefined {
-  const file = publishedFile(root, id);
-  if (!existsSync(file)) return undefined;
-  try {
-    const parsed = PublishedHashes.safeParse(JSON.parse(readFileSync(file, "utf8")));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    // The digest cache is advisory; a malformed file simply makes the next publish update.
-    return undefined;
+function descriptionDiffers(ref: ForgeChangeRef, title: string, body: string): boolean | undefined {
+  const described: DescribedChangeRef = ref;
+  if (described.descriptionChanged !== undefined) return described.descriptionChanged;
+  if (described.title !== undefined || described.body !== undefined) {
+    return (
+      (described.title !== undefined && described.title !== title) ||
+      (described.body !== undefined && described.body !== body)
+    );
   }
+  return undefined;
 }
 
 function errorMessage(err: unknown): string {
@@ -280,30 +270,8 @@ function planResult(plan: PlannedRepo, action: PublishAction): PublishRepoResult
   };
 }
 
-function dryRunResults(
-  plans: readonly PlannedRepo[],
-  state: ForgeState | undefined,
-  hashes: PublishedHashes | undefined,
-  reportText: string,
-  id: string,
-  title: string,
-): readonly PublishRepoResult[] {
-  const urls = urlsFromState(state);
-  const allKnown = plans.every((plan) => urls.has(plan.repo.name));
-  return plans.map((plan) => {
-    if (plan.existing === undefined) return planResult(plan, "create");
-    if (!allKnown) return planResult(plan, "update");
-    const body = prBody(reportText, {
-      change: id,
-      repo: plan.repo.name,
-      siblings: siblingsFor(urls, plan.repo.name),
-    });
-    const digest = digestOf(title, body);
-    const previous = hashes?.repos[plan.repo.name]?.digest;
-    const action: PublishAction =
-      previous !== undefined && previous === digest ? "up-to-date" : "update";
-    return planResult(plan, action);
-  });
+function dryRunResults(plans: readonly PlannedRepo[]): readonly PublishRepoResult[] {
+  return plans.map((plan) => planResult(plan, plan.existing === undefined ? "create" : "update"));
 }
 
 function pushFailure(id: string, plan: PlannedRepo, err: unknown): PreconditionError {
@@ -372,11 +340,10 @@ export async function publishForge(
   const providerName = config.forge.provider;
   const title = prTitle(reportText, id);
   const plans = await planRepos(root, config, id, run, state, options);
-  const hashes = loadPublishedHashes(root, id);
   const dryRun = options.dryRun === true;
 
   if (dryRun) {
-    const results = dryRunResults(plans, state, hashes, reportText, id, title);
+    const results = dryRunResults(plans);
     return {
       id,
       provider: providerName,
@@ -404,6 +371,7 @@ export async function publishForge(
   const urls = urlsFromState(state);
   const refs = new Map<string, ForgeChangeRef>();
   const sentBodies = new Map<string, string>();
+  const descriptionDiffs = new Map<string, boolean | undefined>();
   const created = new Set<string>();
   const actualDrafts = new Map<string, boolean>();
   const notes = new Map<string, string>();
@@ -430,6 +398,7 @@ export async function publishForge(
     });
     refs.set(name, ref);
     sentBodies.set(name, body);
+    descriptionDiffs.set(name, descriptionDiffers(ref, title, body));
     urls.set(name, ref.url);
     if (plan.existing === undefined) created.add(name);
     const actual = ref.draft ?? openDraft;
@@ -440,7 +409,6 @@ export async function publishForge(
 
   const results: PublishRepoResult[] = [];
   const entries: Record<string, ForgeRepoState> = {};
-  const nextHashes: Record<string, { digest: string }> = { ...(hashes?.repos ?? {}) };
 
   for (const plan of plans) {
     const name = plan.repo.name;
@@ -451,12 +419,7 @@ export async function publishForge(
       repo: name,
       siblings: siblingsFor(urls, name),
     });
-    const digest = digestOf(title, finalBody);
-    const previousDigest = hashes?.repos[name]?.digest;
-    const existing = plan.existing !== undefined;
-    const needsUpdate =
-      sentBodies.get(name) !== finalBody ||
-      (existing && (previousDigest === undefined || previousDigest !== digest));
+    const needsUpdate = sentBodies.get(name) !== finalBody || descriptionDiffs.get(name) === true;
     if (needsUpdate) {
       await provider.updateDescription({
         repo: name,
@@ -494,20 +457,11 @@ export async function publishForge(
       state: ref.state,
       draft,
     };
-    nextHashes[name] = { digest };
   }
 
   const nextState = plannedState(id, providerName, state, entries);
   if (state === undefined || JSON.stringify(state) !== JSON.stringify(nextState)) {
     saveForgeState(root, nextState);
-  }
-  const nextHashState: PublishedHashes = {
-    version: 1,
-    change: id,
-    repos: nextHashes,
-  };
-  if (hashes === undefined || JSON.stringify(hashes) !== JSON.stringify(nextHashState)) {
-    writeJsonAtomic(publishedFile(root, id), nextHashState);
   }
 
   emitForgeEvents(root, id, providerName, results);
