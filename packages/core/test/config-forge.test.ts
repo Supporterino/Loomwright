@@ -139,6 +139,25 @@ describe("forge config", () => {
     expect(err.details.some((i) => i.includes("token"))).toBe(true);
   });
 
+  test("an unknown repo in forge.repos is rejected", () => {
+    const err = rejected({ forge: { enabled: true, repos: { servr: { remote: "upstream" } } } });
+    expect(err.exitCode).toBe(ExitCode.ConfigInvalid);
+    expect(err.details.some((i) => i.startsWith("forge.repos.servr:"))).toBe(true);
+    expect(err.details.some((i) => i.includes('unknown repo "servr"'))).toBe(true);
+  });
+
+  test("forge.repos accepts the orchestration repo name", () => {
+    const config = parse({
+      layout: "submodules",
+      repos: [
+        { name: "ai", path: ".", role: "orchestration", languages: [] },
+        { name: "server", path: "repos/server", languages: ["typescript"] },
+      ],
+      forge: { enabled: true, repos: { ai: { remote: "upstream" }, server: {} } },
+    });
+    expect(forgeSettings(config, "ai").remote).toBe("upstream");
+  });
+
   // scenario: the rendered config shows the new block
   test("scenario: the rendered config shows the new block", () => {
     const detection: Detection = {

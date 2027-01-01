@@ -623,6 +623,11 @@ export const FactoryConfig = FactoryConfigBase.superRefine((cfg, ctx) => {
       issue(["models", "repos", repoName], `unknown code repo "${repoName}"`);
     }
   }
+  for (const repoName of Object.keys(cfg.forge.repos)) {
+    if (!names.has(repoName)) {
+      issue(["forge", "repos", repoName], `unknown repo "${repoName}"`);
+    }
+  }
 
   const agentIds = new Set<string>();
   for (const [i, agent] of cfg.agents.entries()) {
