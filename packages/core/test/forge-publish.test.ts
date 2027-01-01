@@ -574,6 +574,54 @@ describe("publish orchestration", () => {
     expect(readFileSync(legacyFile, "utf8")).toBe(legacy);
   });
 
+  test("scenario: A stale stored PR is replaced and opens a new PR", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    markDone(fx.root, ["app"], report);
+    const fake = fakeForge();
+    await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    fake.prs.delete("app");
+    const before = eventsOfType(readEvents(fx.root), "forge.pr.opened").length;
+    const outcome = await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    expect(outcome.repos[0]?.action).toBe("create");
+    expect(outcome.repos[0]?.number).toBe(2);
+    expect(eventsOfType(readEvents(fx.root), "forge.pr.opened")).toHaveLength(before + 1);
+    expect(loadForgeState(fx.root, ID)?.repos.app?.number).toBe(2);
+  });
+
+  test("scenario: A missing state file recognises the existing PR", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    markDone(fx.root, ["app"], report);
+    const fake = fakeForge();
+    await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    rmSync(join(fx.root, ".factory", "forge", `${ID}.json`));
+    writeFiles(fx.root, { [`.factory/reports/${ID}.md`]: "# Updated\n\nNew report.\n" });
+    const before = eventsOfType(readEvents(fx.root), "forge.pr.opened").length;
+    const outcome = await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    expect(outcome.repos[0]?.action).toBe("update");
+    expect(eventsOfType(readEvents(fx.root), "forge.pr.opened")).toHaveLength(before);
+    expect(loadForgeState(fx.root, ID)?.repos.app?.number).toBe(1);
+  });
+
+  test("scenario: A stale stored draft does not force --no-draft to draft", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    markDone(fx.root, ["app"], report);
+    const fake = fakeForge();
+    await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    fake.prs.delete("app");
+    const outcome = await publishForge(fx.root, config, ID, {
+      provider: fake.provider,
+      draft: false,
+      env: {},
+    });
+    expect(fake.opens.at(-1)?.draft).toBe(false);
+    expect(outcome.repos[0]?.draft).toBe(false);
+    expect(outcome.repos[0]?.note).toBeUndefined();
+    expect(loadForgeState(fx.root, ID)?.repos.app?.draft).toBe(false);
+  });
+
   test("scenario: A draft PR stays draft", async () => {
     fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
     const config = configForge(fx);

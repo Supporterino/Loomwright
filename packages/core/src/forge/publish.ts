@@ -100,6 +100,25 @@ interface DescribedChangeRef extends ForgeChangeRef {
   readonly body?: string;
 }
 
+interface OpenedChangeRef extends DescribedChangeRef {
+  readonly created?: boolean;
+}
+
+// Providers that omit `created` are recognised by their existing-PR markers or a new PR number.
+function openCreated(ref: ForgeChangeRef, existing: ForgeRepoState | undefined): boolean {
+  const opened: OpenedChangeRef = ref;
+  if (opened.created !== undefined) return opened.created;
+  if (existing !== undefined && ref.number !== existing.number) return true;
+  if (
+    opened.descriptionChanged !== undefined ||
+    opened.title !== undefined ||
+    opened.body !== undefined
+  ) {
+    return false;
+  }
+  return existing === undefined;
+}
+
 function descriptionDiffers(ref: ForgeChangeRef, title: string, body: string): boolean | undefined {
   const described: DescribedChangeRef = ref;
   if (described.descriptionChanged !== undefined) return described.descriptionChanged;
@@ -383,7 +402,6 @@ export async function publishForge(
       repo: name,
       siblings: siblingsFor(urls, name),
     });
-    const openDraft = plan.existing?.draft ?? plan.draft;
     const ref = await provider.openChange({
       repo: name,
       dir: plan.dir,
@@ -392,7 +410,7 @@ export async function publishForge(
       base: plan.base,
       title,
       body,
-      draft: openDraft,
+      draft: plan.draft,
       labels: plan.labels,
       reviewers: plan.reviewers,
     });
@@ -400,8 +418,9 @@ export async function publishForge(
     sentBodies.set(name, body);
     descriptionDiffs.set(name, descriptionDiffers(ref, title, body));
     urls.set(name, ref.url);
-    if (plan.existing === undefined) created.add(name);
-    const actual = ref.draft ?? openDraft;
+    const opened = openCreated(ref, plan.existing);
+    if (opened) created.add(name);
+    const actual = ref.draft ?? (opened ? plan.draft : (plan.existing?.draft ?? plan.draft));
     actualDrafts.set(name, actual);
     const note = draftNote(actual, plan.draft);
     if (note !== undefined) notes.set(name, note);
