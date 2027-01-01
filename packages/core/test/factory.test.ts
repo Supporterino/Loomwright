@@ -197,6 +197,35 @@ describe("Factory read API", () => {
     ]);
   });
 
+  test("status() reports corrupt and unknown-version forge state in corrupt", async () => {
+    installWorkspace(fx.root);
+    saveRun(fx.root, newRun("h1", "Published", "paused"));
+    const file = join(fx.root, ".factory/forge/h1.json");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "{not json");
+    const factory = await open(fx.root);
+
+    const corrupt = await factory.status();
+    expect(corrupt.runs[0]?.forge).toBeUndefined();
+    expect(corrupt.corrupt).toEqual([
+      { id: "h1", file: ".factory/forge/h1.json", error: expect.stringContaining("is corrupt") },
+    ]);
+
+    writeFileSync(
+      file,
+      JSON.stringify({ version: 99, change: "h1", provider: "github", repos: {} }),
+    );
+    const unknownVersion = await factory.status();
+    expect(unknownVersion.runs[0]?.forge).toBeUndefined();
+    expect(unknownVersion.corrupt).toEqual([
+      {
+        id: "h1",
+        file: ".factory/forge/h1.json",
+        error: expect.stringContaining("unsupported version 99"),
+      },
+    ]);
+  });
+
   test("listRuns() returns the parseable runs and omits the corrupt one", async () => {
     installWorkspace(fx.root);
     saveRun(fx.root, newRun("alpha", "First", "paused"));

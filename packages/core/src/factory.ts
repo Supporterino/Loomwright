@@ -394,17 +394,23 @@ function createFactory(
         queue,
         ...(changeId === undefined ? { workspaceUsage: summarizeWorkspaceUsage(root) } : {}),
         runs: scan.runs.map((run) => {
-          const forgeState = readOrCorrupt(() => loadForgeState(root, run.id)).value;
+          const forgeState = readOrCorrupt(() => loadForgeState(root, run.id));
+          if (forgeState.corrupt !== undefined)
+            corrupt.push({
+              id: run.id,
+              file: forgeState.corrupt.file,
+              error: forgeState.corrupt.message,
+            });
           return {
             ...run,
             usage: summarizeUsage(root, run.id),
             budget: runBudgetStatus(root, run.id, budgetConfig, run),
-            ...(forgeState === undefined
+            ...(forgeState.value === undefined
               ? {}
               : {
                   forge: {
-                    provider: forgeState.provider,
-                    repos: Object.entries(forgeState.repos).map(([repo, pr]) => ({
+                    provider: forgeState.value.provider,
+                    repos: Object.entries(forgeState.value.repos).map(([repo, pr]) => ({
                       repo,
                       number: pr.number,
                       state: pr.state,

@@ -303,8 +303,10 @@ describe("status, retry and abort", () => {
     expect(text.out).not.toContain("pr:");
     const json = JSON.parse((await cli(fx.root, "status", "add-x", "--json")).out) as {
       runs: { id: string; forge?: unknown }[];
+      corrupt: { id?: string; file?: string; error: string }[];
     };
     expect(json.runs[0]?.forge).toBeUndefined();
+    expect(json.corrupt.some((entry) => entry.id === "add-x")).toBe(true);
   });
 
   test("status --json resolves the workspace root from a subdirectory", async () => {
