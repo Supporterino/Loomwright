@@ -26,7 +26,7 @@ import { assertRunId, Command, type RunEvent } from "./events/protocol.ts";
 import { readEventLines, type SkipReason } from "./events/reader.ts";
 import { openStandaloneEvents } from "./events/standalone.ts";
 import { tailEvents } from "./events/tailer.ts";
-import { loadForgeState } from "./forge/state.ts";
+import { type ForgeState, loadForgeState } from "./forge/state.ts";
 import { LOCK_FILE } from "./lock/lock.ts";
 import { pruneLogs } from "./logs/log.ts";
 import { applyAnswerCommand } from "./pipeline/answer.ts";
@@ -97,6 +97,11 @@ export interface StatusForge {
   readonly repos: readonly StatusForgeRepo[];
 }
 
+/** Stored forge state whose run record is gone (landed or cleaned up). */
+export interface StatusPublished extends StatusForge {
+  readonly id: string;
+}
+
 export interface StatusDocument {
   readonly active: ActiveLock | null;
   readonly driverAlive: boolean;
@@ -110,6 +115,8 @@ export interface StatusDocument {
     forge?: StatusForge;
   })[];
   readonly corrupt: { file?: string; id?: string; error: string }[];
+  /** Forge state for changes without a run record; omitted when empty. */
+  readonly published?: readonly StatusPublished[];
 }
 
 export interface EventQuery {
@@ -255,6 +262,18 @@ function worktreesOf(root: string, id: string): string[] {
     );
 }
 
+function statusForge(state: ForgeState): StatusForge {
+  return {
+    provider: state.provider,
+    repos: Object.entries(state.repos).map(([repo, pr]) => ({
+      repo,
+      number: pr.number,
+      state: pr.state,
+      url: pr.url,
+    })),
+  };
+}
+
 interface PipelineCommandOptions {
   readonly clarify?: boolean;
   readonly oneOffBudget?: OneOffBudget;
@@ -388,39 +407,52 @@ function createFactory(
         // Status stays readable in an uninitialised workspace or with a broken config.
         budgetConfig = undefined;
       }
+      const runIds = new Set(scan.runs.map((run) => run.id));
+      const runs = scan.runs.map((run) => {
+        const forgeState = readOrCorrupt(() => loadForgeState(root, run.id));
+        if (forgeState.corrupt !== undefined)
+          corrupt.push({
+            id: run.id,
+            file: forgeState.corrupt.file,
+            error: forgeState.corrupt.message,
+          });
+        return {
+          ...run,
+          usage: summarizeUsage(root, run.id),
+          budget: runBudgetStatus(root, run.id, budgetConfig, run),
+          ...(forgeState.value === undefined ? {} : { forge: statusForge(forgeState.value) }),
+        };
+      });
+      const published: StatusPublished[] = [];
+      const forgeDir = factoryDir(root, "forge");
+      if (existsSync(forgeDir)) {
+        for (const file of readdirSync(forgeDir)
+          .filter((name) => name.endsWith(".json"))
+          .sort()) {
+          const id = file.slice(0, -".json".length);
+          if (runIds.has(id)) continue;
+          const forgeState = readOrCorrupt(() => loadForgeState(root, id));
+          if (forgeState.corrupt !== undefined) {
+            corrupt.push({
+              id,
+              file: forgeState.corrupt.file,
+              error: forgeState.corrupt.message,
+            });
+            continue;
+          }
+          if (forgeState.value === undefined) continue;
+          const forge = statusForge(forgeState.value);
+          published.push({ id, provider: forge.provider, repos: forge.repos });
+        }
+      }
       return {
         active: active ?? null,
         driverAlive: active === undefined ? false : driverAlive(active),
         queue,
         ...(changeId === undefined ? { workspaceUsage: summarizeWorkspaceUsage(root) } : {}),
-        runs: scan.runs.map((run) => {
-          const forgeState = readOrCorrupt(() => loadForgeState(root, run.id));
-          if (forgeState.corrupt !== undefined)
-            corrupt.push({
-              id: run.id,
-              file: forgeState.corrupt.file,
-              error: forgeState.corrupt.message,
-            });
-          return {
-            ...run,
-            usage: summarizeUsage(root, run.id),
-            budget: runBudgetStatus(root, run.id, budgetConfig, run),
-            ...(forgeState.value === undefined
-              ? {}
-              : {
-                  forge: {
-                    provider: forgeState.value.provider,
-                    repos: Object.entries(forgeState.value.repos).map(([repo, pr]) => ({
-                      repo,
-                      number: pr.number,
-                      state: pr.state,
-                      url: pr.url,
-                    })),
-                  },
-                }),
-          };
-        }),
+        runs,
         corrupt,
+        ...(published.length > 0 ? { published } : {}),
       };
     },
 

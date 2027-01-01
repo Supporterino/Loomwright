@@ -37,15 +37,15 @@ async function waitFor(predicate: () => boolean, ms = 20_000): Promise<void> {
   }
 }
 
-function saveStatusForge(root: string): void {
+function saveStatusForge(root: string, change = "add-x"): void {
   const state: ForgeState = {
     version: FORGE_STATE_VERSION,
-    change: "add-x",
+    change,
     provider: "github",
     repos: {
       server: {
         remote: "origin",
-        branch: "change/add-x",
+        branch: `change/${change}`,
         base: "main",
         number: 12,
         url: "https://github.com/o/server/pull/12",
@@ -54,7 +54,7 @@ function saveStatusForge(root: string): void {
       },
       web: {
         remote: "origin",
-        branch: "change/add-x",
+        branch: `change/${change}`,
         base: "main",
         number: 3,
         url: "https://github.com/o/web/pull/3",
@@ -280,6 +280,57 @@ describe("status, retry and abort", () => {
     });
     const other = json.runs.find((run) => run.id === "next-thing");
     expect(other?.forge).toBeUndefined();
+
+    saveStatusForge(fx.root, "landed");
+    const withPublished = JSON.parse((await cli(fx.root, "status", "--json")).out) as {
+      runs: { id: string; forge?: unknown }[];
+      published?: { id: string }[];
+    };
+    expect(Object.keys(withPublished)).toEqual([
+      "active",
+      "driverAlive",
+      "queue",
+      "workspaceUsage",
+      "runs",
+      "corrupt",
+      "published",
+    ]);
+    expect(withPublished.runs.find((run) => run.id === "add-x")?.forge).toBeDefined();
+    expect(withPublished.published?.map((entry) => entry.id)).toEqual(["landed"]);
+  });
+
+  test("Status JSON lists forge state without a run record", async () => {
+    saveStatusForge(fx.root, "landed");
+    const result = await cli(fx.root, "status", "--json");
+    expect(result.code).toBe(ExitCode.Ok);
+    const json = JSON.parse(result.out) as {
+      runs: { id: string }[];
+      published?: {
+        id: string;
+        provider: string;
+        repos: { repo: string; number: number; state: string; url: string }[];
+      }[];
+    };
+    expect(Object.keys(json)).toEqual([
+      "active",
+      "driverAlive",
+      "queue",
+      "workspaceUsage",
+      "runs",
+      "corrupt",
+      "published",
+    ]);
+    expect(json.runs.some((run) => run.id === "landed")).toBe(false);
+    expect(json.published).toEqual([
+      {
+        id: "landed",
+        provider: "github",
+        repos: [
+          { repo: "server", number: 12, state: "open", url: "https://github.com/o/server/pull/12" },
+          { repo: "web", number: 3, state: "merged", url: "https://github.com/o/web/pull/3" },
+        ],
+      },
+    ]);
   });
 
   test("Status works offline", async () => {

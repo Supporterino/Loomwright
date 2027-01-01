@@ -34,6 +34,7 @@ import {
   openReadOnly,
   type StatusDocument,
 } from "../src/factory.ts";
+import { FORGE_STATE_VERSION, saveForgeState } from "../src/forge/state.ts";
 import { Pipeline } from "../src/pipeline/context.ts";
 import { quickTask } from "../src/pipeline/quick.ts";
 import type { Usage } from "../src/runtime/types.ts";
@@ -222,6 +223,89 @@ describe("Factory read API", () => {
         id: "h1",
         file: ".factory/forge/h1.json",
         error: expect.stringContaining("unsupported version 99"),
+      },
+    ]);
+  });
+
+  test("Status JSON lists forge state without a run record", async () => {
+    installWorkspace(fx.root);
+    saveRun(fx.root, newRun("live", "Live", "paused"));
+    saveForgeState(fx.root, {
+      version: FORGE_STATE_VERSION,
+      change: "live",
+      provider: "github",
+      repos: {
+        live: {
+          remote: "origin",
+          branch: "change/live",
+          base: "main",
+          number: 4,
+          url: "https://github.com/o/live/pull/4",
+          state: "open",
+          draft: true,
+        },
+      },
+    });
+    saveForgeState(fx.root, {
+      version: FORGE_STATE_VERSION,
+      change: "landed",
+      provider: "github",
+      repos: {
+        server: {
+          remote: "origin",
+          branch: "change/landed",
+          base: "main",
+          number: 12,
+          url: "https://github.com/o/server/pull/12",
+          state: "open",
+          draft: true,
+        },
+      },
+    });
+    const factory = await open(fx.root);
+
+    const doc = await factory.status();
+    expect(doc.runs.map((run) => run.id)).toEqual(["live"]);
+    expect(doc.runs[0]?.forge?.provider).toBe("github");
+    expect(doc.published).toEqual([
+      {
+        id: "landed",
+        provider: "github",
+        repos: [
+          {
+            repo: "server",
+            number: 12,
+            state: "open",
+            url: "https://github.com/o/server/pull/12",
+          },
+        ],
+      },
+    ]);
+    expect(Object.keys(doc)).toEqual([
+      "active",
+      "driverAlive",
+      "queue",
+      "workspaceUsage",
+      "runs",
+      "corrupt",
+      "published",
+    ]);
+  });
+
+  test("a corrupt forge file without a run record goes to corrupt, not published", async () => {
+    installWorkspace(fx.root);
+    const file = join(fx.root, ".factory/forge/landed.json");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "{not json");
+    const factory = await open(fx.root);
+
+    const doc = await factory.status();
+    expect(doc.published).toBeUndefined();
+    expect(doc.corrupt).toEqual([
+      {
+        id: "landed",
+        file: ".factory/forge/landed.json",
+        error: expect.stringContaining("is corrupt"),
       },
     ]);
   });
