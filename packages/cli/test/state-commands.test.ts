@@ -369,12 +369,34 @@ describe("status, retry and abort", () => {
     expect(text.code).toBe(ExitCode.Ok);
     expect(text.out).toContain("change add-x — paused");
     expect(text.out).not.toContain("pr:");
+    expect(text.out).toContain("forge add-x — unreadable: .factory/forge/add-x.json is corrupt");
+    expect(text.out).toContain("fix or delete .factory/forge/<id>.json");
+    const all = await cli(fx.root, "status");
+    expect(all.code).toBe(ExitCode.Ok);
+    expect(all.out).toContain("forge add-x — unreadable: .factory/forge/add-x.json is corrupt");
     const json = JSON.parse((await cli(fx.root, "status", "add-x", "--json")).out) as {
       runs: { id: string; forge?: unknown }[];
       corrupt: { id?: string; file?: string; error: string }[];
     };
     expect(json.runs[0]?.forge).toBeUndefined();
     expect(json.corrupt.some((entry) => entry.id === "add-x")).toBe(true);
+  });
+
+  test("an unreadable or unknown-version forge file is reported as corrupt state", async () => {
+    const forgeDir = join(fx.root, ".factory", "forge");
+    mkdirSync(forgeDir, { recursive: true });
+    writeFileSync(join(forgeDir, "add-x.json"), JSON.stringify({ version: 999 }));
+    const text = await cli(fx.root, "status", "add-x");
+    expect(text.code).toBe(ExitCode.Ok);
+    expect(text.out).toContain(
+      "forge add-x — unreadable: .factory/forge/add-x.json is corrupt (unsupported version 999",
+    );
+    expect(text.out).toContain("upgrade Loomwright to read this file");
+    const all = await cli(fx.root, "status");
+    expect(all.code).toBe(ExitCode.Ok);
+    expect(all.out).toContain(
+      "forge add-x — unreadable: .factory/forge/add-x.json is corrupt (unsupported version 999",
+    );
   });
 
   test("status --json resolves the workspace root from a subdirectory", async () => {

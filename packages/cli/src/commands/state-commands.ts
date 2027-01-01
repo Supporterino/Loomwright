@@ -143,30 +143,32 @@ function renderStatus(io: Io, root: string, positionals: readonly string[]): voi
   let forgeCorrupt: { readonly id: string; readonly error: CorruptStateError }[] = [];
   if (positionals.length > 0) {
     const id = changeId("status", positionals);
-    const forge = readOrCorrupt(() => loadForgeState(root, id));
     const run = loadRun(root, id);
     if (run !== undefined) {
       runs = [run];
       corrupt = [];
-      if (forge.corrupt !== undefined) forgeCorrupt = [{ id, error: forge.corrupt }];
-    } else if (forge.value !== undefined) {
-      runs = [];
-      corrupt = [];
-      published = [{ id, state: forge.value }];
-    } else if (forge.corrupt !== undefined) {
-      runs = [];
-      corrupt = [];
-      forgeCorrupt = [{ id, error: forge.corrupt }];
     } else {
-      throw new PreconditionError(`no change ${id} in this workspace`);
+      const forge = readOrCorrupt(() => loadForgeState(root, id));
+      if (forge.value !== undefined) {
+        runs = [];
+        corrupt = [];
+        published = [{ id, state: forge.value }];
+      } else if (forge.corrupt !== undefined) {
+        runs = [];
+        corrupt = [];
+        forgeCorrupt = [{ id, error: forge.corrupt }];
+      } else {
+        throw new PreconditionError(`no change ${id} in this workspace`);
+      }
     }
   } else {
     const scan = scanRuns(root);
     runs = scan.runs;
     corrupt = scan.corrupt;
-    const forgeScan = scanForgeStates(root);
-    forgeCorrupt = forgeScan.corrupt;
     const runIds = new Set(runs.map((run) => run.id));
+    const forgeScan = scanForgeStates(root);
+    // A run's own corrupt forge file is printed under that run by printRun.
+    forgeCorrupt = forgeScan.corrupt.filter((c) => !runIds.has(c.id));
     published = forgeScan.entries.filter((entry) => !runIds.has(entry.id));
   }
 
@@ -252,12 +254,10 @@ function printRun(
     ([repo, b]) => `${repo} ${b.branch} @${b.base.slice(0, 12)}`,
   );
   if (branches.length > 0) io.out(`  branches: ${branches.join(" · ")}`);
-  try {
-    const forge = loadForgeState(root, run.id);
-    if (forge !== undefined) printForgePrs(io, forge);
-  } catch {
-    // A corrupt forge state only hides the PR lines; the rest of status stays readable (P15).
-  }
+  const forge = readOrCorrupt(() => loadForgeState(root, run.id));
+  if (forge.value !== undefined) printForgePrs(io, forge.value);
+  else if (forge.corrupt !== undefined)
+    io.out(`forge ${run.id} — unreadable: ${forge.corrupt.message}\n  ${forge.corrupt.fix}`);
   if (run.reviewRound > 0)
     io.out(
       `  review round: ${run.reviewRound}${run.reReview.length > 0 ? ` (${run.reReview.join(", ")} queued for another pass)` : ""}`,
