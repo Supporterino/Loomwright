@@ -459,6 +459,82 @@ describe("github provider", () => {
     for (const call of calls) expect(call.authorization).toBe("Bearer gho_test");
   });
 
+  test("listMergedSince paginates beyond the first page of closed PRs", async () => {
+    const { transport, requests } = fakeTransport((request) => {
+      if (request.method === "GET" && request.url.pathname === "/repos/acme/app/pulls") {
+        const page = request.url.searchParams.get("page");
+        if (page === "1") {
+          return jsonResponse(
+            Array.from({ length: 100 }, (_, index) =>
+              pullPayload({
+                number: 1000 - index,
+                state: "closed",
+                merged_at: "2027-01-03T00:00:00Z",
+                updated_at: "2027-01-05T00:00:00Z",
+                draft: false,
+              }),
+            ),
+          );
+        }
+        return jsonResponse([
+          pullPayload({
+            number: 9,
+            state: "closed",
+            merged_at: "2027-01-02T00:00:00Z",
+            updated_at: "2027-01-04T00:00:00Z",
+            draft: false,
+          }),
+        ]);
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+    const provider = providerFor(transport);
+    const merged = await provider.listMergedSince({
+      repo: "api",
+      dir: repoDir,
+      remote: "origin",
+      since: "2027-01-01T00:00:00Z",
+    });
+    expect(merged.map((ref) => ref.number)).toContain(9);
+    expect(requests).toHaveLength(2);
+  });
+
+  test("listMergedSince compares merged_at as instants across precision and offsets", async () => {
+    const { transport } = fakeTransport((request) => {
+      if (request.method === "GET" && request.url.pathname === "/repos/acme/app/pulls") {
+        return jsonResponse([
+          pullPayload({
+            number: 1,
+            state: "closed",
+            merged_at: "2027-01-01T00:00:00.000Z",
+            draft: false,
+          }),
+          pullPayload({
+            number: 2,
+            state: "closed",
+            merged_at: "2027-01-01T01:00:00+01:00",
+            draft: false,
+          }),
+          pullPayload({
+            number: 3,
+            state: "closed",
+            merged_at: "2026-12-31T23:59:59.999Z",
+            draft: false,
+          }),
+        ]);
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+    const provider = providerFor(transport);
+    const merged = await provider.listMergedSince({
+      repo: "api",
+      dir: repoDir,
+      remote: "origin",
+      since: "2027-01-01T00:00:00Z",
+    });
+    expect(merged.map((ref) => ref.number)).toEqual([1, 2]);
+  });
+
   test("openChange reuses an existing PR when the description is unchanged", async () => {
     const { transport, requests } = fakeTransport((request) => {
       if (request.method === "GET") {

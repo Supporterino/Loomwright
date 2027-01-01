@@ -21,6 +21,9 @@ export const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 /** Per-request timeout for the GitHub REST transport. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/** Page size for the closed pull request listing (`listMergedSince`). */
+const PR_PAGE_SIZE = 100;
+
 export type GitHubTransport = (
   input: string | URL | Request,
   init?: RequestInit,
@@ -48,6 +51,7 @@ const PullStateSchema = z.object({
   state: z.string(),
   merged: z.boolean().optional(),
   merged_at: z.string().nullable().optional(),
+  updated_at: z.string().optional(),
 });
 type PullStateFields = z.infer<typeof PullStateSchema>;
 
@@ -277,19 +281,38 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
   async function listMergedSince(input: ForgeMergedSinceInput): Promise<ForgeChangeRef[]> {
     const tokenValue = await token();
     const { owner, repo } = await target(input);
-    const response = await send(
-      tokenValue,
-      "GET",
-      apiPath(owner, repo, "/pulls?state=closed&sort=updated&direction=desc"),
-    );
-    const pulls = await parse(response, PullListSchema, "merged pull request list");
-    return pulls
-      .filter((pull) => {
-        if (stateOf(pull) !== "merged") return false;
+    const sinceMs = Date.parse(input.since);
+    if (Number.isNaN(sinceMs)) {
+      throw new PreconditionError(`invalid ISO timestamp for since: ${input.since}`);
+    }
+    const merged: ForgeChangeRef[] = [];
+    for (let page = 1; ; page += 1) {
+      const response = await send(
+        tokenValue,
+        "GET",
+        apiPath(
+          owner,
+          repo,
+          `/pulls?state=closed&sort=updated&direction=desc&per_page=${PR_PAGE_SIZE}&page=${page}`,
+        ),
+      );
+      const pulls = await parse(response, PullListSchema, "merged pull request list");
+      for (const pull of pulls) {
+        if (stateOf(pull) !== "merged") continue;
         const mergedAt = pull.merged_at;
-        return mergedAt !== null && mergedAt !== undefined && mergedAt >= input.since;
-      })
-      .map((pull) => toRef(input.repo, pull));
+        if (mergedAt === null || mergedAt === undefined) continue;
+        const mergedMs = Date.parse(mergedAt);
+        if (!Number.isNaN(mergedMs) && mergedMs >= sinceMs) merged.push(toRef(input.repo, pull));
+      }
+      if (pulls.length < PR_PAGE_SIZE) break;
+      // Sorted by updated desc and updated_at >= merged_at, so once the oldest updated PR on
+      // this page predates `since`, no later page can hold a merge at or after it.
+      const oldest = pulls[pulls.length - 1];
+      const updatedMs =
+        oldest?.updated_at === undefined ? Number.NaN : Date.parse(oldest.updated_at);
+      if (!Number.isNaN(updatedMs) && updatedMs < sinceMs) break;
+    }
+    return merged;
   }
 
   const provider: ForgeProvider = {
