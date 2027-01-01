@@ -770,6 +770,33 @@ describe("github provider", () => {
     expect(caught.message).toContain("origin");
   });
 
+  test("pushBranch redacts credentials and the token from failed push stderr", async () => {
+    const token = "gho_secret_token_value";
+    const provider = createGitHubProvider({
+      token,
+      exec: async (command) => ({
+        command,
+        code: 1,
+        stdout: "",
+        stderr: `fatal: unable to access 'https://user:remote_password@github.com/acme/app.git/': authentication failed for ${token}`,
+        timedOut: false,
+        durationMs: 1,
+      }),
+    });
+    let caught: unknown;
+    try {
+      await provider.pushBranch({ dir: repoDir, remote: "origin", branch: "change/h1" });
+    } catch (err) {
+      caught = err;
+    }
+    if (!(caught instanceof PreconditionError)) throw new Error("expected PreconditionError");
+    const text = `${caught.message} ${caught.details.join(" ")}`;
+    expect(text).not.toContain("remote_password");
+    expect(text).not.toContain("user:");
+    expect(text).not.toContain(token);
+    expect(text).toContain("origin");
+  });
+
   test("Commands do not import the client", () => {
     const packagesRoot = join(import.meta.dir, "../..");
     const githubFile = join(packagesRoot, "core", "src", "forge", "github.ts");

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PreconditionError } from "../errors.ts";
 import { type ExecOptions, type ExecResult, exec } from "../exec.ts";
+import { redact as redactSecrets, secretEnvValues } from "../logs/redact.ts";
 import { type ForgeAuthMode, resolveToken } from "./auth.ts";
 import type {
   ForgeChangeInput,
@@ -84,7 +85,8 @@ function toRef(repoName: string, pull: Pull, draftFallback?: boolean): ForgeChan
 }
 
 function redact(text: string, token: string): string {
-  return token === "" ? text : text.split(token).join("***");
+  const values = secretEnvValues(process.env);
+  return redactSecrets(text, token === "" ? values : [...values, token]);
 }
 
 function apiPath(owner: string, repo: string, rest: string): string {
@@ -187,7 +189,7 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
   }
 
   async function pushBranch(input: ForgePushInput): Promise<void> {
-    await token();
+    const tokenValue = await token();
     const ref = `refs/heads/${input.branch}`;
     const result = await run(["git", "push", input.remote, `${ref}:${ref}`], {
       cwd: input.dir,
@@ -195,8 +197,9 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
       timeoutMs: 120_000,
     });
     if (result.code !== 0) {
+      const stderr = redact(result.stderr.trim(), tokenValue);
       throw new PreconditionError(`git push to ${input.remote} failed for ${input.branch}`, [
-        ...(result.stderr.trim() === "" ? [] : [result.stderr.trim()]),
+        ...(stderr === "" ? [] : [stderr]),
         "check the remote and your git credentials; the pre-push hook blocks agent pushes",
       ]);
     }
