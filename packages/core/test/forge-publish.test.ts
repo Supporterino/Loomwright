@@ -576,6 +576,26 @@ describe("publish orchestration", () => {
     expect(outcome.repos[0]?.action).toBe("update");
   });
 
+  test("a provider that omits descriptionChanged still recognises an existing PR", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    markDone(fx.root, ["app"], report);
+    const fake = fakeForge();
+    await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    const provider: ForgeProvider = {
+      ...fake.provider,
+      async openChange(input) {
+        fake.opens.push(input);
+        const ref = fake.prs.get(input.repo)?.ref;
+        if (ref === undefined) throw new Error("expected the PR to exist");
+        return { ...ref };
+      },
+    };
+    const outcome = await publishForge(fx.root, config, ID, { provider, env: {} });
+    expect(outcome.repos[0]?.action).toBe("up-to-date");
+    expect(outcome.repos[0]?.number).toBe(1);
+  });
+
   test("scenario: An unchanged re-publish writes nothing", async () => {
     fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
     const config = configForge(fx);

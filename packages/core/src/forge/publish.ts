@@ -94,41 +94,11 @@ export function defaultForgeProvider(
   return provider;
 }
 
-interface DescribedChangeRef extends ForgeChangeRef {
-  readonly descriptionChanged?: boolean;
-  readonly title?: string;
-  readonly body?: string;
-}
-
-interface OpenedChangeRef extends DescribedChangeRef {
-  readonly created?: boolean;
-}
-
-// Providers that omit `created` are recognised by their existing-PR markers or a new PR number.
+// A provider that omits `descriptionChanged` reports an existing PR only when the stored number matches.
 function openCreated(ref: ForgeChangeRef, existing: ForgeRepoState | undefined): boolean {
-  const opened: OpenedChangeRef = ref;
-  if (opened.created !== undefined) return opened.created;
   if (existing !== undefined && ref.number !== existing.number) return true;
-  if (
-    opened.descriptionChanged !== undefined ||
-    opened.title !== undefined ||
-    opened.body !== undefined
-  ) {
-    return false;
-  }
+  if (ref.descriptionChanged !== undefined) return false;
   return existing === undefined;
-}
-
-function descriptionDiffers(ref: ForgeChangeRef, title: string, body: string): boolean | undefined {
-  const described: DescribedChangeRef = ref;
-  if (described.descriptionChanged !== undefined) return described.descriptionChanged;
-  if (described.title !== undefined || described.body !== undefined) {
-    return (
-      (described.title !== undefined && described.title !== title) ||
-      (described.body !== undefined && described.body !== body)
-    );
-  }
-  return undefined;
 }
 
 function errorMessage(err: unknown): string {
@@ -390,7 +360,6 @@ export async function publishForge(
   const urls = urlsFromState(state);
   const refs = new Map<string, ForgeChangeRef>();
   const sentBodies = new Map<string, string>();
-  const descriptionDiffs = new Map<string, boolean | undefined>();
   const created = new Set<string>();
   const actualDrafts = new Map<string, boolean>();
   const notes = new Map<string, string>();
@@ -416,7 +385,6 @@ export async function publishForge(
     });
     refs.set(name, ref);
     sentBodies.set(name, body);
-    descriptionDiffs.set(name, descriptionDiffers(ref, title, body));
     urls.set(name, ref.url);
     const opened = openCreated(ref, plan.existing);
     if (opened) created.add(name);
@@ -438,7 +406,7 @@ export async function publishForge(
       repo: name,
       siblings: siblingsFor(urls, name),
     });
-    const needsUpdate = sentBodies.get(name) !== finalBody || descriptionDiffs.get(name) === true;
+    const needsUpdate = sentBodies.get(name) !== finalBody || ref.descriptionChanged === true;
     if (needsUpdate) {
       await provider.updateDescription({
         repo: name,
