@@ -14,7 +14,7 @@ import type { GlyphSet } from "../theme/glyphs.ts";
 import type { ColorDepth } from "../theme/tokens.ts";
 import { ActivityTail } from "./activity.tsx";
 import { RunHeader } from "./header.tsx";
-import { colorProps } from "./style.ts";
+import { clip, colorProps } from "./style.ts";
 import { TaskDetail } from "./task-detail.tsx";
 import { TaskGraph } from "./task-graph.tsx";
 
@@ -105,6 +105,11 @@ export function RunView({ viewModel, glyphs, depth, twoPane }: RunViewProps): Re
   return (
     <Box flexDirection="column" paddingX={1}>
       <RunHeader run={run} glyphs={glyphs} depth={depth} columns={inner} />
+      {run.forge.map((pr) => (
+        <Text key={`${pr.repo}-${pr.number}-${pr.url}`} wrap="truncate">
+          {clip(`${pr.repo} #${pr.number} ${pr.state} ${pr.url}`, inner, glyphs)}
+        </Text>
+      ))}
       {viewModel.notice === null ? null : (
         <Text {...colorProps("muted", depth)} wrap="truncate">
           {viewModel.notice}

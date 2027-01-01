@@ -14,7 +14,7 @@ import {
   RunEvent as RunEventSchema,
   reduce,
 } from "@loomwright/protocol";
-import { landFor } from "../src/controls/actions.ts";
+import { landFor, publishFor } from "../src/controls/actions.ts";
 import { ACTIVITY_LIMIT, collectFacts } from "../src/model/facts.ts";
 import { formatElapsed, formatPercent, formatTokensShort, truncate } from "../src/model/format.ts";
 import { applyKey } from "../src/model/keys.ts";
@@ -239,6 +239,103 @@ describe("buildViewModel", () => {
     expect(view.run?.tokens).toBe(12_345);
     expect(view.run?.cost).toBe(0.42);
     expect(view.run?.lock).toEqual({ kind: "idle" });
+  });
+
+  test("scenario: Rendered lines for a published run — forge rows come from the status document", () => {
+    const run = runState({ phase: "done" });
+    const status = statusDoc([{ run, tokens: 0, cost: 0 }]);
+    const forged: StatusDocument = {
+      ...status,
+      runs: status.runs.map((entry) => ({
+        ...entry,
+        forge: {
+          provider: "github",
+          repos: [
+            {
+              repo: "api",
+              number: 1,
+              state: "open" as const,
+              url: "https://github.com/o/api/pull/1",
+            },
+            {
+              repo: "web",
+              number: 2,
+              state: "merged" as const,
+              url: "https://github.com/o/web/pull/2",
+            },
+          ],
+        },
+      })),
+    };
+    const view = buildViewModel(runInput(run, [], { status: forged }));
+    expect(view.run?.forge).toEqual([
+      { repo: "api", number: 1, state: "open", url: "https://github.com/o/api/pull/1" },
+      { repo: "web", number: 2, state: "merged", url: "https://github.com/o/web/pull/2" },
+    ]);
+  });
+
+  test("scenario: No forge state, no section — a run without forge has an empty row list", () => {
+    const views = [runState(), runState({ phase: "done" })];
+    for (const run of views) {
+      const view = buildViewModel(runInput(run));
+      expect(view.run?.forge).toEqual([]);
+    }
+  });
+
+  test("forge row text is flattened before it reaches the frame", () => {
+    const run = runState({ phase: "done" });
+    const status = statusDoc([{ run, tokens: 0, cost: 0 }]);
+    const forged: StatusDocument = {
+      ...status,
+      runs: status.runs.map((entry) => ({
+        ...entry,
+        forge: {
+          provider: "github",
+          repos: [
+            {
+              repo: "api\nrepo",
+              number: 1,
+              state: "open" as const,
+              url: "https://example.test/\u001b[2Jpull/1",
+            },
+          ],
+        },
+      })),
+    };
+    const view = buildViewModel(runInput(run, [], { status: forged }));
+    expect(view.run?.forge[0]).toEqual({
+      repo: "api repo",
+      number: 1,
+      state: "open",
+      url: "https://example.test/[2Jpull/1",
+    });
+  });
+
+  test("forge rows count against the run view's row budgets", () => {
+    const run = runState({
+      phase: "done",
+      tasks: [taskState({ id: "first", status: "merged" })],
+    });
+    const base = buildViewModel(runInput(run, [], { rows: 24, selectedTaskId: null }));
+    const status = statusDoc([{ run, tokens: 0, cost: 0 }]);
+    const forged: StatusDocument = {
+      ...status,
+      runs: status.runs.map((entry) => ({
+        ...entry,
+        forge: {
+          provider: "github",
+          repos: [
+            { repo: "api", number: 1, state: "open" as const, url: "https://example.test/1" },
+            { repo: "web", number: 2, state: "merged" as const, url: "https://example.test/2" },
+          ],
+        },
+      })),
+    };
+    const withForge = buildViewModel(
+      runInput(run, [], { rows: 24, selectedTaskId: null, status: forged }),
+    );
+    expect(singlePaneTailRows(withForge)).toBe(singlePaneTailRows(base) - 2);
+    expect(twoPaneTailRows(withForge)).toBe(twoPaneTailRows(base) - 2);
   });
 
   test("scenario: The header shows a warning marker", () => {
@@ -1192,6 +1289,34 @@ describe("applyKey", () => {
     expect(done.footer).toContainEqual({ key: "l", label: "land", enabled: true });
   });
 
+  test("the publish footer hint shares publishFor's predicate and appears only for a done run", () => {
+    for (const phase of [
+      "intake",
+      "design",
+      "awaiting-approval",
+      "queued",
+      "implementing",
+      "reviewing",
+      "contracts",
+      "full-suite",
+      "closing",
+      "done",
+      "paused",
+      "aborted",
+    ] as const) {
+      const view = buildViewModel(runInput(runState({ phase })));
+      expect(
+        view.footer.some((hint) => hint.key === "p"),
+        phase,
+      ).toBe(publishFor(view) !== null);
+    }
+    const done = buildViewModel(runInput(runState({ phase: "done" })));
+    expect(done.footer).toContainEqual({ key: "p", label: "publish", enabled: true });
+    const implementing = buildViewModel(runInput(runState({ phase: "implementing" })));
+    expect(implementing.footer.some((hint) => hint.key === "p")).toBe(false);
+    expect(publishFor(implementing)).toBeNull();
+  });
+
   test("two panes become one: Esc backs out of the drilled task before it leaves the run", () => {
     const run = runState({ tasks: [taskState({ id: "first", status: "running" })] });
     const graph = buildViewModel(runInput(run, [], { columns: 80, selectedTaskId: null }));
@@ -1473,6 +1598,25 @@ describe("no engine imports", () => {
           const target = resolve(dirname(file), specifier);
           if (target !== packageSrc && !target.startsWith(`${packageSrc}${sep}`))
             violations.push(`${name}: escapes the package via ${specifier}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  test("scenario: The TUI reads no forge file and value-imports no forge module", () => {
+    const violations: string[] = [];
+    const imports = /^\s*import\s+([\s\S]*?)["']([^"']+)["']/gm;
+    for (const file of sourceFiles(packageSrc)) {
+      const name = relative(packageSrc, file);
+      const text = readFileSync(file, "utf8");
+      if (/\.factory\/forge\b/.test(text)) violations.push(`${name}: references .factory/forge`);
+      for (const match of text.matchAll(imports)) {
+        const clause = match[1] ?? "";
+        const specifier = match[2] ?? "";
+        const typeOnly = /^\s*type\b/.test(clause);
+        if (!typeOnly && /(^|\/)forge(\/|$)/.test(specifier)) {
+          violations.push(`${name}: value-imports ${specifier}`);
         }
       }
     }

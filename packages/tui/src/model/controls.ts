@@ -7,11 +7,11 @@ import type { Factory, StatusDocument } from "@loomwright/core/factory";
 import type { ChangeDiff } from "@loomwright/core/pipeline/diff";
 import type { RunState } from "@loomwright/core/state/run";
 import { approvalExited } from "../approval/overlay.ts";
-import { type ControlAction, landFor } from "../controls/actions.ts";
+import { type ControlAction, landFor, publishFor } from "../controls/actions.ts";
 import { openDiffPane } from "../controls/diff-pane.ts";
 import { type Launcher, type LaunchResult, tailLog } from "../launch/launcher.ts";
 import type { TerminalSession } from "../session.ts";
-import { landedNotice } from "../strings.ts";
+import { landedNotice, publishFinished, publishNeedsDone } from "../strings.ts";
 import { collectFacts } from "./facts.ts";
 import { panelOpen, stale, type UiData } from "./ui-data.ts";
 import type { ViewModel } from "./view-model.ts";
@@ -21,7 +21,7 @@ export interface ControlDeps {
   readonly launcher: Pick<Launcher, "launch">;
 }
 
-type LaunchedAction = Extract<ControlAction, { readonly kind: "resume" | "land" }>;
+type LaunchedAction = Extract<ControlAction, { readonly kind: "resume" | "land" | "publish" }>;
 
 /**
  * The only in-process control effects: abort and retry return after writing run state, and
@@ -48,6 +48,8 @@ export async function performControl(
       return deps.launcher.launch({ kind: "resume", id: action.id });
     case "land":
       return deps.launcher.launch({ kind: "land", id: action.id });
+    case "publish":
+      return deps.launcher.launch({ kind: "publish", id: action.id });
     default: {
       const unhandled: never = action;
       throw new Error(`unknown control action: ${String(unhandled)}`);
@@ -328,6 +330,83 @@ export function landFailed(data: UiData, id: string, spawn: SpawnLog, code: numb
   };
 }
 
+/** The publish child is in flight: a notice keeps its log path on screen until it settles. */
+export function publishStarted(data: UiData, id: string, displayPath: string): UiData {
+  return { ...data, notice: `publish ${id} — ${spawnLogLine(displayPath)}` };
+}
+
+/** A non-zero publish exit: the code, the child's log path and the last ten lines, never a success claim. */
+export function publishFailed(data: UiData, id: string, spawn: SpawnLog, code: number): UiData {
+  const tail = tailLog(spawn.logPath, 10);
+  return {
+    ...data,
+    notice: [
+      `publish ${id} exited with code ${code}`,
+      spawnLogLine(spawn.displayPath),
+      ...tail,
+    ].join("\n"),
+  };
+}
+
+/** A zero-exit publish: the notice names the finished publish; the run stays selected. */
+export function publishSucceeded(data: UiData, id: string, displayPath: string): UiData {
+  return { ...data, notice: `${publishFinished(id)} — ${spawnLogLine(displayPath)}` };
+}
+
+export interface PublishRun extends ControlDeps {
+  readonly guard: LandGuard;
+  /** The UI's `setData`. */
+  readonly update: (change: (data: UiData) => UiData) => void;
+  /** Refreshes `status()` and `listRuns()`; null when the refresh failed. */
+  readonly refresh: () => Promise<LandRefresh | null>;
+}
+
+/**
+ * Starts one detached `publish` and watches its exit: a repeat while a child runs is ignored, a
+ * non-zero exit shows the code and log tail without claiming the change published, and a zero exit
+ * reports the finished publish and refreshes status. Publishing never removes the run.
+ */
+export function startPublish(deps: PublishRun, id: string): void {
+  if (!deps.guard.begin()) return;
+  void (async () => {
+    let result: LaunchResult;
+    try {
+      result = await performControl(deps, { kind: "publish", id });
+    } catch (err: unknown) {
+      deps.guard.end();
+      const message = err instanceof Error ? err.message : String(err);
+      deps.update((current) => ({ ...current, notice: message }));
+      return;
+    }
+    deps.update((current) => publishStarted(current, id, result.displayPath));
+    const { code } = await result.exited;
+    deps.guard.end();
+    if (code === null) {
+      const tail = tailLog(result.logPath, 10);
+      deps.update((current) => ({
+        ...current,
+        notice: [
+          `publish ${id} ended without an exit code`,
+          spawnLogLine(result.displayPath),
+          ...tail,
+        ].join("\n"),
+      }));
+      return;
+    }
+    if (code !== 0) {
+      deps.update((current) => publishFailed(current, id, result, code));
+      return;
+    }
+    deps.update((current) => publishSucceeded(current, id, result.displayPath));
+    try {
+      await deps.refresh();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      deps.update((current) => ({ ...current, notice: message }));
+    }
+  })();
+}
+
 /** The refreshed status and run list a finished land reports against. */
 export interface LandRefresh {
   readonly status: StatusDocument;
@@ -459,6 +538,19 @@ export function landConfirmation(viewModel: ViewModel, guard: LandGuard): Contro
   const action = landFor(viewModel);
   if (action === null || guard.has()) return null;
   return action;
+}
+
+/** `p` on the run view: a confirmation for a done run, or the notice for any other phase. */
+export function requestPublish(
+  viewModel: ViewModel,
+  update: (change: (data: UiData) => UiData) => void,
+): void {
+  const action = publishFor(viewModel);
+  if (action === null) {
+    update((state) => ({ ...state, notice: publishNeedsDone }));
+    return;
+  }
+  update((state) => ({ ...state, confirmation: action, questions: null }));
 }
 
 /** `Factory.setRewords` writes run state and returns; the next poll reads the new value. */

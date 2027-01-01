@@ -464,6 +464,19 @@ describe("every run event folds into the activity facts", () => {
     expect(facts.activity[1]?.text).toContain("2000");
   });
 
+  test("the forge events fold into activity lines naming the provider and pull requests", () => {
+    const facts = collectFacts([
+      event(1, "forge.published", PAYLOADS["forge.published"]),
+      event(2, "forge.pr.opened", PAYLOADS["forge.pr.opened"]),
+      event(3, "forge.pr.merged", PAYLOADS["forge.pr.merged"]),
+    ]);
+    expect(facts.activity.map((line) => line.kind)).toEqual(["forge", "forge", "forge"]);
+    expect(facts.activity[0]?.text).toContain("published via github");
+    expect(facts.activity[0]?.text).toContain("engine");
+    expect(facts.activity[1]?.text).toContain("PR #12 opened");
+    expect(facts.activity[2]?.text).toContain("PR #12 merged");
+  });
+
   test("scenario: Terminal and TUI events stay in parity", () => {
     const budgetTypes = EVENT_TYPES.filter(
       (type) => type === "budget.warning" || type === "budget.exceeded" || type === "budget.raised",

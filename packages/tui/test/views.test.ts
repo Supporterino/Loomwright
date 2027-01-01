@@ -28,7 +28,7 @@ import {
   type ViewModelInput,
 } from "../src/model/view-model.ts";
 import { createTerminalSession, type TerminalSession } from "../src/session.ts";
-import { emptyWorkspace } from "../src/strings.ts";
+import { emptyWorkspace, publishNeedsDone } from "../src/strings.ts";
 import { ASCII_GLYPHS } from "../src/theme/glyphs.ts";
 import { renderFrame } from "../src/views/frame.tsx";
 import { singlePaneTailRows, taskDetailTailRows, twoPaneTailRows } from "../src/views/run-view.tsx";
@@ -1315,6 +1315,75 @@ describe("footer", () => {
   });
 });
 
+describe("forge pull request state", () => {
+  function forgedStatus(run: RunState): StatusDocument {
+    const base = statusDoc([{ run, tokens: 0, cost: 0 }]);
+    return {
+      ...base,
+      runs: base.runs.map((entry) => ({
+        ...entry,
+        forge: {
+          provider: "github",
+          repos: [
+            {
+              repo: "api",
+              number: 1,
+              state: "open" as const,
+              url: "https://github.com/o/api/pull/1",
+            },
+            {
+              repo: "web",
+              number: 2,
+              state: "merged" as const,
+              url: "https://github.com/o/web/pull/2",
+            },
+          ],
+        },
+      })),
+    };
+  }
+
+  test("scenario: Rendered lines for a published run — the run view prints one line per repo", async () => {
+    const run = runState({ phase: "done" });
+    const view = buildViewModel(runInput(run, [], { status: forgedStatus(run) }));
+    const text = await frame(view, 120, 40, true);
+    expect(text).toContain("api #1 open https://github.com/o/api/pull/1");
+    expect(text).toContain("web #2 merged https://github.com/o/web/pull/2");
+  });
+
+  test("scenario: No forge state, no section — the frame has no PR lines", async () => {
+    const run = runState({ phase: "done" });
+    const plain = buildViewModel(
+      runInput(run, [], { status: statusDoc([{ run, tokens: 0, cost: 0 }]) }),
+    );
+    expect(plain.run?.forge).toEqual([]);
+    const text = await frame(plain, 120, 40, true);
+    expect(text).not.toMatch(/#\d+ (open|merged|closed) https?:\/\//u);
+
+    const base = statusDoc([{ run, tokens: 0, cost: 0 }]);
+    const emptyForge = buildViewModel(
+      runInput(run, [], {
+        status: {
+          ...base,
+          runs: base.runs.map((entry) => ({
+            ...entry,
+            forge: { provider: "github", repos: [] },
+          })),
+        },
+      }),
+    );
+    expect(await frame(emptyForge, 120, 40, true)).toBe(text);
+  });
+
+  test("replay renders the same forge lines from its status document", async () => {
+    const run = runState({ phase: "done" });
+    const view = buildViewModel(runInput(run, [], { source: "replay", status: forgedStatus(run) }));
+    const text = await frame(view, 120, 40, true);
+    expect(text).toContain("api #1 open https://github.com/o/api/pull/1");
+    expect(text).toContain("web #2 merged https://github.com/o/web/pull/2");
+  });
+});
+
 describe("frame rendering", () => {
   test("no colour and no background SGR when depth is none", async () => {
     const text = await frame(failingTaskView(), 120, 40, true);
@@ -1927,6 +1996,86 @@ describe("the interactive entry", () => {
 
     expect(result.code).toBe(0);
     expect(launches).toEqual([{ kind: "land", id: RUN }]);
+  });
+
+  test("scenario: p launches publish — Esc cancels and Enter launches one publish child", async () => {
+    const run = runState({ phase: "done" });
+    const launches: LaunchAction[] = [];
+    const launcher: Launcher = {
+      launch: async (action) => {
+        launches.push(action);
+        return {
+          pid: 4242,
+          logPath: "/workspace/.factory/logs/tui-spawn-2026-11-18T10-00-00-000Z.log",
+          displayPath: ".factory/logs/tui-spawn-2026-11-18T10-00-00-000Z.log",
+          exited: new Promise<never>(() => {}),
+        };
+      },
+    };
+
+    const result = await driveTui(
+      listFactory(statusDoc([{ run, tokens: 0, cost: 0 }]), [run]),
+      async (input, output) => {
+        await until(() => output.text().includes(RUN), "the run row");
+        input.press("\r");
+        await until(() => output.text().includes("p publish"), "the done run view");
+
+        input.press("p");
+        await until(() => output.text().includes(`Publish ${RUN}?`), "the publish confirmation");
+        input.press("\u001b");
+        await pause();
+        expect(launches).toEqual([]);
+
+        const mark = output.writes.length;
+        input.press("p");
+        await until(
+          () => output.writes.slice(mark).join("").includes(`Publish ${RUN}?`),
+          "the publish confirmation again",
+        );
+        input.press("\r");
+        await until(() => launches.length === 1, "the publish launch");
+        await pause();
+        input.press("q");
+      },
+      launcher,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+    expect(launches).toEqual([{ kind: "publish", id: RUN }]);
+  });
+
+  test("scenario: p is inert for other phases — an implementing run shows the notice and spawns nothing", async () => {
+    const run = runState({ phase: "implementing" });
+    let launches = 0;
+    const launcher: Launcher = {
+      launch: async () => {
+        launches += 1;
+        throw new Error("p must not launch for an implementing run");
+      },
+    };
+
+    const result = await driveTui(
+      listFactory(statusDoc([{ run, tokens: 0, cost: 0 }]), [run]),
+      async (input, output) => {
+        await until(() => output.text().includes(RUN), "the run row");
+        input.press("\r");
+        await until(
+          () => output.text().includes(`${RUN} implementing`),
+          "the implementing run view",
+        );
+        input.press("p");
+        await until(() => output.text().includes(publishNeedsDone), "the publish notice");
+        expect(output.text()).not.toContain(`Publish ${RUN}?`);
+        input.press("q");
+      },
+      launcher,
+      true,
+    );
+
+    expect(result.code).toBe(0);
+    expect(launches).toBe(0);
+    expect(result.writes.join("")).toContain(publishNeedsDone);
   });
 
   test("live detail arrives from the tail: a queued run opened before its log exists updates", async () => {

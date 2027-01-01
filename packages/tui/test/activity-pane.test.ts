@@ -65,6 +65,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     replayed: false,
     rewords: false,
     reword: { state: "absent", reason: null },
+    forge: [],
     ...overrides,
   };
 }

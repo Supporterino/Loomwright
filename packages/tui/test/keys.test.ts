@@ -28,6 +28,11 @@ describe("keys", () => {
     expect(applyKey(runView, "l")).toEqual({ kind: "land" });
   });
 
+  test("on the run screen p launches publish", () => {
+    expect(applyKey(view(), "p")).toEqual({ kind: "publish" });
+    expect(applyKey(view({ screen: "list" }), "p")).toEqual({ kind: "none" });
+  });
+
   test("on the list screen d opens nothing", () => {
     expect(applyKey(view({ screen: "list" }), "d")).toEqual({ kind: "none" });
   });

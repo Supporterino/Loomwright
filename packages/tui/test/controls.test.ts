@@ -12,6 +12,7 @@ import {
   confirmKeys,
   confirmPanel,
   landFor,
+  publishFor,
   resumeFor,
   retryFor,
 } from "../src/controls/actions.ts";
@@ -38,6 +39,7 @@ import {
   landFailed,
   landSettled,
   performControl,
+  publishFailed,
   recordAnswer,
   resumeFailed,
   resumeStarted,
@@ -46,6 +48,7 @@ import {
   settleLanding,
   startDiff,
   startLand,
+  startPublish,
   startResume,
   startReword,
 } from "../src/model/controls.ts";
@@ -1275,6 +1278,168 @@ describe("a resumed child is guarded and observed", () => {
     startResume(deps, RUN);
     await Bun.sleep(0);
     expect(attempts).toBe(2);
+  });
+});
+
+describe("publish confirms before pushing", () => {
+  test("the confirmation names the change id, branch pushes and open pull requests", () => {
+    const view = buildViewModel(viewInput(runState({ phase: "done" })));
+    const action = publishFor(view);
+    expect(action).toEqual({ kind: "publish", id: RUN });
+    if (action === null) throw new Error("the publish confirmation did not open");
+
+    const panel = confirmPanel(action, ASCII_GLYPHS);
+    expect(panel.kind).toBe("confirm");
+    expect(panel.title).toBe(`Publish ${RUN}?`);
+    expect(panel.keys.map((hint) => hint.key)).toEqual(["Enter", "Esc"]);
+    expect(panel.notice).toBeNull();
+    const text = panel.lines.join("\n");
+    expect(text).toContain(RUN);
+    expect(text).toContain("pushed");
+    expect(text).toContain("pull requests are opened");
+  });
+
+  test("scenario: p launches publish — performControl launches the detached publish child", async () => {
+    const fake = fakeFactory();
+    const { launcher, launches } = resumeLauncher();
+    const view = buildViewModel(viewInput(runState({ phase: "done" })));
+    const action = publishFor(view);
+    if (action === null) throw new Error("publish was not offered");
+
+    expect(confirmKeys("n", key())).toBe("cancel");
+    expect(confirmKeys("", key({ escape: true }))).toBe("cancel");
+    expect(confirmKeys("", key({ return: true }))).toBe("confirm");
+    expect(confirmKeys("y", key())).toBe("confirm");
+    await performControl({ factory: fake.factory, launcher }, action);
+    expect(launches).toEqual([{ kind: "publish", id: RUN }]);
+  });
+
+  test("publish is offered only for a done run and no confirmation opens for other phases", () => {
+    for (const phase of [
+      "paused",
+      "aborted",
+      "queued",
+      "implementing",
+      "reviewing",
+      "awaiting-approval",
+    ] as const) {
+      const view = buildViewModel(viewInput(runState({ phase })));
+      expect(publishFor(view), phase).toBeNull();
+      expect(
+        view.footer.some((hint) => hint.key === "p"),
+        phase,
+      ).toBe(false);
+    }
+
+    const done = buildViewModel(viewInput(runState({ phase: "done" })));
+    expect(publishFor(done)).toEqual({ kind: "publish", id: RUN });
+    expect(done.footer).toContainEqual({ key: "p", label: "publish", enabled: true });
+  });
+});
+
+describe("a publish child is guarded and observed", () => {
+  test("a double-tapped p launches one publish child and the guard frees on exit", async () => {
+    const fake = fakeFactory();
+    const { launcher, launches, exit } = resumeLauncher();
+    const deps = {
+      factory: fake.factory,
+      launcher,
+      guard: createLandGuard(),
+      update: () => {},
+      refresh: async () => null,
+    };
+
+    startPublish(deps, RUN);
+    startPublish(deps, RUN);
+    await Bun.sleep(0);
+    expect(launches).toEqual([{ kind: "publish", id: RUN }]);
+
+    exit(0);
+    await Bun.sleep(0);
+    startPublish(deps, RUN);
+    await Bun.sleep(0);
+    expect(launches).toHaveLength(2);
+  });
+
+  test("a failed publish shows the code, log path and last ten lines and never says it finished", () => {
+    const dir = mkdtempSync(join(tmpdir(), "loomwright-publish-"));
+    try {
+      const logPath = join(dir, "publish.log");
+      const lines = Array.from(
+        { length: 12 },
+        (_, index) => `log line ${String(index + 1).padStart(2, "0")}`,
+      );
+      writeFileSync(logPath, lines.join("\n"));
+      const data = publishFailed(uiData(), RUN, { logPath, displayPath: LOG }, 4);
+      expect(data.notice).toContain(`publish ${RUN} exited with code 4`);
+      expect(data.notice).toContain(`spawn log: ${LOG}`);
+      for (const line of lines.slice(-10)) expect(data.notice).toContain(line);
+      expect(data.notice).not.toContain(lines[0]);
+      expect(data.notice).not.toContain(lines[1]);
+      expect(data.notice).not.toContain("finished");
+      expect(data.selectedRunId).toBe(RUN);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("startPublish shows the spawn log, surfaces a failure tail and refreshes after a zero exit", async () => {
+    const fake = fakeFactory();
+    const dir = mkdtempSync(join(tmpdir(), "loomwright-publish-"));
+    try {
+      const logPath = join(dir, "publish.log");
+      writeFileSync(logPath, "push rejected\n");
+      const { launcher, exit } = resumeLauncher(logPath, LOG);
+      const states: UiData[] = [];
+      let refreshes = 0;
+      startPublish(
+        {
+          factory: fake.factory,
+          launcher,
+          guard: createLandGuard(),
+          update: (change) => states.push(change(uiData())),
+          refresh: async () => {
+            refreshes += 1;
+            return null;
+          },
+        },
+        RUN,
+      );
+      await Bun.sleep(0);
+      expect(states.at(-1)?.notice).toContain(`publish ${RUN}`);
+      expect(states.at(-1)?.notice).toContain(`spawn log: ${LOG}`);
+
+      exit(4);
+      await Bun.sleep(0);
+      expect(states.at(-1)?.notice).toContain("exited with code 4");
+      expect(states.at(-1)?.notice).toContain("push rejected");
+      expect(refreshes).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    const success = resumeLauncher();
+    const successes: UiData[] = [];
+    let refreshed = 0;
+    startPublish(
+      {
+        factory: fake.factory,
+        launcher: success.launcher,
+        guard: createLandGuard(),
+        update: (change) => successes.push(change(uiData())),
+        refresh: async () => {
+          refreshed += 1;
+          return null;
+        },
+      },
+      RUN,
+    );
+    await Bun.sleep(0);
+    success.exit(0);
+    await Bun.sleep(0);
+    expect(successes.at(-1)?.notice).toContain(`publish ${RUN} finished`);
+    expect(refreshed).toBe(1);
+    expect(successes.at(-1)?.screen).toBe("run");
   });
 });
 

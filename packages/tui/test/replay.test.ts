@@ -390,7 +390,7 @@ describe("replay is read-only", () => {
 
   test("every write key produces the read-only notice and quits only on q or Ctrl-C", async () => {
     const view = viewOf(await readReplayFile(FIXTURE));
-    for (const input of ["n", "a", "A", "w", "R", "r", "x", "t", "d", "l", "Q", "M"]) {
+    for (const input of ["n", "a", "A", "w", "R", "r", "x", "t", "d", "l", "p", "Q", "M"]) {
       const outcome = replayKey(view, input, key());
       expect(outcome.quit).toBe(false);
       expect(outcome.notice).toBe(REPLAY_READ_ONLY);

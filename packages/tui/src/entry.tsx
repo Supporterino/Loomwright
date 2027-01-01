@@ -65,11 +65,13 @@ import {
   performControl,
   type ResumeGuard,
   recordAnswer,
+  requestPublish,
   type SessionRun,
   setRewords,
   settleLanding,
   startDiff,
   startLand,
+  startPublish,
   startResume,
   startReword,
 } from "./model/controls.ts";
@@ -221,6 +223,7 @@ const REPLAY_WRITE_KEYS: ReadonlySet<string> = new Set([
   "t",
   "d",
   "l",
+  "p",
   "Q",
   "M",
 ]);
@@ -838,6 +841,7 @@ function Interactive({
   const resumeGuard = useRef<ResumeGuard>(createResumeGuard());
   const rewordGuard = useRef<ResumeGuard>(createResumeGuard());
   const landGuard = useRef<LandGuard>(createLandGuard());
+  const publishGuard = useRef<LandGuard>(createLandGuard());
   const applyControl = useCallback(
     (action: ControlAction): void => {
       if (isReadOnly(viewRef.current)) return;
@@ -856,18 +860,17 @@ function Interactive({
         );
         return;
       }
-      if (action.kind === "land") {
-        startLand(
-          {
-            factory,
-            launcher,
-            guard: landGuard.current,
-            update: setData,
-            refresh: refreshStatus,
-            stopTail,
-          },
-          action.id,
-        );
+      if (action.kind === "land" || action.kind === "publish") {
+        const deps = {
+          factory,
+          launcher,
+          guard: action.kind === "land" ? landGuard.current : publishGuard.current,
+          update: setData,
+          refresh: refreshStatus,
+          stopTail,
+        };
+        if (action.kind === "land") startLand(deps, action.id);
+        else startPublish(deps, action.id);
         return;
       }
       void (async () => {
@@ -1187,6 +1190,9 @@ function Interactive({
         }
         return;
       }
+      case "publish":
+        requestPublish(current, setData);
+        return;
       case "toggle-rewords": {
         const run = current.run;
         if (run === null || run.phase === "done" || isReadOnly(current)) return;

@@ -41,6 +41,16 @@ export function landedNotice(id: string): string {
   return `landed ${id} — the run is gone`;
 }
 
+/** The publish confirmation's central promise: branches leave the machine and PRs open. */
+export const publishConfirmNote = "the change branches are pushed and pull requests are opened";
+
+/** `p` is inert outside a done run and says why. */
+export const publishNeedsDone = "publish needs a done change";
+
+export function publishFinished(id: string): string {
+  return `publish ${id} finished`;
+}
+
 /** The run-list marker beside the id and summary; only shown when there are any findings. */
 export function findingsCount(count: number): string {
   return count === 1 ? "1 finding" : `${count} findings`;
@@ -109,6 +119,11 @@ Without a terminal use \`status --watch\` or \`events --follow\` instead.
   --replay <file>    Render a recorded event stream instead of a workspace
   --once             Render one frame and exit (requires --replay)
   --ascii            Force the ASCII glyph set
+
+Keys on a done run:
+  d                  Show the diff
+  l                  Land the change locally
+  p                  Publish the change (push branches, open pull requests)
 
 Exit codes: 0 ok, 2 invalid flags or an unreadable --replay file.`;
 }

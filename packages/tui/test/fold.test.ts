@@ -152,6 +152,57 @@ describe("the live tail folds only new events", () => {
     expect(next.snapshot.usage).toEqual(reduce([...first, ...second]).usage);
   });
 
+  test("a stream with the three forge events folds without error", () => {
+    const events: RunEvent[] = [
+      {
+        v: PROTOCOL_VERSION,
+        runId: RUN,
+        seq: 1,
+        ts: ISO,
+        type: "forge.published",
+        data: {
+          provider: "github",
+          repos: [
+            {
+              repo: "api",
+              remote: "origin",
+              branch: "change/add-health",
+              number: 1,
+              url: "https://example.test/pr/1",
+            },
+          ],
+        },
+      },
+      {
+        v: PROTOCOL_VERSION,
+        runId: RUN,
+        seq: 2,
+        ts: ISO,
+        type: "forge.pr.opened",
+        data: {
+          repo: "api",
+          number: 1,
+          url: "https://example.test/pr/1",
+          draft: true,
+        },
+      },
+      {
+        v: PROTOCOL_VERSION,
+        runId: RUN,
+        seq: 3,
+        ts: ISO,
+        type: "forge.pr.merged",
+        data: { repo: "api", number: 1, url: "https://example.test/pr/1", commit: "abc123" },
+      },
+    ];
+    const folded = foldRun(null, events);
+    const forge = folded.facts.activity.filter((line) => line.kind === "forge");
+    expect(forge).toHaveLength(3);
+    expect(forge[0]?.text).toContain("published via github");
+    expect(forge[1]?.text).toContain("PR #1 opened (draft)");
+    expect(forge[2]?.text).toContain("PR #1 merged");
+  });
+
   test("collectFacts is the same fold starting from an empty projection", () => {
     const events = stream(200);
     expect(collectFacts(events)).toEqual(foldRun(null, events).facts);

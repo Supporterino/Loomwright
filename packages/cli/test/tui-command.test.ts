@@ -35,6 +35,7 @@ describe("tui command", () => {
     const help = await cli(fx.root, "tui", "--help");
     expect(help.code).toBe(ExitCode.Ok);
     expect(help.out.split("\n")[0]).toStartWith("Usage: loomwright tui");
+    expect(help.out).toMatch(/^\s*p\s+publish/imu);
 
     const completion = await completeWords(["tui", "--"], fx.root);
     const values = completion.candidates?.map((candidate) => candidate.value) ?? [];

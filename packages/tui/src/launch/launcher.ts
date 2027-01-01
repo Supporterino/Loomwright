@@ -17,7 +17,8 @@ export type LaunchAction =
   | { readonly kind: "reword"; readonly id: string; readonly prompt?: string }
   | { readonly kind: "reapprove"; readonly id: string }
   | { readonly kind: "resume"; readonly id: string }
-  | { readonly kind: "land"; readonly id: string };
+  | { readonly kind: "land"; readonly id: string }
+  | { readonly kind: "publish"; readonly id: string };
 
 export interface ExitResult {
   readonly code: number | null;
@@ -58,6 +59,8 @@ export function actionArgs(action: LaunchAction): readonly string[] {
       return ["resume", action.id];
     case "land":
       return ["land", action.id];
+    case "publish":
+      return ["publish", action.id];
     default: {
       const unhandled: never = action;
       throw new Error(`unknown launch action: ${String(unhandled)}`);

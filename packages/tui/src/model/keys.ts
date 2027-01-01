@@ -50,6 +50,7 @@ export type Intent =
   | { kind: "abort" }
   | { kind: "retry" }
   | { kind: "land" }
+  | { kind: "publish" }
   | { kind: "open-diff" }
   | { kind: "open-questions" }
   | { kind: "open-activity" }
@@ -111,6 +112,8 @@ function runIntent(viewModel: ViewModel, key: string): Intent {
       return { kind: "open-diff" };
     case "l":
       return { kind: "land" };
+    case "p":
+      return { kind: "publish" };
     case "Q":
       return { kind: "open-questions" };
     case "L":

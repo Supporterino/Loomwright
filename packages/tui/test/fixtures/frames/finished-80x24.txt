@@ -21,4 +21,4 @@
 
 
 
-d diff - l land - L log - ? help - q quit
+d diff - l land - p publish - L log - ? help - q quit

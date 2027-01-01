@@ -80,6 +80,13 @@ export interface AgentFact {
   readonly durationMs: number | null;
 }
 
+export interface ForgeRow {
+  readonly repo: string;
+  readonly number: number;
+  readonly state: "open" | "merged" | "closed";
+  readonly url: string;
+}
+
 export interface ActivityLine {
   readonly seq: number;
   readonly step: string;
@@ -141,6 +148,8 @@ export interface RunDetail {
   readonly questions: readonly QuestionRow[];
   readonly approval: ApprovalView | null;
   readonly specFindings: readonly SpecFindingRow[];
+  /** Stored pull request state per repo from the status document; empty when never published. */
+  readonly forge: readonly ForgeRow[];
   readonly pausedReason: string | null;
   readonly replayed: boolean;
   /** The run's `rewords` mode; a live driver only blocks `w` when this is off. */
@@ -344,6 +353,17 @@ function approvalView(run: RunState, snapshot: RunSnapshot | null): ApprovalView
   };
 }
 
+function forgeRows(run: RunState, status: StatusDocument): ForgeRow[] {
+  const forge = status.runs.find((entry) => entry.id === run.id)?.forge;
+  if (forge === undefined) return [];
+  return forge.repos.map((pr) => ({
+    repo: flat(pr.repo),
+    number: pr.number,
+    state: pr.state,
+    url: flat(pr.url),
+  }));
+}
+
 function findingRows(run: RunState): SpecFindingRow[] {
   // Run-state order is the 1-based order `reword --finding <n>` uses; never sort it.
   return run.specFindings.map((finding) => ({
@@ -428,6 +448,7 @@ function runDetail(entry: RunEntry, input: ViewModelInput): RunDetail {
     questions: questionRows(run, input.snapshot),
     approval: approvalView(run, input.snapshot),
     specFindings: findingRows(run),
+    forge: forgeRows(run, input.status),
     pausedReason: run.pausedReason === undefined ? null : flat(run.pausedReason),
     replayed: input.source === "replay",
     rewords: run.rewords ?? false,
@@ -464,6 +485,7 @@ function runFooter(input: ViewModelInput, run: RunDetail | null): KeyHint[] {
   if (canResume(run.phase)) hints.push(keyHint("r", "resume"));
   if (canLand(run.phase)) hints.push(keyHint("d", "diff"));
   if (canLand(run.phase)) hints.push(keyHint("l", "land"));
+  if (canLand(run.phase)) hints.push(keyHint("p", "publish"));
   hints.push(...rewordHints(run.reword));
   if (run.phase !== "done") hints.push(keyHint("M", rewordsLabel(run.rewords)));
   if (run.phase !== "done" && run.phase !== "aborted") hints.push(keyHint("x", "abort"));
@@ -512,17 +534,18 @@ export function isBudgetPaused(run: RunDetail): boolean {
   );
 }
 
-/** Header rows: the phase line, plus the approving or paused banner when it renders. */
+/** Header rows: the phase line, the approving or paused banner and the forge rows when they render. */
 function headerRows(run: RunDetail | null): number {
   if (run === null) return 1;
-  if (run.phase === "awaiting-approval") return 2;
+  const forge = run.forge.length;
+  if (run.phase === "awaiting-approval") return 2 + forge;
   if (run.phase === "paused") {
     let rows = 1;
     if (run.specFindings.length > 0) rows += 1;
     if (isBudgetPaused(run)) rows += 1;
-    return rows;
+    return rows + forge;
   }
-  return 1;
+  return 1 + forge;
 }
 
 /**

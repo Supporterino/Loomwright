@@ -151,6 +151,7 @@ const MATRIX: readonly { readonly action: LaunchAction; readonly expected: reado
   { action: { kind: "reapprove", id: "add-health" }, expected: ["reapprove", "add-health"] },
   { action: { kind: "resume", id: "add-health" }, expected: ["resume", "add-health"] },
   { action: { kind: "land", id: "add-health" }, expected: ["land", "add-health"] },
+  { action: { kind: "publish", id: "add-health" }, expected: ["publish", "add-health"] },
 ];
 
 describe("the argv for every action", () => {

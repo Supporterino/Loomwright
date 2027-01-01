@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { helpKeys, helpPanel } from "../src/help.ts";
 import type { KeyInput } from "../src/model/keys.ts";
+import { tuiHelp } from "../src/strings.ts";
 
 function key(overrides: Partial<KeyInput> = {}): KeyInput {
   return {
@@ -38,6 +39,18 @@ describe("help", () => {
     expect(line).toBeDefined();
     expect(line).toContain("l");
     expect(line).toContain("land");
+  });
+
+  test("scenario: The help names the key — the help panel lists p for publish", () => {
+    const line = helpPanel().lines.find((candidate) => candidate.startsWith("p "));
+    expect(line).toBeDefined();
+    expect(line).toContain("p");
+    expect(line).toContain("publish");
+  });
+
+  test("loomwright tui --help lists p with its publish meaning", () => {
+    expect(tuiHelp()).toMatch(/publish/iu);
+    expect(tuiHelp()).toMatch(/^\s*p\s+publish/imu);
   });
 
   test("the help panel names d as the diff key before l land", () => {
