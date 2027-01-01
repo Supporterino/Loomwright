@@ -169,6 +169,11 @@ export interface RepointOutcome {
   readonly results: RepointResult[];
 }
 
+export interface RepointOptions {
+  /** Remote fetched in each submodule; defaults to `"origin"`. */
+  readonly remote?: string;
+}
+
 /**
  * `loomwright repoint <id>`: fetch each submodule, find where its change merged upstream and
  * commit the new pointers in the AI repo. Pointers whose MR has not merged stay provisional.
@@ -177,10 +182,12 @@ export async function repoint(
   root: string,
   config: FactoryConfig,
   id: string,
+  options: RepointOptions = {},
 ): Promise<RepointOutcome> {
   if (config.layout === "single") {
     throw new PreconditionError("repoint only applies to the submodules layout");
   }
+  const remote = options.remote ?? "origin";
   const bump = await findProvisionalBump(root, id);
   if (bump === undefined)
     throw new PreconditionError(`no provisional pointer bump found for ${id}`);
@@ -211,15 +218,15 @@ export async function repoint(
       });
       continue;
     }
-    const fetched = await git(["fetch", "-q", "origin"], { cwd: dir, timeoutMs: 120_000 });
+    const fetched = await git(["fetch", "-q", remote], { cwd: dir, timeoutMs: 120_000 });
     if (fetched.code !== 0) {
       results.push({ ...base, status: "fetch-failed", detail: fetched.stderr.trim() });
       continue;
     }
     const branch = (await trackedBranch(root, pointer.path)) ?? repo?.defaultBranch ?? "main";
-    const upstream = `refs/remotes/origin/${branch}`;
+    const upstream = `refs/remotes/${remote}/${branch}`;
     if (!(await refExists(dir, upstream))) {
-      results.push({ ...base, status: "not-merged", detail: `origin/${branch} not found` });
+      results.push({ ...base, status: "not-merged", detail: `${remote}/${branch} not found` });
       continue;
     }
     const found = await findMerged(dir, id, pointer.to, upstream);

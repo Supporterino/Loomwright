@@ -14,6 +14,7 @@ import { diffCommand } from "./commands/diff.ts";
 import { discardCommand } from "./commands/discard.ts";
 import { doctorCommand } from "./commands/doctor.ts";
 import { eventsCommand } from "./commands/events.ts";
+import { forgeCommand } from "./commands/forge.ts";
 import { gateCommand } from "./commands/gate.ts";
 import { gatesCommand } from "./commands/gates.ts";
 import { graphCommand } from "./commands/graph.ts";
@@ -57,6 +58,7 @@ export const COMMANDS: readonly Command[] = [
   abortCommand,
   discardCommand,
   repointCommand,
+  forgeCommand,
   diffCommand,
   landCommand,
   publishCommand,

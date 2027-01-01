@@ -2,12 +2,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fixtureGit } from "../../../test/fixtures/workspaces.ts";
-import { parseConfigText } from "../src/config/load.ts";
+import {
+  createInitialisedSubmoduleFixture,
+  type Fixture,
+  fixtureGit,
+} from "../../../test/fixtures/workspaces.ts";
+import { loadConfig, parseConfigText } from "../src/config/load.ts";
 import type { FactoryConfig } from "../src/config/schema.ts";
 import { artifactSteps, type SyncStep, triggeredSteps } from "../src/crossrepo/steps.ts";
 import { applyMoved, applySync, type StepResult, syncStep } from "../src/crossrepo/sync.ts";
 import { repoMergeQueue } from "../src/git/merge-queue.ts";
+import { bumpPointers, repoint } from "../src/git/pointers.ts";
 import { newRun, type RunState, TaskState } from "../src/state/run.ts";
 
 const M = "anthropic/claude-sonnet-5-5";
@@ -439,5 +444,78 @@ describe("triggeredSteps", () => {
     const keys = triggeredSteps(steps, "engine", ["docs/a.md", CONTRACT]).map((s) => s.key);
     expect(keys).toEqual(["engine-tgz", "docs-tgz", `pin:openapi:engine:${CONTRACT}:server`]);
     expect(triggeredSteps(steps, "server", ["docs/a.md"])).toEqual([]);
+  });
+});
+
+describe("repoint with an optional remote", () => {
+  interface Prepared {
+    readonly fx: Fixture;
+    readonly config: FactoryConfig;
+    readonly merge: string;
+  }
+
+  async function prepare(useUpstream: boolean): Promise<Prepared> {
+    const fx = await createInitialisedSubmoduleFixture(["init", "--no-graph"]);
+    const config = loadConfig(fx.root).config;
+    const backend = config.repos.find((repo) => repo.name === "backend");
+    if (backend === undefined) throw new Error("backend repo missing");
+    const dir = join(fx.root, backend.path);
+    const originUrl = await fixtureGit(dir, "remote", "get-url", "origin");
+    writeFileSync(join(dir, "change.txt"), "change\n");
+    await fixtureGit(dir, "add", "-A");
+    await fixtureGit(dir, "commit", "-q", "-m", "feat: backend change");
+    const human = join(fx.base, "human-backend");
+    await fixtureGit(fx.base, "clone", "-q", originUrl, human);
+    await fixtureGit(human, "fetch", "-q", dir, "HEAD:review");
+    await fixtureGit(human, "merge", "-q", "--no-ff", "-m", "Merge backend", "review");
+    await fixtureGit(human, "push", "-q", "origin", "main");
+    const merge = await fixtureGit(human, "rev-parse", "HEAD");
+    await fixtureGit(dir, "remote", "add", "upstream", originUrl);
+    if (useUpstream) {
+      const empty = join(fx.base, "empty-backend.git");
+      await fixtureGit(fx.base, "init", "-q", "--bare", empty);
+      await fixtureGit(dir, "remote", "set-url", "origin", empty);
+    }
+    await bumpPointers(fx.root, ID, [backend]);
+    return { fx, config, merge };
+  }
+
+  async function repointWith(prepared: Prepared, remote?: string) {
+    return remote === undefined
+      ? repoint(prepared.fx.root, prepared.config, ID)
+      : repoint(prepared.fx.root, prepared.config, ID, { remote });
+  }
+
+  test("repoint accepts an optional remote", async () => {
+    const prepared = await prepare(true);
+    try {
+      const outcome = await repointWith(prepared, "upstream");
+      expect(outcome.commit).toBeDefined();
+      expect(outcome.results.find((result) => result.repo === "backend")).toMatchObject({
+        status: "repointed",
+        method: "merge-commit",
+        to: prepared.merge,
+      });
+      expect(await fixtureGit(prepared.fx.root, "log", "-1", "--format=%s")).toBe(
+        `chore(submodules): repoint ${ID}`,
+      );
+    } finally {
+      prepared.fx.cleanup();
+    }
+  });
+
+  test("repoint still defaults to origin", async () => {
+    const prepared = await prepare(false);
+    try {
+      const outcome = await repointWith(prepared);
+      expect(outcome.commit).toBeDefined();
+      expect(outcome.results.find((result) => result.repo === "backend")).toMatchObject({
+        status: "repointed",
+        method: "merge-commit",
+        to: prepared.merge,
+      });
+    } finally {
+      prepared.fx.cleanup();
+    }
   });
 });
