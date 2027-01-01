@@ -300,6 +300,23 @@ const CANONICAL_CONFIG: readonly CanonicalBlock[] = [
     children: [{ key: "detect", defaultValue: true }],
   },
   {
+    key: "forge",
+    comment: [
+      "// Opt-in forge integration (GitHub issues and pull requests) with per-repo overrides.",
+      "// Auth uses the gh CLI or an environment token; never put tokens in this file.",
+    ],
+    children: [
+      { key: "enabled", defaultValue: false },
+      { key: "provider", defaultValue: "github" },
+      { key: "auth", defaultValue: "gh-cli" },
+      { key: "remote", defaultValue: "origin" },
+      { key: "draft", defaultValue: true },
+      { key: "labels", defaultValue: [] },
+      { key: "reviewers", defaultValue: [] },
+      { key: "repos", defaultValue: {} },
+    ],
+  },
+  {
     key: "unmanaged",
     comment: ["// Managed files the factory must never overwrite (workspace-relative paths)."],
     defaultValue: [],
@@ -506,6 +523,7 @@ ${canonicalComment(canonical("websearch"))}  "websearch": ${canonicalText(canoni
 ${canonicalComment(canonical("commits"))}  "commits": ${canonicalText(canonical("commits"))},
 ${canonicalComment(canonical("workflow"))}  "workflow": ${canonicalText(canonical("workflow"))},
 ${canonicalComment(canonical("release"))}  "release": ${canonicalText(canonical("release"))},
+${canonicalComment(canonical("forge"))}  "forge": ${canonicalText(canonical("forge"))},
 
 ${canonicalComment(canonical("unmanaged"))}  "unmanaged": ${canonicalText(canonical("unmanaged"))}
 }

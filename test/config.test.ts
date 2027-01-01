@@ -74,6 +74,16 @@ describe("FactoryConfig schema", () => {
     });
     expect(cfg.logs).toEqual({ retentionDays: 14, redact: true });
     expect(cfg.artifacts).toEqual({ mode: "local", reports: true, approvals: true, usage: true });
+    expect(cfg.forge).toEqual({
+      enabled: false,
+      provider: "github",
+      auth: "gh-cli",
+      remote: "origin",
+      draft: true,
+      labels: [],
+      reviewers: [],
+      repos: {},
+    });
     expect(cfg.graph.exclude).toContain("graphify-out/**");
     expect(cfg.repos[1]?.role).toBe("code");
     expect(cfg.unmanaged).toEqual([]);
@@ -203,6 +213,8 @@ describe("codeMode config", () => {
   test("initial config and schema expose the key", () => {
     const text = renderInitialConfig(detection);
     expect(text).toContain('"codeMode": { "enabled": false }');
+    expect(text).toContain('"forge":');
+    expect(text).toContain('"enabled": false');
 
     const schema: unknown = z.toJSONSchema(FactoryConfig, {
       target: "draft-2020-12",
@@ -213,6 +225,12 @@ describe("codeMode config", () => {
         codeMode: {
           properties: {
             enabled: { type: "boolean", default: false },
+          },
+        },
+        forge: {
+          properties: {
+            enabled: { type: "boolean", default: false },
+            provider: { enum: ["github"], default: "github" },
           },
         },
       },
@@ -267,6 +285,16 @@ describe("canonical full config rendering", () => {
     expect(config.models.fallback).toEqual([]);
     expect(config.instructions).toEqual({ workspace: [], repos: {} });
     expect(config.commits.sign).toBe("inherit");
+    expect(config.forge).toEqual({
+      enabled: false,
+      provider: "github",
+      auth: "gh-cli",
+      remote: "origin",
+      draft: true,
+      labels: [],
+      reviewers: [],
+      repos: {},
+    });
     expect(text).toContain('"crossRepoArtifacts": []');
     expect(text).toContain('"nonBlockingWarnings": []');
   });
@@ -283,6 +311,7 @@ describe("canonical full config rendering", () => {
       "runtime",
       "crossRepoArtifacts",
       "openspec",
+      "forge",
     ]) {
       const index = lines.findIndex((line) => line.trimStart().startsWith(`"${key}":`));
       expect(index).toBeGreaterThan(0);
@@ -311,6 +340,8 @@ describe("canonical full config rendering", () => {
       "// Agent-raised clarification during design, the reviewer loop and the no-spec quick task.",
       "// reviewRounds > 1 re-reviews every touched repo after a fix round until a pass is clean.",
       "// Detect release-please, goreleaser, changesets and forge CI (read-only).",
+      "// Opt-in forge integration (GitHub issues and pull requests) with per-repo overrides.",
+      "// Auth uses the gh CLI or an environment token; never put tokens in this file.",
       "// Managed files the factory must never overwrite (workspace-relative paths).",
     ]) {
       expect(text).toContain(comment);
@@ -481,6 +512,11 @@ describe("config completion", () => {
         '// Web search provider for agents ("random" reuses an available provider) or false to disable it.',
       ],
       ["release", "// Detect release-please, goreleaser, changesets and forge CI (read-only)."],
+      [
+        "forge",
+        "// Opt-in forge integration (GitHub issues and pull requests) with per-repo overrides.",
+      ],
+      ["forge", "// Auth uses the gh CLI or an environment token; never put tokens in this file."],
     ] as const) {
       const index = lines.findIndex((line) => line.trimStart().startsWith(`"${key}":`));
       expect(index).toBeGreaterThan(0);
@@ -660,6 +696,18 @@ describe("config completion", () => {
             },
           },
         },
+        forge: {
+          properties: {
+            enabled: { type: "boolean", default: false },
+            provider: { type: "string", enum: ["github"], default: "github" },
+            auth: { type: "string", enum: ["gh-cli", "env"], default: "gh-cli" },
+            remote: { type: "string", default: "origin" },
+            draft: { type: "boolean", default: true },
+            labels: { type: "array", default: [] },
+            reviewers: { type: "array", default: [] },
+            repos: { type: "object", default: {} },
+          },
+        },
       },
     });
   });
@@ -712,6 +760,7 @@ describe("config completion", () => {
       "codeMode",
       "websearch",
       "release",
+      "forge",
     ] as const) {
       expect(config[key]).toEqual(defaults[key]);
     }

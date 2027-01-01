@@ -415,6 +415,37 @@ const ReleaseConfig = z.strictObject({
   detect: z.boolean().default(true),
 });
 
+/** Per-repo overrides for the forge integration; unset fields inherit the top level. */
+export const ForgeRepoConfig = z.strictObject({
+  remote: z.string().min(1).optional(),
+  draft: z.boolean().optional(),
+  labels: z.array(z.string().min(1)).optional(),
+  reviewers: z.array(z.string().min(1)).optional(),
+  baseBranch: z.string().min(1).optional(),
+});
+export type ForgeRepoConfig = z.infer<typeof ForgeRepoConfig>;
+
+const FORGE_DEFAULTS = {
+  enabled: false,
+  provider: "github",
+  auth: "gh-cli",
+  remote: "origin",
+  draft: true,
+} as const;
+
+/** Opt-in forge integration (GitHub issues and pull requests) with per-repo overrides. */
+const ForgeConfigSchema = z.strictObject({
+  enabled: z.boolean().default(FORGE_DEFAULTS.enabled),
+  provider: z.enum(["github"]).default(FORGE_DEFAULTS.provider),
+  auth: z.enum(["gh-cli", "env"]).default(FORGE_DEFAULTS.auth),
+  remote: z.string().min(1).default(FORGE_DEFAULTS.remote),
+  draft: z.boolean().default(FORGE_DEFAULTS.draft),
+  labels: z.array(z.string().min(1)).default([]),
+  reviewers: z.array(z.string().min(1)).default([]),
+  repos: z.record(RepoName, ForgeRepoConfig).default({}),
+});
+type ForgeConfigOutput = z.output<typeof ForgeConfigSchema>;
+
 const ArtifactConsumer = z.strictObject({
   repo: RepoName,
   /** Directory in the consumer, e.g. "vendor/". */
@@ -472,6 +503,7 @@ const FactoryConfigBase = z.strictObject({
   commits: CommitsConfig.prefault({}),
   workflow: WorkflowConfig.prefault({}),
   release: ReleaseConfig.prefault({}),
+  forge: ForgeConfigSchema.prefault({}),
   /** Managed files (workspace-relative) the factory must never overwrite on update. */
   unmanaged: z.array(RelPath).default([]),
 });
@@ -629,10 +661,44 @@ export const FactoryConfig = FactoryConfigBase.superRefine((cfg, ctx) => {
   }
 });
 
-/** Parsed config with all defaults applied. */
-export type FactoryConfig = z.output<typeof FactoryConfig>;
+/**
+ * Parsed config with all defaults applied. `forge` keeps only `enabled` required in the
+ * type so a partial `{ enabled }` block still assigns; `forgeSettings` fills the defaults.
+ */
+export type FactoryConfig = Omit<z.output<typeof FactoryConfigBase>, "forge"> & {
+  forge: Pick<ForgeConfigOutput, "enabled"> & Partial<ForgeConfigOutput>;
+};
 /** What a user may write (defaults optional). */
 export type FactoryConfigInput = z.input<typeof FactoryConfig>;
+
+export interface ForgeSettings {
+  readonly enabled: boolean;
+  readonly provider: ForgeConfigOutput["provider"];
+  readonly auth: ForgeConfigOutput["auth"];
+  readonly remote: string;
+  readonly draft: boolean;
+  readonly labels: readonly string[];
+  readonly reviewers: readonly string[];
+  readonly baseBranch?: string;
+}
+
+/** Forge settings for one repo: its `forge.repos` override merged over the top-level values. */
+export function forgeSettings(config: FactoryConfig, repoName: string): ForgeSettings {
+  const forge = config.forge;
+  const override = forge.repos?.[repoName];
+  const settings: ForgeSettings = {
+    enabled: forge.enabled,
+    provider: forge.provider ?? FORGE_DEFAULTS.provider,
+    auth: forge.auth ?? FORGE_DEFAULTS.auth,
+    remote: override?.remote ?? forge.remote ?? FORGE_DEFAULTS.remote,
+    draft: override?.draft ?? forge.draft ?? FORGE_DEFAULTS.draft,
+    labels: override?.labels ?? forge.labels ?? [],
+    reviewers: override?.reviewers ?? forge.reviewers ?? [],
+  };
+  return override?.baseBranch !== undefined
+    ? { ...settings, baseBranch: override.baseBranch }
+    : settings;
+}
 
 /** The model for a role, resolving the documented fallbacks and overrides. */
 export function modelFor(

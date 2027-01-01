@@ -6627,6 +6627,30 @@ var WorkflowConfig = strictObject({
 var ReleaseConfig = strictObject({
   detect: boolean2().default(true)
 });
+var ForgeRepoConfig = strictObject({
+  remote: string2().min(1).optional(),
+  draft: boolean2().optional(),
+  labels: array(string2().min(1)).optional(),
+  reviewers: array(string2().min(1)).optional(),
+  baseBranch: string2().min(1).optional()
+});
+var FORGE_DEFAULTS = {
+  enabled: false,
+  provider: "github",
+  auth: "gh-cli",
+  remote: "origin",
+  draft: true
+};
+var ForgeConfigSchema = strictObject({
+  enabled: boolean2().default(FORGE_DEFAULTS.enabled),
+  provider: _enum(["github"]).default(FORGE_DEFAULTS.provider),
+  auth: _enum(["gh-cli", "env"]).default(FORGE_DEFAULTS.auth),
+  remote: string2().min(1).default(FORGE_DEFAULTS.remote),
+  draft: boolean2().default(FORGE_DEFAULTS.draft),
+  labels: array(string2().min(1)).default([]),
+  reviewers: array(string2().min(1)).default([]),
+  repos: record(RepoName, ForgeRepoConfig).default({})
+});
 var ArtifactConsumer = strictObject({
   repo: RepoName,
   to: RelPath,
@@ -6671,6 +6695,7 @@ var FactoryConfigBase = strictObject({
   commits: CommitsConfig.prefault({}),
   workflow: WorkflowConfig.prefault({}),
   release: ReleaseConfig.prefault({}),
+  forge: ForgeConfigSchema.prefault({}),
   unmanaged: array(RelPath).default([])
 });
 var FactoryConfig = FactoryConfigBase.superRefine((cfg, ctx) => {

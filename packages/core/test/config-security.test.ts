@@ -41,18 +41,30 @@ function issuesOf(extra: Record<string, unknown>): readonly string[] {
 
 describe("security config", () => {
   test("scenario: existing configs load with unchanged defaults", () => {
+    const forgeDefaults: FactoryConfig["forge"] = {
+      enabled: false,
+      provider: "github",
+      auth: "gh-cli",
+      remote: "origin",
+      draft: true,
+      labels: [],
+      reviewers: [],
+      repos: {},
+    };
     const legacy = parse({ security: { sandbox: "off" } });
     expect(legacy.security).toEqual({
       sandbox: "off",
       network: "allow",
       container: { image: "loomwright/toolchains:latest" },
     });
+    expect(legacy.forge).toEqual(forgeDefaults);
     const defaults = parse();
     expect(defaults.security).toEqual({
       sandbox: "auto",
       network: "allow",
       container: { image: "loomwright/toolchains:latest" },
     });
+    expect(defaults.forge).toEqual(forgeDefaults);
     expect(CONFIG_SCHEMA_VERSION).toBe(5);
     expect(MIGRATIONS.map((m) => [m.from, m.to])).toEqual([
       [1, 2],
