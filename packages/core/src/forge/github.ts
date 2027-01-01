@@ -209,17 +209,7 @@ export function createGitHubProvider(options: GitHubProviderOptions = {}): Forge
     );
     const existing = await parse(lookup, PullListSchema, "pull request lookup");
     const current = existing.find((pull) => stateOf(pull) !== "merged") ?? existing[0];
-    if (current !== undefined) {
-      const titleChanged = current.title !== undefined && current.title !== input.title;
-      const bodyChanged = current.body !== undefined && current.body !== input.body;
-      if (stateOf(current) !== "merged" && (titleChanged || bodyChanged)) {
-        await send(tokenValue, "PATCH", apiPath(owner, repo, `/pulls/${current.number}`), {
-          title: input.title,
-          body: input.body,
-        });
-      }
-      return toRef(input.repo, current, input.draft);
-    }
+    if (current !== undefined) return toRef(input.repo, current, input.draft);
     const createdResponse = await send(tokenValue, "POST", apiPath(owner, repo, "/pulls"), {
       title: input.title,
       body: input.body,

@@ -467,13 +467,10 @@ describe("github provider", () => {
     expect(requests[0]?.url.searchParams.get("state")).toBe("all");
   });
 
-  test("openChange updates an existing PR when the description differs", async () => {
+  test("openChange returns an existing PR whose description differs without patching", async () => {
     const { transport, requests } = fakeTransport((request) => {
       if (request.method === "GET") {
         return jsonResponse([pullPayload({ number: 5, title: "Old title", body: "Old body" })]);
-      }
-      if (request.method === "PATCH") {
-        return jsonResponse(pullPayload({ number: 5, title: "New title", body: "New body" }));
       }
       return jsonResponse({ message: "unexpected" }, 500);
     });
@@ -491,8 +488,7 @@ describe("github provider", () => {
       reviewers: [],
     });
     expect(ref.number).toBe(5);
-    expect(requests.map((request) => request.method)).toEqual(["GET", "PATCH"]);
-    expect(requests[1]?.body).toEqual({ title: "New title", body: "New body" });
+    expect(requests.map((request) => request.method)).toEqual(["GET"]);
   });
 
   test("gh-cli resolves the token from gh", async () => {
