@@ -1,4 +1,4 @@
-import { PreconditionError } from "../errors.ts";
+import { ExecError, PreconditionError } from "../errors.ts";
 import { gitOk } from "../exec.ts";
 
 /** Owner and repository parsed from a GitHub remote URL. */
@@ -62,6 +62,17 @@ export function parseGitHubRemote(url: string): GitHubRemote {
 }
 
 /** The configured URL for `remote`, read with `git remote get-url`. */
-export function remoteUrl(dir: string, remote: string): Promise<string> {
-  return gitOk(["remote", "get-url", remote], { cwd: dir });
+export async function remoteUrl(dir: string, remote: string): Promise<string> {
+  try {
+    return await gitOk(["remote", "get-url", remote], { cwd: dir });
+  } catch (err: unknown) {
+    // A killed or timed-out git has no exit code: keep that as ExecError.
+    if (!(err instanceof ExecError) || err.result.code === null) throw err;
+    throw new PreconditionError(
+      `git remote ${JSON.stringify(remote)} is not configured in ${dir}`,
+      [
+        `add it with \`git remote add ${remote} <url>\` or set "forge.remote" to an existing remote`,
+      ],
+    );
+  }
 }

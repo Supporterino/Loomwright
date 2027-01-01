@@ -182,6 +182,24 @@ describe("remote", () => {
   test("remoteUrl reads the configured git remote", async () => {
     expect(await remoteUrl(repoDir, "origin")).toBe("https://github.com/acme/app.git");
   });
+
+  test("remoteUrl with a missing or misnamed remote throws PreconditionError naming the remote", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "forge-remote-missing-"));
+    tempDirs.push(dir);
+    await execOk(["git", "init", "-q", "-b", "main"], { cwd: dir });
+    let caught: unknown;
+    try {
+      await remoteUrl(dir, "upstream");
+    } catch (err) {
+      caught = err;
+    }
+    if (!(caught instanceof PreconditionError)) throw new Error("expected PreconditionError");
+    expect(caught.exitCode).toBe(ExitCode.Precondition);
+    expect(caught.message).toContain("upstream");
+    const text = `${caught.message} ${caught.details.join(" ")}`;
+    expect(text).toContain("git remote add upstream");
+    expect(text).toContain("forge.remote");
+  });
 });
 
 describe("forge auth", () => {
