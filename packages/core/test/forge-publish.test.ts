@@ -238,6 +238,20 @@ describe("publish refusals", () => {
     expect(fake.opens).toHaveLength(0);
   });
 
+  test("a missing stored reportPath file is refused naming it", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    markDone(fx.root, ["app"], report, { reportPath: "notes/missing.md" });
+    const fake = fakeForge();
+    const error = await refusal(
+      publishForge(fx.root, config, ID, { provider: fake.provider, env: {} }),
+    );
+    expect(error.exitCode).toBe(ExitCode.Precondition);
+    expect(error.message).toContain(join(fx.root, "notes", "missing.md"));
+    expect(fake.pushes).toHaveLength(0);
+    expect(fake.opens).toHaveLength(0);
+  });
+
   test("scenario: A merged PR blocks publishing", async () => {
     fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
     const config = configForge(fx);
@@ -488,6 +502,31 @@ describe("publish orchestration", () => {
       repo: "frontend",
       siblings: { backend: api.ref.url, ai: ai.ref.url },
     });
+  });
+
+  test("a stored relative reportPath identifies the report", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    markDone(fx.root, ["app"], report, { reportPath: "notes/custom.md" });
+    rmSync(join(fx.root, ".factory", "reports", `${ID}.md`));
+    writeFiles(fx.root, { "notes/custom.md": "# Custom report\n\nCustom body.\n" });
+    const fake = fakeForge();
+    await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    expect(fake.opens[0]?.title).toBe("Custom report");
+    expect(fake.opens[0]?.body.startsWith("# Custom report\n\nCustom body.\n")).toBe(true);
+  });
+
+  test("a stored absolute reportPath identifies the report", async () => {
+    fx = await createInitialisedSingleRepoFixture(["init", "--no-graph"]);
+    const config = configForge(fx);
+    const absolute = join(fx.root, "absolute-report.md");
+    writeFiles(fx.root, { "absolute-report.md": "# Absolute report\n\nAbsolute body.\n" });
+    markDone(fx.root, ["app"], report, { reportPath: absolute });
+    rmSync(join(fx.root, ".factory", "reports", `${ID}.md`));
+    const fake = fakeForge();
+    await publishForge(fx.root, config, ID, { provider: fake.provider, env: {} });
+    expect(fake.opens[0]?.title).toBe("Absolute report");
+    expect(fake.opens[0]?.body.startsWith("# Absolute report\n\nAbsolute body.\n")).toBe(true);
   });
 
   test("scenario: A report without a heading", async () => {
