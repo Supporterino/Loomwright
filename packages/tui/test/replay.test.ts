@@ -136,6 +136,52 @@ describe("replay shows the recorded screens", () => {
     expect(view.panel?.notice).toContain("read-only");
   });
 
+  test("scenario: Rendered lines for a published run — replay folds forge events into PR rows", async () => {
+    const path = tempFile(
+      "forge.jsonl",
+      replayLines([
+        { type: "run.started", data: { phase: "done" } },
+        {
+          type: "forge.published",
+          data: {
+            provider: "github",
+            repos: [
+              {
+                repo: "api",
+                remote: "origin",
+                branch: "change/add-health",
+                number: 1,
+                url: "https://example.test/pr/1",
+              },
+              { repo: "web", remote: "origin", branch: "change/add-health" },
+            ],
+          },
+        },
+        {
+          type: "forge.pr.opened",
+          data: { repo: "api", number: 1, url: "https://example.test/pr/1", draft: false },
+        },
+        {
+          type: "forge.pr.opened",
+          data: { repo: "web", number: 2, url: "https://example.test/pr/2", draft: false },
+        },
+        {
+          type: "forge.pr.merged",
+          data: { repo: "web", number: 2, url: "https://example.test/pr/2", commit: "abc123" },
+        },
+      ]),
+    );
+
+    const view = viewOf(await readReplayFile(path));
+    expect(view.run?.forge).toEqual([
+      { repo: "api", number: 1, state: "open", url: "https://example.test/pr/1" },
+      { repo: "web", number: 2, state: "merged", url: "https://example.test/pr/2" },
+    ]);
+    const frame = await renderOnceFrame(view, SIZE);
+    expect(frame).toContain("api #1 open https://example.test/pr/1");
+    expect(frame).toContain("web #2 merged https://example.test/pr/2");
+  });
+
   test("an older stream without approval.pending still shows the phase-driven overlay", async () => {
     const path = tempFile(
       "older.jsonl",

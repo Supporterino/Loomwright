@@ -4,7 +4,7 @@
  * events it could read, matching the event-log reader semantics without importing it.
  */
 import { readFile } from "node:fs/promises";
-import type { StatusDocument } from "@loomwright/core/factory";
+import type { StatusDocument, StatusForge, StatusForgeRepo } from "@loomwright/core/factory";
 import type { RunState, TaskState } from "@loomwright/core/state/run";
 import type { UsageSummary } from "@loomwright/core/usage/usage";
 import {
@@ -140,9 +140,62 @@ function runFrom(snapshot: RunSnapshot): RunState {
   };
 }
 
+/**
+ * The forge rows the status document would carry for a run, folded from the recorded forge
+ * events: publishing names the provider, opening adds/refreshes an open PR, merging marks it.
+ */
+function forgeFrom(events: readonly RunEvent[]): StatusForge | undefined {
+  let provider = "";
+  let seen = false;
+  const repos = new Map<string, StatusForgeRepo>();
+  for (const event of events) {
+    switch (event.type) {
+      case "forge.published": {
+        seen = true;
+        provider = event.data.provider;
+        for (const repo of event.data.repos) {
+          if (repo.number === undefined || repo.url === undefined) continue;
+          const previous = repos.get(repo.repo);
+          repos.set(repo.repo, {
+            repo: repo.repo,
+            number: repo.number,
+            state: previous?.state ?? "open",
+            url: repo.url,
+          });
+        }
+        break;
+      }
+      case "forge.pr.opened":
+        seen = true;
+        repos.set(event.data.repo, {
+          repo: event.data.repo,
+          number: event.data.number,
+          state: "open",
+          url: event.data.url,
+        });
+        break;
+      case "forge.pr.merged":
+        seen = true;
+        repos.set(event.data.repo, {
+          repo: event.data.repo,
+          number: event.data.number,
+          state: "merged",
+          url: event.data.url,
+        });
+        break;
+      default:
+        break;
+    }
+  }
+  if (!seen) return undefined;
+  return { provider, repos: [...repos.values()] };
+}
+
 export function replayModel(load: ReplayLoad, _now: number): ReplayModel {
   const snapshot = reduce(load.events);
   const run = runFrom(snapshot);
+  const forge = forgeFrom(load.events);
+  const usage = zeroSummary();
   return {
     snapshot,
     facts: collectFacts(load.events),
@@ -151,7 +204,7 @@ export function replayModel(load: ReplayLoad, _now: number): ReplayModel {
       active: null,
       driverAlive: false,
       queue: [],
-      runs: [{ ...run, usage: zeroSummary() }],
+      runs: [forge === undefined ? { ...run, usage } : { ...run, usage, forge }],
       corrupt: [],
     },
   };
