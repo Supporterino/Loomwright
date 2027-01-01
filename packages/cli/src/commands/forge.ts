@@ -1,6 +1,7 @@
 import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
 import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
+import "@loomwright/core/forge/index"; // registers the default GitHub forge provider
 import { syncForge } from "@loomwright/core/forge/sync";
 import { CHANGE_ID } from "@loomwright/core/git/repo";
 import { type Command, type CommandOptions, parseCommandArgs } from "../command.ts";

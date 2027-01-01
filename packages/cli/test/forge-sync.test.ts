@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "@loomwright/core/config/load";
@@ -207,5 +208,25 @@ describe("forge sync CLI", () => {
     expect(help.out).toContain(`loomwright publish <change-id>`);
     const rootHelp = await cli(fx.root, "--help");
     expect(rootHelp.out).toContain("forge");
+  });
+
+  test("importing the forge command alone registers the default forge provider", () => {
+    const root = join(import.meta.dir, "../../..");
+    const script = `
+      const { defaultForgeProvider } = await import("./packages/core/src/forge/publish.ts");
+      const { FactoryConfig } = await import("./packages/core/src/config/schema.ts");
+      await import("./packages/cli/src/commands/forge.ts");
+      const config = FactoryConfig.parse({
+        schemaVersion: 5,
+        layout: "single",
+        repos: [{ name: "app", path: ".", languages: ["typescript"] }],
+        models: { orchestrator: "a/b", architect: "a/b", reviewer: "a/b", implementer: "a/b", tester: "a/b", explorer: "a/b" },
+      });
+      console.log(typeof defaultForgeProvider(config, { token: "test" }).openChange);
+    `;
+    const run = spawnSync(process.execPath, ["-e", script], { cwd: root, encoding: "utf8" });
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("function");
   });
 });
