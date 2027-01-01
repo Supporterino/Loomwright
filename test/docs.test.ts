@@ -444,7 +444,9 @@ describe("documentation", () => {
       expect(style, rule).toContain(rule);
 
     // Active voice and present tense in place of the previous passive phrasing.
-    expect(architecture).toContain("The factory never pushes.");
+    expect(architecture).toContain(
+      "The factory never pushes unless `forge.enabled` is set and you run `publish`.",
+    );
     expect(architecture).toContain("The CLI records the current and remaining questions");
     expect(architecture).toContain("The CLI rewrites both clarification files");
     expect(architecture).toContain(
@@ -516,7 +518,12 @@ describe("documentation", () => {
     const tableRows = (text: string) => text.split("\n").filter((line) => line.startsWith("|"));
     const beforeRows = tableRows(before);
     const afterRows = tableRows(after);
-    expect(afterRows).toHaveLength(beforeRows.length);
+    const forgeRows = afterRows.filter(
+      (row) => row.startsWith("| Forge") || row.startsWith("| `.factory/forge/<id>.json`"),
+    );
+    expect(forgeRows).toHaveLength(2);
+    const keptRows = afterRows.filter((row) => !forgeRows.includes(row));
+    expect(keptRows).toHaveLength(beforeRows.length);
     const headerRow =
       "| Rule                                                                                                                          | Plugin                                                                                      | opencode permissions                   | OS sandbox (macOS, Linux, containers)                                                          | CLI                                                                                                        | git                                  |";
     const pushRow =
@@ -527,15 +534,15 @@ describe("documentation", () => {
       '| Token spend (ADR-0067) | — | — | — | ledger records usage; `"report"` (default) is non-blocking, `"warn"` warns and `"enforce"` pauses on an exceeded cap | — |';
     for (const [index, row] of beforeRows.entries()) {
       if (row.startsWith("| Rule")) {
-        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(headerRow));
+        expect(normalizeRow(keptRows[index])).toBe(normalizeRow(headerRow));
       } else if (row.startsWith("| No `git push`")) {
-        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(pushRow));
+        expect(normalizeRow(keptRows[index])).toBe(normalizeRow(pushRow));
       } else if (row.startsWith("| Usage never blocks")) {
-        expect(normalizeRow(afterRows[index])).toBe(tokenRow);
+        expect(normalizeRow(keptRows[index])).toBe(tokenRow);
       } else if (/^\|[-| ]+\|$/.test(row)) {
-        expect(afterRows[index]).toMatch(/^\|[-| ]+\|$/);
+        expect(keptRows[index]).toMatch(/^\|[-| ]+\|$/);
       } else {
-        expect(normalizeRow(afterRows[index])).toBe(normalizeRow(row));
+        expect(normalizeRow(keptRows[index])).toBe(normalizeRow(row));
       }
     }
 
@@ -569,6 +576,11 @@ describe("documentation", () => {
           "`tokens.budgets`",
           "`tokens.budgets.warnAt`",
           "`tokens.prices`",
+          "`forge.enabled`",
+          "`publish`",
+          "`forge sync`",
+          "`packages/core/src/forge/`",
+          "`.factory/forge/<id>.json`",
         ]),
       ].sort(),
     );
@@ -576,7 +588,7 @@ describe("documentation", () => {
     const links = (text: string) =>
       [...text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]);
     expect(links(before)).toEqual(["docs/decisions/", "docs/cli.md", "CHANGELOG.md"]);
-    expect(links(after)).toEqual(["decisions/", "cli.md", "../CHANGELOG.md"]);
+    expect(links(after)).toEqual(["decisions/", "cli.md", "forge.md", "../CHANGELOG.md"]);
   });
 
   // scenario: root ARCHITECTURE.md redirects to the docs page
@@ -2154,7 +2166,7 @@ describe("docs site", () => {
   // scenario: the moved page links resolve
   test("reference pages: relative links still resolve", () => {
     const expectedTargets: Readonly<Record<string, readonly string[]>> = {
-      "docs/architecture.md": ["../CHANGELOG.md", "cli.md", "decisions/"],
+      "docs/architecture.md": ["../CHANGELOG.md", "cli.md", "decisions/", "forge.md"],
       "docs/cli.md": [
         "../CHANGELOG.md",
         "#operator-commits-on-a-change-branch",
@@ -3165,6 +3177,16 @@ describe("forge integration documentation", () => {
     for (const term of ["publish", "forge sync", "--local"]) expect(cli, term).toContain(term);
     const events = read("docs/events.md");
     expect(events).toContain("### forge");
+    const architecture = read("docs/architecture.md");
+    expect(architecture).toContain("](forge.md)");
+    expect(architecture).toContain("packages/core/src/forge/");
+    expect(architecture).toContain(".factory/forge/<id>.json");
+    expect(architecture).toContain("forge.enabled");
+    expect(architecture).toContain("publish");
+    expect(architecture).toContain("agents still cannot push or open pull requests");
+    expect(architecture).not.toContain(
+      "Everything happens in local git. The factory never pushes.",
+    );
   });
 
   // scenario: The event docs list the family
