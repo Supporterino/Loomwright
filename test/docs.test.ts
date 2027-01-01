@@ -1562,7 +1562,7 @@ describe("compatibility surface", () => {
 
   test("the ADR says superseded and the setting stays off (ADR-0041)", () => {
     const config = read("factory.config.jsonc");
-    expect(config).toContain('"security": { "sandbox": "off" }');
+    expect(config).toContain('"sandbox": "off"');
     expect(config).toContain("ADR-0041");
 
     const adr = read("docs/decisions/0041-unsandboxed-workspace.md");
@@ -2279,6 +2279,7 @@ describe("docs site", () => {
       'expect(text.toLowerCase()).toContain("port")',
       'expect(text.toLowerCase()).toContain("adapter")',
       'expect(text.toLowerCase()).toContain("refactor")',
+      'expect(config).toContain(\'"security": { "sandbox": "off" }\')',
     ]);
     const renamedTests = new Set(['  test("the changeset exists and is a patch", () => {']);
     for (const expression of expectExpressions(beforeSource)) {

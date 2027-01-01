@@ -773,6 +773,8 @@ describe("the runtime port change evidence", () => {
       toRepoPath(file),
     );
     for (const file of sourceFiles) {
+      // forge/auth.ts resolves forge tokens; the adapter guard is about the opencode client.
+      if (basename(file) === "auth.ts" && file.startsWith("packages/core/src/forge/")) continue;
       if (["opencode.ts", "auth.ts", "opencode-features.ts"].includes(basename(file))) {
         expect(file.startsWith(adapter), file).toBe(true);
       }
