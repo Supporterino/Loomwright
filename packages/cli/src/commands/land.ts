@@ -1,9 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { parseJsonc } from "@loomwright/core/config/jsonc";
-import { findWorkspaceRoot, loadConfig, parseConfigText } from "@loomwright/core/config/load";
-import { CONFIG_FILE, type FactoryConfig } from "@loomwright/core/config/schema";
-import { ConfigError, PreconditionError, UsageError } from "@loomwright/core/errors";
+import { findWorkspaceRoot, loadConfig } from "@loomwright/core/config/load";
+import { PreconditionError, UsageError } from "@loomwright/core/errors";
 import { ExitCode } from "@loomwright/core/exit-codes";
 import { CHANGE_ID } from "@loomwright/core/git/repo";
 import { landChange } from "@loomwright/core/pipeline/land";
@@ -56,41 +52,6 @@ When forge integration is enabled and .factory/forge/<id>.json records a pull re
 not merged, land refuses (exit 4) until the pull requests are merged; run
 \`loomwright forge sync <id>\` to refresh their state, or re-run with --local to land anyway.`;
 
-function forgeEnabledOf(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const forge: unknown = Reflect.get(value, "forge");
-  if (typeof forge !== "object" || forge === null) return false;
-  return Reflect.get(forge, "enabled") === true;
-}
-
-function withoutForge(value: unknown): unknown {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "forge"));
-}
-
-/**
- * Loads the workspace config. Until the `forge` schema block lands (task 1.2), its key would
- * fail validation; tolerate it here so an opt-in forge config still reaches `land`.
- */
-function loadLandConfig(root: string): FactoryConfig {
-  try {
-    return loadConfig(root).config;
-  } catch (err: unknown) {
-    // shortcut: remove this fallback once the forge config schema block is merged.
-    if (
-      !(err instanceof ConfigError) ||
-      err.details.length !== 1 ||
-      err.details[0] !== '(root): Unrecognized key: "forge"'
-    )
-      throw err;
-    const raw = parseJsonc(readFileSync(join(root, CONFIG_FILE), "utf8")).value;
-    const config = parseConfigText(JSON.stringify(withoutForge(raw)), CONFIG_FILE);
-    if (!forgeEnabledOf(raw)) return config;
-    const withForge = { ...config, forge: { enabled: true } };
-    return withForge;
-  }
-}
-
 export const landCommand: Command = {
   name: "land",
   summary: "Merge a finished change into its base branches and clean up",
@@ -105,7 +66,7 @@ export const landCommand: Command = {
     if (!CHANGE_ID.test(id)) throw new UsageError(`land: invalid change id "${id}"`);
     const root = await findWorkspaceRoot(io.cwd);
     if (root === undefined) throw new PreconditionError("not inside a git repository");
-    const config = loadLandConfig(root);
+    const config = loadConfig(root).config;
 
     const outcome = await landChange(root, config, id, {
       dryRun: values["dry-run"],
