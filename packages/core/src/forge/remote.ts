@@ -10,15 +10,36 @@ export interface GitHubRemote {
 const REMOTE_FIX =
   "use a GitHub remote like https://github.com/<owner>/<repo>.git or git@github.com:<owner>/<repo>.git";
 
+const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+/** Strips embedded userinfo so credentials never appear in error output. */
+function redactRemote(raw: string): string {
+  const url = raw.trim();
+  const scheme = SCHEME.exec(url);
+  if (scheme !== null) {
+    const authorityStart = scheme[0].length;
+    const end = url.slice(authorityStart).search(/[/?#]/);
+    const authorityEnd = end === -1 ? url.length : authorityStart + end;
+    const at = url.lastIndexOf("@", authorityEnd - 1);
+    return at >= authorityStart ? `${url.slice(0, authorityStart)}${url.slice(at + 1)}` : url;
+  }
+  const slash = url.indexOf("/");
+  const head = slash === -1 ? url : url.slice(0, slash);
+  const at = head.lastIndexOf("@");
+  return at === -1 ? url : url.slice(at + 1);
+}
+
 function invalid(url: string): PreconditionError {
-  return new PreconditionError(`cannot parse git remote URL ${JSON.stringify(url)}`, [REMOTE_FIX]);
+  return new PreconditionError(`cannot parse git remote URL ${JSON.stringify(redactRemote(url))}`, [
+    REMOTE_FIX,
+  ]);
 }
 
 /** Splits a remote URL into host and path, accepting HTTPS, ssh:// and scp-like syntax. */
 function splitRemote(url: string): { host: string; path: string } | undefined {
   const trimmed = url.trim();
   if (trimmed === "") return undefined;
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+  if (SCHEME.test(trimmed)) {
     let parsed: URL;
     try {
       parsed = new URL(trimmed);
@@ -48,7 +69,7 @@ export function parseGitHubRemote(url: string): GitHubRemote {
   if (parts === undefined) throw invalid(url);
   if (parts.host !== "github.com") {
     throw new PreconditionError(
-      `remote ${JSON.stringify(url)} is on ${parts.host}, not github.com (GitHub Enterprise is not supported)`,
+      `remote ${JSON.stringify(redactRemote(url))} is on ${parts.host}, not github.com (GitHub Enterprise is not supported)`,
       [REMOTE_FIX],
     );
   }

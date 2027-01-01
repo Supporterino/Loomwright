@@ -179,6 +179,25 @@ describe("remote", () => {
     expect(() => parseGitHubRemote("/tmp/remotes/app.git")).toThrow(PreconditionError);
   });
 
+  test("parseGitHubRemote errors never echo credentials embedded in the remote", () => {
+    for (const url of [
+      "https://user:ghp_secret@gitlab.example/o/r.git",
+      "https://user:ghp_secret@[invalid/o/r.git",
+      "user:ghp_secret@gitlab.example:o/r.git",
+    ]) {
+      let caught: unknown;
+      try {
+        parseGitHubRemote(url);
+      } catch (err) {
+        caught = err;
+      }
+      if (!(caught instanceof PreconditionError)) throw new Error("expected PreconditionError");
+      const text = `${caught.message} ${caught.details.join(" ")}`;
+      expect(text).not.toContain("ghp_secret");
+      expect(text).not.toContain("user:");
+    }
+  });
+
   test("remoteUrl reads the configured git remote", async () => {
     expect(await remoteUrl(repoDir, "origin")).toBe("https://github.com/acme/app.git");
   });
