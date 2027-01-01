@@ -68,6 +68,14 @@ describe("completion candidates", () => {
   });
   afterEach(() => fx.cleanup());
 
+  test("scenario: Help and completion list publish", async () => {
+    expect(await values([""], fx.root)).toContain("publish");
+    expect(await values(["publish", ""], fx.root)).toContain("add-x");
+    expect(await values(["publish", "--"], fx.root)).toEqual(
+      expect.arrayContaining(["--dry-run", "--no-draft", "--json"]),
+    );
+  });
+
   test("commands, global flags and command flags", async () => {
     expect(await values([""], fx.root)).toContain("run");
     expect(await values(["r"], fx.root)).toEqual(

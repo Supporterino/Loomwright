@@ -20,6 +20,7 @@ import { graphCommand } from "./commands/graph.ts";
 import { initCommand } from "./commands/init.ts";
 import { landCommand } from "./commands/land.ts";
 import { approveCommand, resumeCommand, runCommand } from "./commands/pipeline-commands.ts";
+import { publishCommand } from "./commands/publish.ts";
 import { quickCommand } from "./commands/quick.ts";
 import { refineCommand } from "./commands/refine.ts";
 import { repointCommand } from "./commands/repoint.ts";
@@ -58,6 +59,7 @@ export const COMMANDS: readonly Command[] = [
   repointCommand,
   diffCommand,
   landCommand,
+  publishCommand,
   artifactsCommand,
   benchCommand((argv, io) => runCli(argv, io)),
   completeCommand,
