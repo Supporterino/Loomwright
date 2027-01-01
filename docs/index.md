@@ -1,6 +1,6 @@
 # Loomwright
 
-Loomwright is a local software factory. It writes a spec, waits for approval, implements the change, reviews it and tests it on local branches. Nothing is pushed.
+Loomwright is a local software factory. It writes a spec, waits for approval, implements the change, reviews it and tests it on local branches. By default it stays local: nothing is pushed and no merge request is opened. Opt-in [forge integration](forge.md) pushes a finished change and opens one pull request per repo.
 
 ## Documentation
 

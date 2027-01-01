@@ -3156,7 +3156,10 @@ describe("forge integration documentation", () => {
 
   // scenario: Docs guards cover the new page
   test("Docs guards cover the new page", () => {
-    expect(read("docs/index.md")).toContain("](forge.md)");
+    const index = read("docs/index.md");
+    expect(index).toContain("](forge.md)");
+    expect(index).toContain("By default");
+    expect(index).not.toContain("Nothing is pushed.");
     const cli = read("docs/cli.md");
     for (const term of ["publish", "forge sync", "--local"]) expect(cli, term).toContain(term);
     const events = read("docs/events.md");
