@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import { Finding } from "../src/handoff/schema.ts";
-import { findingTouches, testerPrompt } from "../src/pipeline/prompts.ts";
+import {
+  findingPack,
+  findingTouches,
+  reviewPrompt,
+  testerPrompt,
+} from "../src/pipeline/prompts.ts";
 import { TaskState } from "../src/state/run.ts";
 
 const task = TaskState.parse({
@@ -24,9 +29,10 @@ test("tester prompt uses the new workspace variable", () => {
   expect(prompt).not.toContain("$AI_FACTORY_WORKSPACE");
 });
 
-const finding = (file?: string): Finding => ({
+const finding = (file?: string, touches?: string[]): Finding => ({
   severity: "should",
   ...(file === undefined ? {} : { file }),
+  ...(touches === undefined ? {} : { touches }),
   what: "what",
   problem: "problem",
   fix: "fix",
@@ -80,4 +86,63 @@ test("Finding touches derive from finding files: first-seen order is kept", () =
     "src/b.ts",
     "src/a.ts",
   ]);
+});
+
+test("Finding touches derive from finding files: A finding's file and touches are combined in order", () => {
+  const f = finding("src/a.ts", [
+    "src/b.ts",
+    "templates/plugin/factory-plugin.txt",
+    "src/a.ts",
+    "../escape.ts",
+    "/abs.ts",
+    "src\\bad.ts",
+    "",
+  ]);
+  expect(findingTouches([f])).toEqual([
+    "src/a.ts",
+    "src/b.ts",
+    "templates/plugin/factory-plugin.txt",
+  ]);
+});
+
+test("Finding touches derive from finding files: A finding with only usable touches returns those", () => {
+  const f = finding(undefined, ["src/a.ts", "/etc/passwd"]);
+  expect(findingTouches([f])).toEqual(["src/a.ts"]);
+});
+
+test("Finding touches derive from finding files: Batched findings merge touches without duplicates", () => {
+  const findings = [finding("src/a.ts", ["src/shared.ts"]), finding("src/b.ts", ["src/shared.ts"])];
+  expect(findingTouches(findings)).toEqual(["src/a.ts", "src/shared.ts", "src/b.ts"]);
+});
+
+test("Reviewer and tester prompts request full fix touches: Reviewer prompt asks for the additional files", () => {
+  const prompt = reviewPrompt({
+    id: "c",
+    repo: { name: "app", path: ".", role: "code", languages: [] },
+    base: "main",
+    head: "change/c",
+    spec: "spec",
+    profiles: [],
+  });
+  expect(prompt).toContain("`touches`");
+  expect(prompt).toContain("every additional repo-relative path or glob");
+  expect(prompt).toContain("including docs and generated files required by project instructions");
+});
+
+test("Reviewer and tester prompts request full fix touches: Tester prompt asks for the additional files", () => {
+  const prompt = testerPrompt({
+    task,
+    spec: "spec",
+    testGlobs: ["**/*.test.ts"],
+    gates: [],
+  });
+  expect(prompt).toContain("`touches`");
+  expect(prompt).toContain("every additional repo-relative path or glob");
+  expect(prompt).toContain("including docs and generated files required by project instructions");
+});
+
+test("Reviewer and tester prompts request full fix touches: Finding pack lists additional touches", () => {
+  const pack = findingPack(finding("src/a.ts", ["src/b.ts"]));
+  expect(pack).toContain("- Location: src/a.ts");
+  expect(pack).toContain("src/b.ts");
 });

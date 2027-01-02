@@ -247,6 +247,8 @@ ${input.spec}
 
 If a finding's fix is a wording change in this change's proposal, design or specs (\`openspec/changes/${input.id}/\`), set \`file\` to that spec path and \`line\`, not the code file where the mismatch shows. Those findings pause the change for the architect; code findings become implementer tasks.
 
+Set each finding's \`touches\` to every additional repo-relative path or glob the fix must edit beyond \`file\`, including docs and generated files required by project instructions. \`file\` stays the primary location and first touch.
+
 Use \`task: "review:${input.repo.name}"\`.`;
 }
 
@@ -270,6 +272,8 @@ ${input.spec}
 Gate commands:
 ${input.gates.map((g) => `- \`${g}\``).join("\n") || "- (resolved by the factory)"}
 
+Set each finding's \`touches\` to every additional repo-relative path or glob the fix must edit beyond \`file\`, including docs and generated files required by project instructions. \`file\` stays the primary location and first touch.
+
 Use \`task: "${input.task.id}"\` and map scenarios to tests under \`decisions\`.`;
 }
 
@@ -284,7 +288,7 @@ export function findingPack(f: Finding): string {
 - Problem: ${f.problem}
 - Fix: ${f.fix}
 - Impact if skipped: ${f.impact}
-${f.file ? `- Location: ${f.file}${f.line ? `:${f.line}` : ""}` : ""}`;
+${f.file ? `- Location: ${f.file}${f.line ? `:${f.line}` : ""}` : ""}${f.touches && f.touches.length > 0 ? `\n- Additional files to edit: ${f.touches.join(", ")}` : ""}`;
 }
 
 const usableTouch = (file: string | undefined): file is string =>
@@ -297,7 +301,9 @@ const usableTouch = (file: string | undefined): file is string =>
 export function findingTouches(findings: readonly Finding[]): string[] {
   const touches: string[] = [];
   for (const f of findings) {
-    if (usableTouch(f.file) && !touches.includes(f.file)) touches.push(f.file);
+    for (const candidate of [f.file, ...(f.touches ?? [])]) {
+      if (usableTouch(candidate) && !touches.includes(candidate)) touches.push(candidate);
+    }
   }
   return touches.length === 0 ? ["**"] : touches;
 }
