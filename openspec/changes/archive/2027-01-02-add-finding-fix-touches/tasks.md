@@ -1,26 +1,26 @@
 ## 1. loomwright
 
-- [ ] 1.1 Add optional touches to the Finding handoff schema and schema tests
+- [x] 1.1 Add optional touches to the Finding handoff schema and schema tests
   - repo: loomwright
   - deps: none
   - touches: packages/core/src/handoff/schema.ts, packages/core/test/prompts-env.test.ts
-- [ ] 1.2 Combine finding file and touches in findingTouches and update prompt wording
+- [x] 1.2 Combine finding file and touches in findingTouches and update prompt wording
   - repo: loomwright
   - deps: 1.1
   - touches: packages/core/src/pipeline/prompts.ts, packages/core/test/prompts-env.test.ts
-- [ ] 1.3 Update reviewer, tester and handoff templates and render assertions
+- [x] 1.3 Update reviewer, tester and handoff templates and render assertions
   - repo: loomwright
   - deps: none
   - touches: templates/agents/reviewer.md, templates/agents/tester.md, templates/agents/shared/handoff.md, packages/core/test/render.test.ts
-- [ ] 1.4 Extend review-loop tests for multi-touch review findings
+- [x] 1.4 Extend review-loop tests for multi-touch review findings
   - repo: loomwright
   - deps: 1.2
   - touches: packages/cli/test/review-loop.test.ts
-- [ ] 1.5 Extend gap-finding tests for multi-touch gap findings
+- [x] 1.5 Extend gap-finding tests for multi-touch gap findings
   - repo: loomwright
   - deps: 1.2
   - touches: packages/cli/test/test-gap-findings.test.ts
-- [ ] 1.6 Update ADR-0068, ADR-0019, docs tests and add a minor changeset
+- [x] 1.6 Update ADR-0068, ADR-0019, docs tests and add a minor changeset
   - repo: loomwright
   - deps: none
   - touches: docs/decisions/0068-finding-scoped-fix-touches.md, docs/decisions/0019-pipeline.md, test/docs.test.ts, .changeset/finding-fix-touches.md
