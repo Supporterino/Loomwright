@@ -313,6 +313,7 @@ describe("review loop: single repo", () => {
     expect(loadRun(fx.root, ID)?.phase).toBe("done");
   });
 
+  // scenario: Review loop test covers a multi-touch review fix
   test("A review finding with additional touches keeps all of them", async () => {
     const multiTouch: Finding = {
       ...finding,

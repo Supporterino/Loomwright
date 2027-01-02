@@ -159,6 +159,7 @@ describe("test task implementation gaps", () => {
     expect(fix?.touches).toEqual(["src/http/openapi.ts"]);
   });
 
+  // scenario: Gap tests cover a multi-touch gap finding
   test("A gap finding with additional touches scopes its fix task", async () => {
     const { runtime, root } = scripted((round) =>
       round === 1 ? [gap("src/http/openapi.ts", 1, ["src/handler.ts", "docs/cli.md"])] : [],

@@ -58,6 +58,7 @@ test("Finding handoff schema accepts optional touches: Non-string touches entrie
   expect(Finding.safeParse({ ...finding("src/a.ts"), touches: "src/a.ts" }).success).toBe(false);
 });
 
+// scenario: Helper tests cover union, dedupe and invalid entries
 test("Finding touches derive from finding files: Two findings for different files return both paths", () => {
   expect(findingTouches([finding("src/a.ts"), finding("src/b.ts")])).toEqual([
     "src/a.ts",

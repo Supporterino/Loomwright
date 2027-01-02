@@ -151,7 +151,9 @@ describe(`update from a ${SNAPSHOT.version} install`, () => {
 
   test("keeps your edits, migrates the config, regenerates agents, one commit, rollback restores exactly", async () => {
     edit("factory.config.jsonc", (t) => `// team note: models agreed on 2026-10-01\n${t}`);
-    edit(".opencode/agents/tester.md", (t) => `${t}\nAlways run \`bun test\` before you finish.\n`);
+    edit(".opencode/agents/tester.md", (t) =>
+      t.replace("## Input\n", "## Input\n\nAlways run `bun test` before you finish.\n"),
+    );
     edit(".opencode/agents/implementer-app.md", (t) =>
       t.replace(
         "# Role: implementer for repo `app`",
