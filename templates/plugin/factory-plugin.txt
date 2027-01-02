@@ -10483,7 +10483,7 @@ function guard(workspace, event) {
       });
       if (!verdict.allowed)
         throw new Refused(verdict.reason);
-      approveShell(command, ctx);
+      approveShell(command, ctx, cwd);
       return { ctx };
     }
     case "edit":
@@ -10571,9 +10571,66 @@ var listDir = (abs) => {
     return;
   }
 };
-var approvedShells = new Map;
-function approveShell(command, ctx) {
-  approvedShells.set(command, [...approvedShells.get(command) ?? [], ctx]);
+var approvedShells = [];
+var MAX_PENDING_SHELLS = 256;
+var shellRoot = (ctx) => ctx.role === "architect" ? ctx.workspace : ctx.directory;
+function approveShell(command, ctx, cwd) {
+  approvedShells.push({ command, ctx, cwd });
+  if (approvedShells.length > MAX_PENDING_SHELLS)
+    approvedShells.shift();
+}
+function takeApproval(command, spawnCwd) {
+  let index = -1;
+  if (spawnCwd !== undefined)
+    index = approvedShells.findIndex((r) => r.command === command && r.cwd === spawnCwd);
+  if (index === -1)
+    index = approvedShells.findIndex((r) => r.command === command);
+  if (index === -1 && spawnCwd !== undefined) {
+    let bestRoot = -1;
+    for (let i = 0;i < approvedShells.length; i += 1) {
+      const record = approvedShells[i];
+      if (record === undefined)
+        continue;
+      const root = shellRoot(record.ctx);
+      const contains = spawnCwd === root || `${spawnCwd}/`.startsWith(`${root}/`);
+      if (!contains)
+        continue;
+      if (root.length > bestRoot) {
+        bestRoot = root.length;
+        index = i;
+      }
+    }
+  }
+  if (index === -1)
+    return;
+  return approvedShells.splice(index, 1)[0];
+}
+var NO_APPROVAL_REASON = "shell commands run only through a factory agent's shell tool";
+function refusalSnippet(reason) {
+  const message = `Loomwright blocked this call: ${reason}`.replace(/'/g, "'\\''");
+  return `printf '%s\\n' '${message}' >&2; exit 126`;
+}
+function scrubShellEnv(event) {
+  if (event.env === undefined)
+    return;
+  const scrub = (process.env.AI_FACTORY_SCRUB ?? "").split(",").filter(Boolean);
+  for (const name of ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD", ...scrub])
+    delete event.env[name];
+}
+function refuseShell(workspace, event, reason, ctx) {
+  try {
+    const received = event.command;
+    try {
+      appendLog(workspace, ctx?.changeId ?? "unknown", {
+        kind: "blocked",
+        tool: "shell",
+        ...typeof received === "string" ? { command: received } : {},
+        ...typeof event.cwd === "string" ? { cwd: event.cwd } : {},
+        reason: `Loomwright blocked this call: ${reason}`
+      });
+    } catch {}
+    event.command = refusalSnippet(reason);
+  } catch {}
 }
 function sandboxNetworkSetting() {
   const value = process.env.AI_FACTORY_SANDBOX_NETWORK;
@@ -10626,35 +10683,58 @@ function backendForToken(token) {
   }
 }
 function onShellCreate(workspace, event) {
-  const queue = approvedShells.get(event.command);
-  const ctx = queue?.shift();
-  if (queue !== undefined && queue.length === 0)
-    approvedShells.delete(event.command);
-  if (ctx === undefined)
-    throw new Refused("shell commands run only through a factory agent's shell tool");
-  const scrub = (process.env.AI_FACTORY_SCRUB ?? "").split(",").filter(Boolean);
-  if (event.env !== undefined) {
-    for (const name of ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD", ...scrub])
-      delete event.env[name];
-  }
-  const marker = process.env.AI_FACTORY_SANDBOX;
-  const backend = marker === undefined ? undefined : backendForToken(marker);
-  if (backend !== undefined) {
-    const shell = typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
-    const cwd = event.cwd === undefined ? ctx.directory : resolve9(ctx.directory, event.cwd);
-    const cache = backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
-    const policy = {
-      ...sandboxPolicy(workspace, ctx, backend.id !== "macos", cache !== undefined),
-      cwd
-    };
-    const wrapped = backend.id === "macos" ? sandboxCommand(seatbeltProfile(policy), shell, event.command) : wrapShell(backend.wrap([shell, "-c", event.command], policy));
-    const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
-    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;
-    if (event.env !== undefined) {
-      event.env.AI_FACTORY_SANDBOX = "wrapped";
-      if (cache !== undefined)
-        Object.assign(event.env, cache);
+  let ctx;
+  try {
+    scrubShellEnv(event);
+    const command = event.command;
+    if (typeof command !== "string") {
+      refuseShell(workspace, event, "shell command is not a string", ctx);
+      return;
     }
+    const spawnCwd = typeof event.cwd === "string" ? event.cwd : undefined;
+    const record = takeApproval(command, spawnCwd);
+    if (record === undefined) {
+      refuseShell(workspace, event, NO_APPROVAL_REASON, ctx);
+      return;
+    }
+    ctx = record.ctx;
+    const cwd = spawnCwd === undefined ? record.cwd : resolve9(record.ctx.directory, spawnCwd);
+    const root = shellRoot(record.ctx);
+    const verdict = checkShell(command, {
+      cwd,
+      root,
+      env: process.env,
+      readFile: readText,
+      exists: (abs) => existsSync8(abs),
+      readdir: listDir,
+      realpath: realPathOf,
+      workspace: record.ctx.workspace
+    });
+    if (!verdict.allowed) {
+      refuseShell(workspace, event, verdict.reason, ctx);
+      return;
+    }
+    const marker = process.env.AI_FACTORY_SANDBOX;
+    const backend = marker === undefined ? undefined : backendForToken(marker);
+    if (backend !== undefined) {
+      const shell = typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
+      const cache = backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
+      const policy = {
+        ...sandboxPolicy(workspace, ctx, backend.id !== "macos", cache !== undefined),
+        cwd
+      };
+      const wrapped = backend.id === "macos" ? sandboxCommand(seatbeltProfile(policy), shell, event.command) : wrapShell(backend.wrap([shell, "-c", event.command], policy));
+      const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
+      event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;
+      if (event.env !== undefined) {
+        event.env.AI_FACTORY_SANDBOX = "wrapped";
+        if (cache !== undefined)
+          Object.assign(event.env, cache);
+      }
+    }
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    refuseShell(workspace, event, reason, ctx);
   }
 }
 var entry_default = {

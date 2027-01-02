@@ -193,7 +193,7 @@ function guard(workspace: string, event: ToolEvent): { ctx: SessionContext; note
         workspace: ctx.workspace,
       });
       if (!verdict.allowed) throw new Refused(verdict.reason);
-      approveShell(command, ctx);
+      approveShell(command, ctx, cwd);
       return { ctx };
     }
     case "edit":
@@ -296,11 +296,86 @@ const listDir = (abs: string): string[] | undefined => {
   }
 };
 
-/** Shell commands the guard allowed, waiting for opencode to spawn them (FIFO per text). */
-const approvedShells = new Map<string, SessionContext[]>();
+interface PendingShell {
+  readonly command: string;
+  readonly ctx: SessionContext;
+  readonly cwd: string;
+}
 
-function approveShell(command: string, ctx: SessionContext): void {
-  approvedShells.set(command, [...(approvedShells.get(command) ?? []), ctx]);
+/** Shell commands the guard allowed, waiting for opencode to spawn them (FIFO, bounded). */
+const approvedShells: PendingShell[] = [];
+const MAX_PENDING_SHELLS = 256;
+
+const shellRoot = (ctx: SessionContext): string =>
+  ctx.role === "architect" ? ctx.workspace : ctx.directory;
+
+function approveShell(command: string, ctx: SessionContext, cwd: string): void {
+  approvedShells.push({ command, ctx, cwd });
+  if (approvedShells.length > MAX_PENDING_SHELLS) approvedShells.shift();
+}
+
+/** Pairs a spawn with one pending approval and consumes it. */
+function takeApproval(command: string, spawnCwd: string | undefined): PendingShell | undefined {
+  let index = -1;
+  if (spawnCwd !== undefined)
+    index = approvedShells.findIndex((r) => r.command === command && r.cwd === spawnCwd);
+  if (index === -1) index = approvedShells.findIndex((r) => r.command === command);
+  if (index === -1 && spawnCwd !== undefined) {
+    let bestRoot = -1;
+    for (let i = 0; i < approvedShells.length; i += 1) {
+      const record = approvedShells[i];
+      if (record === undefined) continue;
+      const root = shellRoot(record.ctx);
+      const contains = spawnCwd === root || `${spawnCwd}/`.startsWith(`${root}/`);
+      if (!contains) continue;
+      if (root.length > bestRoot) {
+        bestRoot = root.length;
+        index = i;
+      }
+    }
+  }
+  if (index === -1) return undefined;
+  return approvedShells.splice(index, 1)[0];
+}
+
+const NO_APPROVAL_REASON = "shell commands run only through a factory agent's shell tool";
+
+function refusalSnippet(reason: string): string {
+  const message = `Loomwright blocked this call: ${reason}`.replace(/'/g, "'\\''");
+  return `printf '%s\\n' '${message}' >&2; exit 126`;
+}
+
+function scrubShellEnv(event: ShellCreateEvent): void {
+  if (event.env === undefined) return;
+  const scrub = (process.env.AI_FACTORY_SCRUB ?? "").split(",").filter(Boolean);
+  for (const name of ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD", ...scrub])
+    delete event.env[name];
+}
+
+/** Turns a refusal into a failing shell command and logs it; never throws. */
+function refuseShell(
+  workspace: string,
+  event: ShellCreateEvent,
+  reason: string,
+  ctx: SessionContext | undefined,
+): void {
+  try {
+    const received: unknown = event.command;
+    try {
+      appendLog(workspace, ctx?.changeId ?? "unknown", {
+        kind: "blocked",
+        tool: "shell",
+        ...(typeof received === "string" ? { command: received } : {}),
+        ...(typeof event.cwd === "string" ? { cwd: event.cwd } : {}),
+        reason: `Loomwright blocked this call: ${reason}`,
+      });
+    } catch {
+      // A logging failure must not escape the hook.
+    }
+    event.command = refusalSnippet(reason);
+  } catch {
+    // The hook must never throw into opencode's abort path.
+  }
 }
 
 function sandboxNetworkSetting(): NetworkSetting {
@@ -374,47 +449,72 @@ function backendForToken(token: string): SandboxBackend | undefined {
 }
 
 /**
- * Every shell opencode spawns: it must be a command the guard allowed (opencode's REST shell
- * API is refused), it loses the server password and credentials, and it runs sandboxed.
+ * Every shell opencode spawns: it pairs with an approved call, the final command is
+ * re-validated against that session (external plugins may rewrite it), it loses the server
+ * password and credentials, and it runs sandboxed. Refusals become a failing command.
  */
 function onShellCreate(workspace: string, event: ShellCreateEvent): void {
-  const queue = approvedShells.get(event.command);
-  const ctx = queue?.shift();
-  if (queue !== undefined && queue.length === 0) approvedShells.delete(event.command);
-  if (ctx === undefined)
-    throw new Refused("shell commands run only through a factory agent's shell tool");
-  const scrub = (process.env.AI_FACTORY_SCRUB ?? "").split(",").filter(Boolean);
-  if (event.env !== undefined) {
-    for (const name of ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD", ...scrub])
-      delete event.env[name];
-  }
-  const marker = process.env.AI_FACTORY_SANDBOX;
-  const backend = marker === undefined ? undefined : backendForToken(marker);
-  if (backend !== undefined) {
-    const shell =
-      typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
-    const cwd = event.cwd === undefined ? ctx.directory : resolve(ctx.directory, event.cwd);
-    // Cache env names are in envPassthrough; create the `.factory/cache` dirs before wrap
-    // builds the mounts, and give them their values so bubblewrap and containers never fall
-    // back to an unmounted `$HOME` cache.
-    const cache =
-      backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
-    // Seatbelt matches workspace secrets by regex and never reads `readDenied`.
-    const policy = {
-      ...sandboxPolicy(workspace, ctx, backend.id !== "macos", cache !== undefined),
-      cwd,
-    };
-    const wrapped =
-      backend.id === "macos"
-        ? sandboxCommand(seatbeltProfile(policy), shell, event.command)
-        : wrapShell(backend.wrap([shell, "-c", event.command], policy));
-    const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
-    // Mark the wrapped command in the line itself: opencode may omit the shell event's `env`.
-    event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;
-    if (event.env !== undefined) {
-      event.env.AI_FACTORY_SANDBOX = "wrapped";
-      if (cache !== undefined) Object.assign(event.env, cache);
+  let ctx: SessionContext | undefined;
+  try {
+    scrubShellEnv(event);
+    const command: unknown = event.command;
+    if (typeof command !== "string") {
+      refuseShell(workspace, event, "shell command is not a string", ctx);
+      return;
     }
+    const spawnCwd = typeof event.cwd === "string" ? event.cwd : undefined;
+    const record = takeApproval(command, spawnCwd);
+    if (record === undefined) {
+      refuseShell(workspace, event, NO_APPROVAL_REASON, ctx);
+      return;
+    }
+    ctx = record.ctx;
+    const cwd = spawnCwd === undefined ? record.cwd : resolve(record.ctx.directory, spawnCwd);
+    const root = shellRoot(record.ctx);
+    const verdict = checkShell(command, {
+      cwd,
+      root,
+      env: process.env,
+      readFile: readText,
+      exists: (abs) => existsSync(abs),
+      readdir: listDir,
+      realpath: realPathOf,
+      workspace: record.ctx.workspace,
+    });
+    if (!verdict.allowed) {
+      refuseShell(workspace, event, verdict.reason, ctx);
+      return;
+    }
+    const marker = process.env.AI_FACTORY_SANDBOX;
+    const backend = marker === undefined ? undefined : backendForToken(marker);
+    if (backend !== undefined) {
+      const shell =
+        typeof event.shell === "string" && event.shell.startsWith("/") ? event.shell : "/bin/bash";
+      // Cache env names are in envPassthrough; create the `.factory/cache` dirs before wrap
+      // builds the mounts, and give them their values so bubblewrap and containers never fall
+      // back to an unmounted `$HOME` cache.
+      const cache =
+        backend.id === "macos" ? undefined : cacheEnvFor(workspace, ctx.repo ?? "workspace");
+      // Seatbelt matches workspace secrets by regex and never reads `readDenied`.
+      const policy = {
+        ...sandboxPolicy(workspace, ctx, backend.id !== "macos", cache !== undefined),
+        cwd,
+      };
+      const wrapped =
+        backend.id === "macos"
+          ? sandboxCommand(seatbeltProfile(policy), shell, event.command)
+          : wrapShell(backend.wrap([shell, "-c", event.command], policy));
+      const cacheExports = cache === undefined ? "" : shellEnvExports(cache);
+      // Mark the wrapped command in the line itself: opencode may omit the shell event's `env`.
+      event.command = `export AI_FACTORY_SANDBOX=wrapped; ${cacheExports}${wrapped}`;
+      if (event.env !== undefined) {
+        event.env.AI_FACTORY_SANDBOX = "wrapped";
+        if (cache !== undefined) Object.assign(event.env, cache);
+      }
+    }
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    refuseShell(workspace, event, reason, ctx);
   }
 }
 

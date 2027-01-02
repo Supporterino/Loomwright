@@ -154,6 +154,24 @@ async function call(
   }
 }
 
+interface ShellCreateEvent {
+  command: string;
+  cwd?: string;
+  shell?: string;
+  env?: Record<string, string | undefined>;
+}
+
+const shellCreate = (): ((e: ShellCreateEvent) => void) =>
+  hooks.get("shell.create.before") as unknown as (e: ShellCreateEvent) => void;
+
+const restoreSandbox = (): (() => void) => {
+  const saved = process.env.AI_FACTORY_SANDBOX;
+  return () => {
+    if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
+    else process.env.AI_FACTORY_SANDBOX = saved;
+  };
+};
+
 beforeAll(async () => {
   ws = mkdtempSync(join(tmpdir(), "ai-factory-plugin-"));
   wt = join(ws, ".factory", "worktrees", ID, "app", "1.1");
@@ -199,6 +217,13 @@ afterAll(() => rmSync(ws, { recursive: true, force: true }));
 beforeEach(() => rmSync(approvalFile(ws, ID), { force: true }));
 
 describe("plugin bundle", () => {
+  test("scenario: the committed bundle is current", async () => {
+    const bundle = readFileSync(PLUGIN_OUT, "utf8");
+    expect(bundle).toBe(await bundlePlugin());
+    expect(bundle).toContain("exit 126");
+    expect(bundle).toContain("shell commands run only through a factory agent's shell tool");
+  });
+
   test("the regenerated bundle is committed and a root build matches it (run `bun run build:plugin`)", async () => {
     const bundle = readFileSync(PLUGIN_OUT, "utf8");
     expect(bundle).toContain("expands into itself");
@@ -341,7 +366,12 @@ describe("plugin guards", () => {
       shell?: string;
       env?: Record<string, string | undefined>;
     }) => unknown;
-    expect(() => create({ command: "id", env: {} })).toThrow("only through a factory agent");
+    const refused = { command: "id", env: {} as Record<string, string | undefined> };
+    expect(() => create(refused)).not.toThrow();
+    expect(refused.command).toStartWith("printf ");
+    expect(refused.command).toContain("Loomwright blocked this call:");
+    expect(refused.command).toContain("only through a factory agent");
+    expect(spawnSync("/bin/sh", ["-c", refused.command]).status).toBe(126);
 
     process.env.AI_FACTORY_SCRUB = "ANTHROPIC_API_KEY";
     // A gate that wrapped this suite passes the marker down: keep it, since macOS cannot nest
@@ -368,7 +398,11 @@ describe("plugin guards", () => {
         ...(profile ? { AI_FACTORY_SANDBOX: "wrapped" } : {}),
       });
       // The same command again needs its own guard pass.
-      expect(() => create({ command, env: {} })).toThrow("only through a factory agent");
+      const second = { command, env: {} as Record<string, string | undefined> };
+      expect(() => create(second)).not.toThrow();
+      expect(second.command).toStartWith("printf ");
+      expect(second.command).toContain("Loomwright blocked this call:");
+      expect(second.command).toContain("only through a factory agent");
       if (profile) {
         expect(event.command).toStartWith(
           "export AI_FACTORY_SANDBOX=wrapped; exec '/usr/bin/sandbox-exec' -p",
@@ -419,6 +453,284 @@ describe("plugin guards", () => {
       if (saved === undefined) delete process.env.AI_FACTORY_SANDBOX;
       else process.env.AI_FACTORY_SANDBOX = saved;
     }
+  });
+
+  test("scenario: a rewritten command that passes the guard spawns", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo hello" }),
+      ).toBeUndefined();
+      const event: ShellCreateEvent = {
+        command: "# use graphify query\necho hello",
+        cwd: wt,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(event);
+      expect(event.command).not.toContain("Loomwright blocked this call:");
+      expect(event.command).toStartWith("export AI_FACTORY_SANDBOX=wrapped; ");
+      expect(event.command).toContain("# use graphify query\necho hello");
+      expect(event.command).toContain(`'--bind' '${wt}' '${wt}'`);
+    } finally {
+      restore();
+    }
+  });
+
+  test("scenario: a rewritten command that fails the guard is refused", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo before-push" }),
+      ).toBeUndefined();
+      const event: ShellCreateEvent = {
+        command: "# reminder\ngit push",
+        cwd: wt,
+        shell: "/bin/sh",
+        env: {},
+      };
+      expect(() => shellCreate()(event)).not.toThrow();
+      expect(event.command).toStartWith("printf ");
+      expect(event.command).toContain("Loomwright blocked this call: ");
+      expect(event.command).toContain("git push");
+      expect(event.command).not.toContain("AI_FACTORY_SANDBOX=wrapped");
+      expect(event.command).toMatch(/^printf '%s\\n' '.*' >&2; exit 126$/s);
+      const run = spawnSync("/bin/sh", ["-c", event.command], { cwd: wt });
+      expect(run.status).toBe(126);
+      expect(run.stderr.toString()).toContain("git push");
+    } finally {
+      restore();
+    }
+  });
+
+  test("scenario: an unchanged command still spawns", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "off";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo unchanged" }),
+      ).toBeUndefined();
+      const event: ShellCreateEvent = {
+        command: "echo unchanged",
+        cwd: wt,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(event);
+      expect(event.command).toBe("echo unchanged");
+    } finally {
+      restore();
+    }
+  });
+
+  test("scenario: a worktree spawn pairs with the worktree session, not the architect", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "bubblewrap";
+      expect(
+        await call("arch", "architect", "shell", { command: "echo arch-pick" }),
+      ).toBeUndefined();
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo impl-pick" }),
+      ).toBeUndefined();
+      const worktreeEvent: ShellCreateEvent = {
+        command: "# reminder\necho impl-pick",
+        cwd: join(wt, "src"),
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(worktreeEvent);
+      expect(worktreeEvent.command).toContain("# reminder\necho impl-pick");
+      expect(worktreeEvent.command).toContain(`'--bind' '${wt}' '${wt}'`);
+      expect(worktreeEvent.command).not.toContain(`'--ro-bind' '${ws}' '${ws}'`);
+      // Consume the architect record too so it cannot pair a later spawn.
+      const archEvent: ShellCreateEvent = {
+        command: "# reminder\necho arch-pick",
+        cwd: ws,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(archEvent);
+      expect(archEvent.command).toContain(`'--ro-bind' '${ws}' '${ws}'`);
+      expect(archEvent.command).not.toContain(`'--bind' '${wt}' '${wt}'`);
+    } finally {
+      restore();
+    }
+  });
+
+  test("scenario: a spawn outside every pending root is refused", async () => {
+    expect(
+      await call("impl", "implementer-app", "shell", { command: "echo only-worktree" }),
+    ).toBeUndefined();
+    const event: ShellCreateEvent = {
+      command: "# reminder\necho outside-root",
+      cwd: ws,
+      shell: "/bin/sh",
+      env: {},
+    };
+    shellCreate()(event);
+    expect(event.command).toStartWith("printf ");
+    expect(event.command).toContain("only through a factory agent");
+    // Drain the pending worktree record so it cannot pair a later spawn.
+    const drain: ShellCreateEvent = {
+      command: "echo only-worktree",
+      cwd: wt,
+      shell: "/bin/sh",
+      env: {},
+    };
+    shellCreate()(drain);
+  });
+
+  test("scenario: the same command needs its own approval each time", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "off";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo hi-once" }),
+      ).toBeUndefined();
+      const first: ShellCreateEvent = {
+        command: "echo hi-once",
+        cwd: wt,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(first);
+      expect(first.command).toBe("echo hi-once");
+      const second: ShellCreateEvent = {
+        command: "echo hi-once",
+        cwd: wt,
+        shell: "/bin/sh",
+        env: {},
+      };
+      expect(() => shellCreate()(second)).not.toThrow();
+      expect(second.command).toStartWith("printf ");
+      expect(second.command).toContain("only through a factory agent");
+    } finally {
+      restore();
+    }
+  });
+
+  test("scenario: a spawn without cwd still pairs on the approved text", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "off";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo marked" }),
+      ).toBeUndefined();
+      const event: ShellCreateEvent = { command: "echo marked", env: {} };
+      shellCreate()(event);
+      expect(event.command).toBe("echo marked");
+    } finally {
+      restore();
+    }
+  });
+
+  test("scenario: no pending approval refuses without throwing", () => {
+    const event: ShellCreateEvent = {
+      command: "id",
+      env: { OPENCODE_PASSWORD: "pw" },
+    };
+    expect(() => shellCreate()(event)).not.toThrow();
+    const run = spawnSync("/bin/sh", ["-c", event.command]);
+    expect(run.status).toBe(126);
+    expect(run.stderr.toString()).toContain(
+      "Loomwright blocked this call: shell commands run only through a factory agent's shell tool",
+    );
+    expect(event.env?.OPENCODE_PASSWORD).toBeUndefined();
+    expect("OPENCODE_PASSWORD" in (event.env ?? {})).toBe(false);
+    const dir = join(ws, ".factory", "logs", "unknown");
+    const entries = readdirSync(dir).flatMap((f) =>
+      readFileSync(join(dir, f), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>),
+    );
+    expect(
+      entries.some(
+        (e) =>
+          e.kind === "blocked" &&
+          e.command === "id" &&
+          typeof e.reason === "string" &&
+          e.reason.includes("only through a factory agent"),
+      ),
+    ).toBe(true);
+  });
+
+  test("scenario: the refused text never executes", async () => {
+    expect(
+      await call("impl", "implementer-app", "shell", { command: "echo safe-no-escape" }),
+    ).toBeUndefined();
+    rmSync(join(wt, "..", "escape.txt"), { force: true });
+    const event: ShellCreateEvent = {
+      command: "# reminder\necho x > ../escape.txt",
+      cwd: wt,
+      shell: "/bin/sh",
+      env: {},
+    };
+    shellCreate()(event);
+    expect(event.command).toStartWith("printf ");
+    expect(event.command).toContain("Loomwright blocked this call:");
+    const run = spawnSync("/bin/sh", ["-c", event.command], { cwd: wt });
+    expect(run.status).toBe(126);
+    expect(existsSync(join(wt, "..", "escape.txt"))).toBe(false);
+  });
+
+  test("scenario: an internal error becomes the same refusal", () => {
+    const event: ShellCreateEvent = {
+      command: 42 as unknown as string,
+      env: { OPENCODE_PASSWORD: "pw" },
+    };
+    expect(() => shellCreate()(event)).not.toThrow();
+    expect(event.command).toStartWith("printf ");
+    expect(event.command).toContain("Loomwright blocked this call:");
+    expect(event.env?.OPENCODE_PASSWORD).toBeUndefined();
+  });
+
+  test("scenario: a plugin loaded after the factory hook can rewrite the command", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "off";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo hi" }),
+      ).toBeUndefined();
+      const event: ShellCreateEvent = {
+        command: "# graphify reminder\necho hi",
+        cwd: wt,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(event);
+      expect(event.command).toBe("# graphify reminder\necho hi");
+    } finally {
+      restore();
+    }
+  });
+
+  test("scenario: a root-directory session with the graphify rewrite spawns", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "off";
+      expect(
+        await call("arch", "architect", "shell", { command: "ls -R openspec" }),
+      ).toBeUndefined();
+      const event: ShellCreateEvent = {
+        command: "# use graphify query\nls -R openspec",
+        cwd: ws,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(event);
+      expect(event.command).toBe("# use graphify query\nls -R openspec");
+    } finally {
+      restore();
+    }
+  });
+
+  test("scenario: the graphify plugin stays external", () => {
+    expect(readdirSync(join(ROOT, ".opencode", "plugins"))).toEqual(["factory.js"]);
+    expect(readdirSync(join(ROOT, "templates", "plugin"))).toEqual(["factory-plugin.txt"]);
   });
 
   // scenario: the plugin wraps shells per backend and marks the child
