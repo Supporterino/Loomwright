@@ -3294,4 +3294,14 @@ describe("shell approval re-validation documentation", () => {
     for (const term of ["rewrite", "failing tool result", "loomwright update"])
       expect(changeset, term).toContain(term);
   });
+
+  // scenario: the rendered workspace files are untouched
+  test("scenario: the rendered workspace files are untouched", () => {
+    const changeId = "fix-shell-approval-mismatch";
+    const changed = git("diff", "--name-only", changeBase(changeId), changeTip(changeId))
+      .split("\n")
+      .filter(Boolean);
+    expect(changed.filter((file) => file.startsWith(".opencode/"))).toEqual([]);
+    expect(changed).not.toContain("factory.lock.json");
+  });
 });
