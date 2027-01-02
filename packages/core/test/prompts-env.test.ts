@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Finding } from "../src/handoff/schema.ts";
+import { Finding } from "../src/handoff/schema.ts";
 import { findingTouches, testerPrompt } from "../src/pipeline/prompts.ts";
 import { TaskState } from "../src/state/run.ts";
 
@@ -31,6 +31,25 @@ const finding = (file?: string): Finding => ({
   problem: "problem",
   fix: "fix",
   impact: "impact",
+});
+
+test("Finding handoff schema accepts optional touches: A finding with touches parses", () => {
+  const parsed = Finding.safeParse({
+    ...finding("src/a.ts"),
+    touches: ["src/b.ts", "templates/plugin/factory-plugin.txt"],
+  });
+  expect(parsed.success).toBe(true);
+  if (!parsed.success) return;
+  expect(parsed.data.touches).toEqual(["src/b.ts", "templates/plugin/factory-plugin.txt"]);
+});
+
+test("Finding handoff schema accepts optional touches: A finding without touches still parses", () => {
+  expect(Finding.safeParse(finding("src/a.ts")).success).toBe(true);
+});
+
+test("Finding handoff schema accepts optional touches: Non-string touches entries are rejected", () => {
+  expect(Finding.safeParse({ ...finding("src/a.ts"), touches: [42] }).success).toBe(false);
+  expect(Finding.safeParse({ ...finding("src/a.ts"), touches: "src/a.ts" }).success).toBe(false);
 });
 
 test("Finding touches derive from finding files: Two findings for different files return both paths", () => {

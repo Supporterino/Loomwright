@@ -8,6 +8,8 @@ export const Finding = z.strictObject({
   severity: z.enum(["must", "should", "nice"]),
   /** Repo-relative path and 1-based line, when the finding points at code. */
   file: z.string().optional(),
+  /** Repo-relative paths or globs the fix must edit beyond `file`. */
+  touches: z.array(z.string()).optional(),
   line: z.int().min(1).optional(),
   /** What the code does. */
   what: z.string().min(1),
