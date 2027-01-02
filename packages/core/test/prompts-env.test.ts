@@ -146,3 +146,18 @@ test("Reviewer and tester prompts request full fix touches: Finding pack lists a
   expect(pack).toContain("- Location: src/a.ts");
   expect(pack).toContain("src/b.ts");
 });
+
+test("Reviewer and tester prompts request full fix touches: Finding pack lists only usable deduplicated touches", () => {
+  const pack = findingPack(
+    finding("src/a.ts", ["src/a.ts", "src/../x.ts", "", "src/b.ts", "src/b.ts"]),
+  );
+  expect(pack).toContain("- Additional files to edit: src/b.ts");
+  expect(pack).not.toContain("src/../x.ts");
+  expect(pack.match(/src\/a\.ts/g)).toHaveLength(1);
+  expect(pack.match(/src\/b\.ts/g)).toHaveLength(1);
+});
+
+test("Reviewer and tester prompts request full fix touches: Finding pack omits the touches line when nothing usable remains", () => {
+  const pack = findingPack(finding("src/a.ts", ["src/a.ts", "src/../x.ts", "/abs.ts", ""]));
+  expect(pack).not.toContain("Additional files to edit");
+});

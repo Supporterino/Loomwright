@@ -283,12 +283,18 @@ export function findingTaskTitle(f: Finding): string {
 }
 
 export function findingPack(f: Finding): string {
+  const touches: string[] = [];
+  for (const candidate of f.touches ?? []) {
+    if (usableTouch(candidate) && candidate !== f.file && !touches.includes(candidate)) {
+      touches.push(candidate);
+    }
+  }
   return `Review finding (${f.severity}):
 - What the code does: ${f.what}
 - Problem: ${f.problem}
 - Fix: ${f.fix}
 - Impact if skipped: ${f.impact}
-${f.file ? `- Location: ${f.file}${f.line ? `:${f.line}` : ""}` : ""}${f.touches && f.touches.length > 0 ? `\n- Additional files to edit: ${f.touches.join(", ")}` : ""}`;
+${f.file ? `- Location: ${f.file}${f.line ? `:${f.line}` : ""}` : ""}${touches.length > 0 ? `\n- Additional files to edit: ${touches.join(", ")}` : ""}`;
 }
 
 const usableTouch = (file: string | undefined): file is string =>
