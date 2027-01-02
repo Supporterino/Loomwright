@@ -2,7 +2,7 @@
 // @bun
 // packages/core/src/plugin/entry.ts
 import { existsSync as existsSync8, readdirSync as readdirSync5, readFileSync as readFileSync3, statSync as statSync5 } from "fs";
-import { isAbsolute as isAbsolute9, join as join12, relative as relative8, resolve as resolve9 } from "path";
+import { isAbsolute as isAbsolute9, join as join12, relative as relative8, resolve as resolve9, sep as sep2 } from "path";
 
 // packages/core/src/approval/approval.ts
 import { createHash } from "crypto";
@@ -10574,6 +10574,12 @@ var listDir = (abs) => {
 var approvedShells = [];
 var MAX_PENDING_SHELLS = 256;
 var shellRoot = (ctx) => ctx.role === "architect" ? ctx.workspace : ctx.directory;
+function containsPath2(root, abs) {
+  const rel = relative8(root, abs);
+  return rel === "" || !isAbsolute9(rel) && rel !== ".." && !rel.startsWith(`..${sep2}`);
+}
+var spawnPath = (record, spawnCwd) => resolve9(record.ctx.directory, spawnCwd);
+var isInsideRoot = (record, spawnCwd) => containsPath2(shellRoot(record.ctx), spawnPath(record, spawnCwd));
 function approveShell(command, ctx, cwd) {
   approvedShells.push({ command, ctx, cwd });
   if (approvedShells.length > MAX_PENDING_SHELLS)
@@ -10581,10 +10587,13 @@ function approveShell(command, ctx, cwd) {
 }
 function takeApproval(command, spawnCwd) {
   let index = -1;
-  if (spawnCwd !== undefined)
-    index = approvedShells.findIndex((r) => r.command === command && r.cwd === spawnCwd);
-  if (index === -1)
+  if (spawnCwd !== undefined) {
+    index = approvedShells.findIndex((r) => r.command === command && r.cwd === spawnCwd && isInsideRoot(r, spawnCwd));
+    if (index === -1)
+      index = approvedShells.findIndex((r) => r.command === command && isInsideRoot(r, spawnCwd));
+  } else {
     index = approvedShells.findIndex((r) => r.command === command);
+  }
   if (index === -1 && spawnCwd !== undefined) {
     let bestRoot = -1;
     for (let i = 0;i < approvedShells.length; i += 1) {
@@ -10592,8 +10601,7 @@ function takeApproval(command, spawnCwd) {
       if (record === undefined)
         continue;
       const root = shellRoot(record.ctx);
-      const contains = spawnCwd === root || `${spawnCwd}/`.startsWith(`${root}/`);
-      if (!contains)
+      if (!isInsideRoot(record, spawnCwd))
         continue;
       if (root.length > bestRoot) {
         bestRoot = root.length;

@@ -11,7 +11,7 @@
  * nothing; a factory agent without a context file is refused everything.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { checkApprovalHash } from "../approval/approval.ts";
 import { appendLog } from "../logs/log.ts";
 import { isSecretPath } from "../policy/paths.ts";
@@ -309,6 +309,18 @@ const MAX_PENDING_SHELLS = 256;
 const shellRoot = (ctx: SessionContext): string =>
   ctx.role === "architect" ? ctx.workspace : ctx.directory;
 
+/** Whether `abs` lies inside `root` after resolving `..` segments. */
+function containsPath(root: string, abs: string): boolean {
+  const rel = relative(root, abs);
+  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
+}
+
+const spawnPath = (record: PendingShell, spawnCwd: string): string =>
+  resolve(record.ctx.directory, spawnCwd);
+
+const isInsideRoot = (record: PendingShell, spawnCwd: string): boolean =>
+  containsPath(shellRoot(record.ctx), spawnPath(record, spawnCwd));
+
 function approveShell(command: string, ctx: SessionContext, cwd: string): void {
   approvedShells.push({ command, ctx, cwd });
   if (approvedShells.length > MAX_PENDING_SHELLS) approvedShells.shift();
@@ -317,17 +329,22 @@ function approveShell(command: string, ctx: SessionContext, cwd: string): void {
 /** Pairs a spawn with one pending approval and consumes it. */
 function takeApproval(command: string, spawnCwd: string | undefined): PendingShell | undefined {
   let index = -1;
-  if (spawnCwd !== undefined)
-    index = approvedShells.findIndex((r) => r.command === command && r.cwd === spawnCwd);
-  if (index === -1) index = approvedShells.findIndex((r) => r.command === command);
+  if (spawnCwd !== undefined) {
+    index = approvedShells.findIndex(
+      (r) => r.command === command && r.cwd === spawnCwd && isInsideRoot(r, spawnCwd),
+    );
+    if (index === -1)
+      index = approvedShells.findIndex((r) => r.command === command && isInsideRoot(r, spawnCwd));
+  } else {
+    index = approvedShells.findIndex((r) => r.command === command);
+  }
   if (index === -1 && spawnCwd !== undefined) {
     let bestRoot = -1;
     for (let i = 0; i < approvedShells.length; i += 1) {
       const record = approvedShells[i];
       if (record === undefined) continue;
       const root = shellRoot(record.ctx);
-      const contains = spawnCwd === root || `${spawnCwd}/`.startsWith(`${root}/`);
-      if (!contains) continue;
+      if (!isInsideRoot(record, spawnCwd)) continue;
       if (root.length > bestRoot) {
         bestRoot = root.length;
         index = i;

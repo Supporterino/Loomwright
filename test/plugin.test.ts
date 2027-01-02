@@ -584,6 +584,45 @@ describe("plugin guards", () => {
     shellCreate()(drain);
   });
 
+  test("scenario: a spawn outside every pending root is refused for matching text and unnormalized cwd", async () => {
+    const restore = restoreSandbox();
+    try {
+      process.env.AI_FACTORY_SANDBOX = "off";
+      expect(
+        await call("impl", "implementer-app", "shell", { command: "echo only-worktree" }),
+      ).toBeUndefined();
+      const exactText: ShellCreateEvent = {
+        command: "echo only-worktree",
+        cwd: ws,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(exactText);
+      expect(exactText.command).toStartWith("printf ");
+      expect(exactText.command).toContain("only through a factory agent");
+      const unnormalized: ShellCreateEvent = {
+        command: "echo only-worktree",
+        cwd: `${wt}/../elsewhere`,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(unnormalized);
+      expect(unnormalized.command).toStartWith("printf ");
+      expect(unnormalized.command).toContain("only through a factory agent");
+      // The refused spawns must not consume the pending worktree record.
+      const drain: ShellCreateEvent = {
+        command: "echo only-worktree",
+        cwd: wt,
+        shell: "/bin/sh",
+        env: {},
+      };
+      shellCreate()(drain);
+      expect(drain.command).toBe("echo only-worktree");
+    } finally {
+      restore();
+    }
+  });
+
   test("scenario: the same command needs its own approval each time", async () => {
     const restore = restoreSandbox();
     try {
