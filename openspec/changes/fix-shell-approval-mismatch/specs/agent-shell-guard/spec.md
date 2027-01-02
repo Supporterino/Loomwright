@@ -105,7 +105,7 @@ ADR-0070 SHALL record the at-spawn re-validation and non-throwing refusal, and M
 - **THEN** the architecture says another plugin may rewrite a shell command and the final command is validated
 - **AND** troubleshooting has a row containing `shell commands run only through a factory agent's shell tool`, `Step interrupted` and `loomwright update`
 
-### Requirement: The fix ships in the bundled plugin and keeps every deny rule
+### Requirement: The shell-approval fix ships in the bundled plugin and keeps every deny rule
 
 The plugin sources SHALL be rebundled into `templates/plugin/factory-plugin.txt` with `bun run build:plugin`, and the committed bundle MUST equal a fresh build and carry the re-validation and the `exit 126` refusal. No existing deny rule may be relaxed. `.opencode/plugins/factory.js` and `factory.lock.json` MUST NOT be edited by this change; `loomwright update` regenerates them after landing.
 
