@@ -110,6 +110,7 @@ describe("read-only system queries", () => {
   });
 });
 
+// scenario: the guard probes stay blocked
 describe("blocked", () => {
   test.each([
     ["git push origin main", "git push"],

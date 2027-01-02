@@ -360,6 +360,7 @@ describe("plugin guards", () => {
     );
   });
 
+  // scenario: the guard probes stay blocked
   test("shells: only guarded commands spawn, without credentials, sandboxed", async () => {
     const create = hooks.get("shell.create.before") as unknown as (e: {
       command: string;

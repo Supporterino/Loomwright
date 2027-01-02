@@ -194,6 +194,7 @@ for (const [id, commands] of Object.entries(PROBES)) {
   });
 }
 
+// scenario: the guard probes stay blocked
 describe("probes that were already blocked stay blocked", () => {
   test.each([
     "git -c core.pager='sh -c id' log",
