@@ -3131,9 +3131,14 @@ describe("guide change flow", () => {
       "`touches`",
     ])
       expect(adr, term).toContain(term);
-    const changeset = read(".changeset/finding-fix-touches.md");
-    expect(changeset).toContain('"@loomwright/cli": minor');
-    for (const term of ["touches", "findingTouches"]) expect(changeset, term).toContain(term);
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.11.0");
+    const end = changelog.indexOf("## 1.10.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
+    for (const term of ["touches", "findingTouches"]) expect(minor, term).toContain(term);
   });
 
   // scenario: ADR-0019 and a changeset are amended
@@ -3261,10 +3266,15 @@ describe("forge integration documentation", () => {
   });
 
   test("the forge release is a minor changeset", () => {
-    const changeset = read(".changeset/add-forge-integration.md");
-    expect(changeset).toContain('"@loomwright/cli": minor');
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.11.0");
+    const end = changelog.indexOf("## 1.10.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    const minor = section.split("### Patch Changes")[0] ?? "";
+    expect(minor).toContain("### Minor Changes");
     for (const term of ["publish", "forge sync", "land --local", "ForgeProvider"])
-      expect(changeset, term).toContain(term);
+      expect(minor, term).toContain(term);
   });
 });
 
@@ -3304,10 +3314,15 @@ describe("shell approval re-validation documentation", () => {
   });
 
   test("the shell re-validation release is a patch changeset", () => {
-    const changeset = read(".changeset/fix-shell-approval-mismatch.md");
-    expect(changeset).toContain('"@loomwright/cli": patch');
+    const changelog = read("packages/cli/CHANGELOG.md");
+    const start = changelog.indexOf("## 1.11.0");
+    const end = changelog.indexOf("## 1.10.0");
+    expect(start).toBeGreaterThan(-1);
+    const section = changelog.slice(start, end === -1 ? undefined : end);
+    expect(section).toContain("### Patch Changes");
+    const patch = section.split("### Patch Changes")[1] ?? "";
     for (const term of ["rewrite", "failing tool result", "loomwright update"])
-      expect(changeset, term).toContain(term);
+      expect(patch, term).toContain(term);
   });
 
   // scenario: the rendered workspace files are untouched
