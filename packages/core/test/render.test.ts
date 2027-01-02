@@ -383,6 +383,9 @@ describe("finding fix touches in agent docs", () => {
     const handoff = reviewer.slice(reviewer.indexOf("## Handoff"));
     expect(handoff).toContain("touches?");
     expect(handoff).toContain("`touches` (optional) lists additional files the fix must edit");
+    expect(handoff).toContain(
+      "including docs and generated files required by project instructions",
+    );
   });
 });
 

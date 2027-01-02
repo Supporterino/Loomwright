@@ -17,4 +17,4 @@ End your final message with exactly one fenced `json` block and nothing after it
 - `decisions`: short statements of choices you made that a reviewer should know.
 - `risks`: what you skipped or did not check, and anything a human must know.
 - `openQuestions`: questions only a human can answer. Do not guess answers to them. The factory may ask them during intake/design and send the answers back in the same session.
-- `findings` (reviewers only): `{severity: must|should|nice, file, line, what, problem, fix, impact, touches?}`. `touches` (optional) lists additional files the fix must edit beyond `file`. Keep it short (about 300 tokens). It must validate against `.opencode/schemas/handoff.schema.json`.
+- `findings` (reviewers only): `{severity: must|should|nice, file, line, what, problem, fix, impact, touches?}`. `touches` (optional) lists additional files the fix must edit beyond `file`, including docs and generated files required by project instructions. Keep it short (about 300 tokens). It must validate against `.opencode/schemas/handoff.schema.json`.
