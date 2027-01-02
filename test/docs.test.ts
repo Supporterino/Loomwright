@@ -3121,6 +3121,21 @@ describe("guide change flow", () => {
     expect(index).toContain("Finding-scoped fix touches");
   });
 
+  // scenario: ADR-0068 records the finding touches field
+  test("scenario: ADR-0068 records the finding touches field", () => {
+    const adr = read("docs/decisions/0068-finding-scoped-fix-touches.md");
+    for (const term of [
+      "Finding.touches",
+      "z.array(z.string()).optional()",
+      "findingTouches",
+      "`touches`",
+    ])
+      expect(adr, term).toContain(term);
+    const changeset = read(".changeset/finding-fix-touches.md");
+    expect(changeset).toContain('"@loomwright/cli": minor');
+    for (const term of ["touches", "findingTouches"]) expect(changeset, term).toContain(term);
+  });
+
   // scenario: ADR-0019 and a changeset are amended
   test("scenario: ADR-0019 and a changeset are amended", () => {
     const adr = read("docs/decisions/0019-pipeline.md");
