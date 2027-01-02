@@ -31,7 +31,7 @@ const TASKS: ScriptedTask[] = [
   },
 ];
 
-const gap = (file: string, n = 1): Finding => ({
+const gap = (file: string, n = 1, touches?: string[]): Finding => ({
   severity: "must",
   file,
   line: 3,
@@ -39,6 +39,7 @@ const gap = (file: string, n = 1): Finding => ({
   problem: `Scenario "Bad request ${n}" fails: no 400 is returned.`,
   fix: "Return 400 for invalid input.",
   impact: "Clients cannot tell bad input from success.",
+  ...(touches ? { touches } : {}),
 });
 
 async function configure(root: string): Promise<void> {
@@ -156,6 +157,20 @@ describe("test task implementation gaps", () => {
     const run = loadRun(fx.root, ID);
     const fix = run?.tasks.find((t) => t.id === "fix-app-gap-1");
     expect(fix?.touches).toEqual(["src/http/openapi.ts"]);
+  });
+
+  test("A gap finding with additional touches scopes its fix task", async () => {
+    const { runtime, root } = scripted((round) =>
+      round === 1 ? [gap("src/http/openapi.ts", 1, ["src/handler.ts", "docs/cli.md"])] : [],
+    );
+    root.dir = fx.root;
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Ok);
+
+    const run = loadRun(fx.root, ID);
+    const fix = run?.tasks.find((t) => t.id === "fix-app-gap-1");
+    expect(fix?.touches).toEqual(["src/http/openapi.ts", "src/handler.ts", "docs/cli.md"]);
+    expect(fix?.status).toBe("merged");
   });
 
   test("A gap finding with an unusable file falls back to all files", async () => {
