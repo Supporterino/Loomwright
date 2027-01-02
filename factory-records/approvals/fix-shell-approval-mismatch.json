@@ -1,0 +1,15 @@
+{
+  "changeId": "fix-shell-approval-mismatch",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "6ba826227545bf44aa479262954da1e1c1429c88",
+  "hash": "c084887973210fcc1c3709d004bcc938bbbec39597a78c5bb154a4f1b717dd34",
+  "approvedAt": "2027-01-02T13:27:29.644Z",
+  "history": [
+    {
+      "hash": "e3aa784941a3520dab74e58309825fc8318ce424d5dc2636fe051b8e861402bd",
+      "specCommit": "027a7df6fab34728e24c1b3a64e4407ec75151a9",
+      "at": "2027-01-02T09:05:38.211Z",
+      "reason": "manual re-approval"
+    }
+  ]
+}
