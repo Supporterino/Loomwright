@@ -364,6 +364,27 @@ describe("documentation-upkeep rules", () => {
   });
 });
 
+describe("finding fix touches in agent docs", () => {
+  const files = renderWorkspace(config);
+  const content = (path: string): string => files.find((f) => f.path === path)?.content ?? "";
+  const reviewer = content(".opencode/agents/reviewer.md");
+  const tester = content(".opencode/agents/tester.md");
+
+  test("scenario: Rendered reviewer and tester docs mention touches", () => {
+    for (const text of [reviewer, tester]) {
+      expect(text).toContain("`touches`");
+      expect(text).toContain("every additional file the fix must edit");
+      expect(text).toContain("including docs and generated files required by project instructions");
+    }
+  });
+
+  test("scenario: Handoff docs describe the touches field", () => {
+    const handoff = reviewer.slice(reviewer.indexOf("## Handoff"));
+    expect(handoff).toContain("touches?");
+    expect(handoff).toContain("`touches` (optional) lists additional files the fix must edit");
+  });
+});
+
 describe("permission rules", () => {
   test("start with deny-all and end with the protected denies (last match wins)", () => {
     for (const role of ["orchestrator", "implementer", "tester", "reviewer"] as const) {
