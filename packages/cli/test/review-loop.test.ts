@@ -312,6 +312,40 @@ describe("review loop: single repo", () => {
     expect((await cliWith(runtime, fx.root, "resume", ID)).code).toBe(ExitCode.Ok);
     expect(loadRun(fx.root, ID)?.phase).toBe("done");
   });
+
+  test("A review finding with additional touches keeps all of them", async () => {
+    const multiTouch: Finding = {
+      ...finding,
+      file: "src/a.ts",
+      touches: ["src/b.ts", "templates/plugin/factory-plugin.txt"],
+    };
+    const { runtime } = looped((_repo, round) => (round === 1 ? [multiTouch] : []));
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Ok);
+
+    const run = loadRun(fx.root, ID);
+    const fix = run?.tasks.find((t) => t.id === "fix-app-1-1");
+    expect(fix?.touches).toEqual(["src/a.ts", "src/b.ts", "templates/plugin/factory-plugin.txt"]);
+    const context = pack(fx.root, "fix-app-1-1");
+    expect(context).toContain(multiTouch.problem);
+    expect(context).toContain("src/b.ts");
+    expect(context).toContain("templates/plugin/factory-plugin.txt");
+  });
+
+  test("Duplicate and unusable touches are dropped from a review fix", async () => {
+    const messyTouch: Finding = {
+      ...finding,
+      file: "src/a.ts",
+      touches: ["src/a.ts", "src/../x.ts", ""],
+    };
+    const { runtime } = looped((_repo, round) => (round === 1 ? [messyTouch] : []));
+    await cliWith(runtime, fx.root, "run", "Add math helpers");
+    expect((await cliWith(runtime, fx.root, "approve", ID)).code).toBe(ExitCode.Ok);
+
+    const run = loadRun(fx.root, ID);
+    const fix = run?.tasks.find((t) => t.id === "fix-app-1-1");
+    expect(fix?.touches).toEqual(["src/a.ts"]);
+  });
 });
 
 describe("review loop: every touched repo", () => {
