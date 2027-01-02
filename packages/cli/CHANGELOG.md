@@ -2,6 +2,17 @@
 
 All notable changes per release. `loomwright update` applies them to an installed workspace (see [docs/cli.md](docs/cli.md#update)).
 
+## 1.11.0
+
+### Minor Changes
+
+- e0c516e: Add opt-in forge integration: `publish`, `forge sync`, `land --local`, forge events, TUI PR state and a `ForgeProvider` seam.
+- f6d7a24: Review and test-gap findings carry optional `touches`; fix tasks scope to the finding's `file` plus its `touches` via `findingTouches`.
+
+### Patch Changes
+
+- bb7efdd: Fix shell-approval mismatch when another opencode plugin rewrites a shell command: re-validate the final command at spawn, return a failing tool result instead of throwing from the shell hook, and document coexistence with external plugins. Run `loomwright update` to install the regenerated plugin bundle.
+
 ## 1.10.0
 
 ### Minor Changes
