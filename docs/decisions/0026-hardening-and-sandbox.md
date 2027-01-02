@@ -39,6 +39,10 @@ Every one of them passed through the shell parser, because a parser can only jud
   - deletes the server password, model keys and forge tokens (`AI_FACTORY_SCRUB`) from the shell's environment;
   - wraps the command in the sandbox.
 
+  Because another opencode plugin may rewrite a shell command in any load order, the plugin
+  re-validates the final command at spawn with `checkShell`; a refusal replaces the command with a
+  failing shell snippet (`exit 126`) instead of throwing.
+
   The factory's server also refuses agents that are not factory agents.
 - **OS sandbox (macOS `sandbox-exec`, `security.sandbox: "auto"`).** A Seatbelt profile per shell and per gate. Everything is allowed except:
   - writes into the workspace outside the session's own directories (the worktree, or the architect's change and context folders);

@@ -3252,3 +3252,46 @@ describe("forge integration documentation", () => {
       expect(changeset, term).toContain(term);
   });
 });
+
+describe("shell approval re-validation documentation", () => {
+  // scenario: the ADR exists and is indexed
+  test("ADR-0070 records shell approval re-validation and is indexed", () => {
+    const adr = read("docs/decisions/0070-shell-approval-revalidation.md");
+    expect(adr.startsWith("# 0070 — ")).toBe(true);
+    for (const section of ["## Context", "## Decision", "## Consequences"])
+      expect(adr).toContain(section);
+    for (const term of ["shell.create.before", "checkShell", "graphify", "exit 126"])
+      expect(adr, term).toContain(term);
+    expect(adr).not.toContain("Loomwright");
+    expect(read("docs/decisions/README.md")).toContain(
+      "| [0070](0070-shell-approval-revalidation.md)",
+    );
+  });
+
+  // scenario: the architecture and troubleshooting docs state the coexistence
+  test("the architecture and troubleshooting docs state the coexistence", () => {
+    const architecture = read("docs/architecture.md");
+    expect(architecture).toContain("another plugin may rewrite a shell command");
+    expect(architecture).toContain("the final command is validated");
+    expect(read("docs/decisions/0026-hardening-and-sandbox.md")).toContain(
+      "another opencode plugin may rewrite a shell command",
+    );
+    const troubleshooting = read("docs/guide/troubleshooting.md");
+    const row =
+      troubleshooting
+        .split("\n")
+        .find((line) =>
+          line.includes("shell commands run only through a factory agent's shell tool"),
+        ) ?? "";
+    expect(row).toContain("shell commands run only through a factory agent's shell tool");
+    expect(row).toContain("Step interrupted");
+    expect(row).toContain("loomwright update");
+  });
+
+  test("the shell re-validation release is a patch changeset", () => {
+    const changeset = read(".changeset/fix-shell-approval-mismatch.md");
+    expect(changeset).toContain('"@loomwright/cli": patch');
+    for (const term of ["rewrite", "failing tool result", "loomwright update"])
+      expect(changeset, term).toContain(term);
+  });
+});

@@ -175,7 +175,7 @@ When a factory commit, merge or rebase exceeds the commit timeout, it raises `Co
 ## Enforcement matrix
 
 The layers run from the agent's side outward:
-- **Plugin.** It checks each tool call before it runs: a parsed shell blocklist, edit scopes and the approval hash. Its `shell create.before` hook lets only those approved commands spawn, scrubs credentials and wraps each shell in the sandbox.
+- **Plugin.** It checks each tool call before it runs: a parsed shell blocklist, edit scopes and the approval hash. Its `shell create.before` hook re-validates the final shell command at spawn, scrubs credentials and wraps each shell in the sandbox. External plugins may rewrite shell commands in any load order; another plugin may rewrite a shell command, and the final command is validated at spawn instead of trusted, so a refusal becomes a failing tool result, not a throw.
 - **opencode permissions.** Static allow/deny rules per agent.
 - **OS sandbox.** macOS `sandbox-exec`, Linux `bwrap` (bubblewrap) and opt-in Docker/Podman containers. It governs every program a command starts, whatever form the command takes. It uses read-only root filesystems, minimal mounts and no network when `security.network` denies it.
 - **CLI.** The post-session audit, gates, the approval check and owned state.
@@ -212,6 +212,7 @@ The parser judges what a command _says_. The sandbox enforces what any program i
 - **Container image trust.** The operator supplies `security.container.image`; it must contain the toolchains and is never built or pulled. The backend does not mount the Docker/Podman socket, but the image runs with the configured mounts.
 - **Cross-repo artifacts.** Cross-repo artifact `build` and `after` steps stay unsandboxed.
 - **Tokens in remote URLs.** If an agent gets past every other layer, a remote URL with an embedded token still lets a push through.
+- **Plugin rewrites.** Another opencode plugin may rewrite a shell command in any load order. The final command is validated at spawn instead of trusted, so a rewritten command that fails the guard becomes a failing tool result, not a throw.
 
 ## Git model
 
