@@ -93,6 +93,7 @@ describe("agent templates", () => {
   const dir = join(import.meta.dir, "../../../templates/agents");
   test("every agent template is at most 150 lines", () => {
     // scenario: every agent template is at most 150 lines
+    // scenario: Agent templates stay within the line limit
     const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) =>
       f.endsWith(".md"),
     );
